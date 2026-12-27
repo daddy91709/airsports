@@ -1,0 +1,1866 @@
+import './style.css';
+import {
+  CHARACTER_CATALOG,
+  DEFAULT_PORTS,
+  PROTOCOL_VERSION,
+  THEME_COLOR_CATALOG,
+  type BowlReleasePayload,
+  type CharacterId,
+  type CtrlMessage,
+  type HostMode,
+  type MinigameId,
+  type ThemeColorId,
+  type TransportMode,
+  clamp,
+  getCharacterById,
+  getMinigameById,
+  getThemeColorById,
+  isValidCharacterId,
+  isValidThemeColorId,
+  normalizeRoomCode,
+} from '@airsports/protocol';
+import {
+  HoldToBowlEngine,
+  PointerTracker,
+  detectMotionPlatform,
+  detectRotationRateOrder,
+  type RawImuSample,
+} from '@airsports/motion';
+import { HapticsService } from './services/haptics.js';
+import {
+  type InputMode,
+  loadUserPreferences,
+  saveUserPreferences,
+} from './services/preferences.js';
+import { WakeLockService } from './services/wakelock.js';
+import { ControllerTransport } from './services/transport.js';
+
+interface DeviceMotionConstructorWithPermission {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+}
+
+interface MySeatInfo {
+  playerId: string;
+  slot: number;
+  name: string;
+  characterId: CharacterId;
+  themeColor: ThemeColorId;
+  connected: boolean;
+}
+
+interface HubClientState {
+  mode: HostMode;
+  activeGameId: MinigameId | null;
+  isHost: boolean;
+  page: number;
+  totalPages: number;
+  hoveredGameId: MinigameId | null;
+  myVote: MinigameId | null;
+  votedCount: number;
+  totalPlayers: number;
+  countdownSec: number | null;
+  countdownGameId: MinigameId | null;
+  leaderPlayerId: string | null;
+  myWins: number;
+  briefingReadyCount: number;
+  briefingTotalPlayers: number;
+  myBriefingReady: boolean;
+  exitVoteCount: number;
+  exitVoteTotal: number;
+  myExitVote: boolean;
+}
+
+interface AppState {
+  screen: 'join' | 'play';
+  roomCode: string;
+  playerName: string;
+  signalingUrl: string;
+  playerId: string;
+  slot: number;
+  characterId: CharacterId;
+  themeColor: ThemeColorId;
+  takenCharacters: CharacterId[];
+  mySeat: MySeatInfo | null;
+  reconnecting: boolean;
+  transport: TransportMode;
+  rttMs: number | null;
+  inputMode: InputMode;
+  sensorStatus: 'unknown' | 'granted' | 'denied' | 'unavailable';
+  calibrated: boolean;
+  calProgress: number;
+  holding: boolean;
+  phaseText: string;
+  frame: number;
+  roll: number;
+  totalScore: number;
+  canThrow: boolean;
+  activePlayerId: string;
+  activePlayerName: string;
+  turnPhase: 'lobby' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
+  callout: string;
+  errorText: string;
+  lateralOffsetM: number;
+  aimYaw: number;
+  swingProgress: number;
+  spinHint: number;
+  rawGyro: { alpha: number; beta: number; gamma: number };
+  hub: HubClientState;
+}
+
+function resolveDefaultSignalingUrl(): string {
+  const params = new URLSearchParams(window.location.search);
+  const explicit = params.get('sig');
+  if (explicit) return explicit;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (import.meta.env.DEV) {
+    return `${proto}//${window.location.host}/ws`;
+  }
+  const host = window.location.hostname || 'localhost';
+  return `${proto}//${host}:${DEFAULT_PORTS.signaling}`;
+}
+
+function resolveRoomApiUrl(signalingUrl: string, roomCode: string, gid: string): string {
+  const qs = `guestId=${encodeURIComponent(gid)}`;
+  if (import.meta.env.DEV && signalingUrl.endsWith('/ws')) {
+    return `/api/room/${encodeURIComponent(roomCode)}?${qs}`;
+  }
+  const httpBase = signalingUrl
+    .replace(/^wss:\/\//i, 'https://')
+    .replace(/^ws:\/\//i, 'http://')
+    .replace(/\/ws\/?$/i, '')
+    .replace(/\/+$/, '');
+  return `${httpBase}/room/${encodeURIComponent(roomCode)}?${qs}`;
+}
+
+function getInitialRoomCode(): string {
+  const params = new URLSearchParams(window.location.search);
+  return normalizeRoomCode(params.get('room') ?? '').slice(0, 4);
+}
+
+function getOrCreateGuestId(): string {
+  const key = 'airsports_guest_id';
+  try {
+    const existing = window.localStorage.getItem(key);
+    if (existing && existing.length >= 8) return existing;
+    const created = `guest_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+    window.localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return `guest_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const guestId = getOrCreateGuestId();
+const savedPrefs = loadUserPreferences();
+
+const platform = detectMotionPlatform(navigator.userAgent);
+const rotationRateOrder = detectRotationRateOrder(navigator.userAgent);
+const motionEngine = new HoldToBowlEngine({ platform, rotationRateOrder });
+const pointerTracker = new PointerTracker();
+const wakeLock = new WakeLockService();
+
+const state: AppState = {
+  screen: 'join',
+  roomCode: getInitialRoomCode(),
+  playerName: savedPrefs.playerName,
+  signalingUrl: resolveDefaultSignalingUrl(),
+  playerId: '',
+  slot: 1,
+  characterId: savedPrefs.characterId,
+  themeColor: savedPrefs.themeColor,
+  takenCharacters: [],
+  mySeat: null,
+  reconnecting: false,
+  transport: 'disconnected',
+  rttMs: null,
+  inputMode: savedPrefs.inputMode,
+  sensorStatus: 'unknown',
+  calibrated: false,
+  calProgress: 0,
+  holding: false,
+  phaseText: 'Ready',
+  frame: 1,
+  roll: 1,
+  totalScore: 0,
+  canThrow: true,
+  activePlayerId: '',
+  activePlayerName: '',
+  turnPhase: 'aiming',
+  callout: '',
+  errorText: '',
+  lateralOffsetM: 0,
+  aimYaw: 0,
+  swingProgress: 0,
+  spinHint: 0,
+  rawGyro: { alpha: 0, beta: 0, gamma: 0 },
+  hub: {
+    mode: 'lobby',
+    activeGameId: null,
+    isHost: false,
+    page: 0,
+    totalPages: 2,
+    hoveredGameId: null,
+    myVote: null,
+    votedCount: 0,
+    totalPlayers: 0,
+    countdownSec: null,
+    countdownGameId: null,
+    leaderPlayerId: null,
+    myWins: 0,
+    briefingReadyCount: 0,
+    briefingTotalPlayers: 0,
+    myBriefingReady: false,
+    exitVoteCount: 0,
+    exitVoteTotal: 0,
+    myExitVote: false,
+  },
+};
+
+let imuSeq = 0;
+let lastImuSendMs = 0;
+let lastPointerSendMs = 0;
+let pointerPadDragging = false;
+let motionListenerAttached = false;
+let latestOrientationDeg: { alpha: number; beta: number; gamma: number } | null = null;
+let sensorWatchdogTimer: number | null = null;
+let receivedAnySensorEvent = false;
+let pulseTimeout: number | null = null;
+
+// Join-screen room polling & seamless reconnect state
+let roomPollTimer: number | null = null;
+let sessionActive = false;
+let autoReconnectTimer: number | null = null;
+let autoReconnectAttempt = 0;
+let appliedMySeatCode = '';
+
+// Touch-swipe tracking
+let swipeActive = false;
+let swipeStartX = 0;
+let swipeStartY = 0;
+let swipeStartT = 0;
+let swipeMidX = 0;
+let swipeMidY = 0;
+let swipeHasMid = false;
+let swipeLastX = 0;
+let swipeLastY = 0;
+
+function applyThemeAccent(): void {
+  const spec = getThemeColorById(state.themeColor);
+  document.documentElement.style.setProperty('--accent', spec.hex);
+}
+
+function isTakenByOther(id: CharacterId): boolean {
+  if (!state.takenCharacters.includes(id)) return false;
+  if (state.mySeat && state.mySeat.characterId === id) return false;
+  return true;
+}
+
+function ensureValidSelectedCharacter(): void {
+  if (!isTakenByOther(state.characterId)) return;
+  for (const spec of CHARACTER_CATALOG) {
+    if (!isTakenByOther(spec.id)) {
+      state.characterId = spec.id;
+      return;
+    }
+  }
+}
+
+function stopRoomPolling(): void {
+  if (roomPollTimer !== null) {
+    clearInterval(roomPollTimer);
+    roomPollTimer = null;
+  }
+}
+
+function stopAutoReconnect(): void {
+  if (autoReconnectTimer !== null) {
+    clearTimeout(autoReconnectTimer);
+    autoReconnectTimer = null;
+  }
+  autoReconnectAttempt = 0;
+}
+
+async function fetchRoomInfo(code: string): Promise<void> {
+  const norm = normalizeRoomCode(code);
+  if (norm.length !== 4 || state.screen !== 'join') return;
+  try {
+    const res = await fetch(resolveRoomApiUrl(state.signalingUrl, norm, guestId));
+    if (state.screen !== 'join' || normalizeRoomCode(state.roomCode) !== norm) return;
+    if (!res.ok) {
+      state.takenCharacters = [];
+      state.mySeat = null;
+      updateJoinPickerDom();
+      return;
+    }
+    const data = (await res.json()) as {
+      exists?: boolean;
+      takenCharacters?: CharacterId[];
+      mySeat?: MySeatInfo | null;
+    };
+    state.takenCharacters = Array.isArray(data.takenCharacters)
+      ? data.takenCharacters.filter(isValidCharacterId)
+      : [];
+    state.mySeat = data.mySeat ?? null;
+
+    // Restore player's reserved seat once per room code so reconnect feels effortless
+    if (state.mySeat && appliedMySeatCode !== norm) {
+      appliedMySeatCode = norm;
+      state.characterId = state.mySeat.characterId;
+      state.themeColor = state.mySeat.themeColor;
+      if (!state.playerName) {
+        state.playerName = state.mySeat.name;
+        const nameInput = document.getElementById('name-input') as HTMLInputElement | null;
+        if (nameInput && !nameInput.value) {
+          nameInput.value = state.playerName;
+        }
+      }
+      applyThemeAccent();
+    }
+
+    ensureValidSelectedCharacter();
+    updateJoinPickerDom();
+  } catch {
+    // Ignore transient network errors while polling room availability
+  }
+}
+
+function startRoomPolling(): void {
+  stopRoomPolling();
+  if (state.screen !== 'join') return;
+  if (normalizeRoomCode(state.roomCode).length === 4) {
+    void fetchRoomInfo(state.roomCode);
+  }
+  roomPollTimer = window.setInterval(() => {
+    if (state.screen === 'join' && normalizeRoomCode(state.roomCode).length === 4) {
+      void fetchRoomInfo(state.roomCode);
+    }
+  }, 2500);
+}
+
+function scheduleAutoReconnect(): void {
+  if (!sessionActive || state.screen !== 'play') return;
+  if (autoReconnectTimer !== null) return;
+  const delayMs = Math.min(3000, 700 + autoReconnectAttempt * 800);
+  autoReconnectAttempt++;
+  autoReconnectTimer = window.setTimeout(() => {
+    autoReconnectTimer = null;
+    if (!sessionActive || state.screen !== 'play' || transport.isSocketOpen()) return;
+    transport.connect(
+      state.signalingUrl,
+      state.roomCode,
+      state.playerName,
+      guestId,
+      state.characterId,
+      state.themeColor,
+    );
+  }, delayMs);
+}
+
+const haptics = new HapticsService(() => {
+  const pad = document.getElementById('hold-pad');
+  if (pad) {
+    pad.classList.add('pulse');
+    if (pulseTimeout !== null) clearTimeout(pulseTimeout);
+    pulseTimeout = window.setTimeout(() => pad.classList.remove('pulse'), 180);
+  }
+});
+
+const transport = new ControllerTransport({
+  onJoined: ({ roomCode, playerId, slot, characterId, themeColor, reconnected }) => {
+    stopRoomPolling();
+    stopAutoReconnect();
+    sessionActive = true;
+    state.reconnecting = false;
+    state.roomCode = roomCode;
+    state.playerId = playerId;
+    state.slot = slot;
+    state.characterId = characterId;
+    state.themeColor = themeColor;
+    if (!state.playerName) {
+      state.playerName = `Player ${slot}`;
+    }
+    // Never overwrite the user's saved favorite avatar if this room forced a fallback,
+    // and never overwrite blank saved name with an auto-generated "Player N".
+    applyThemeAccent();
+
+    state.screen = 'play';
+    state.errorText = '';
+    if (reconnected) {
+      state.callout = 'Reconnected! Your turn state is synced.';
+    }
+    haptics.trigger('connected');
+
+    if (state.inputMode === 'touch' || (reconnected && state.calibrated)) {
+      state.calibrated = true;
+      state.calProgress = 1;
+      state.phaseText = state.inputMode === 'touch' ? 'Swipe Up to Bowl' : 'Hold Button & Swing!';
+      transport.sendCtrl({
+        type: 'CALIBRATED',
+        v: PROTOCOL_VERSION,
+        quality: 1,
+        mode: state.inputMode,
+        t: Date.now(),
+      });
+    } else {
+      startCalibrationFlow();
+    }
+    render();
+  },
+  onTransportChange: (mode) => {
+    state.transport = mode;
+    updateDynamicHud();
+  },
+  onCtrlMessage: (msg: CtrlMessage) => {
+    if (msg.type === 'HUB_STATE') {
+      const prevMode = state.hub.mode;
+      const prevIsHost = state.hub.isHost;
+      const prevMyVote = state.hub.myVote;
+      state.hub = {
+        mode: msg.mode,
+        activeGameId: msg.activeGameId,
+        isHost: msg.isHost,
+        page: msg.page,
+        totalPages: msg.totalPages,
+        hoveredGameId: msg.hoveredGameId,
+        myVote: msg.myVote,
+        votedCount: msg.votedCount,
+        totalPlayers: msg.totalPlayers,
+        countdownSec: msg.countdownSec,
+        countdownGameId: msg.countdownGameId,
+        leaderPlayerId: msg.leaderPlayerId,
+        myWins: msg.myWins,
+        briefingReadyCount: msg.briefingReadyCount,
+        briefingTotalPlayers: msg.briefingTotalPlayers,
+        myBriefingReady: msg.myBriefingReady,
+        exitVoteCount: msg.exitVoteCount,
+        exitVoteTotal: msg.exitVoteTotal,
+        myExitVote: msg.myExitVote,
+      };
+      if (state.screen === 'play' && (prevMode !== msg.mode || prevIsHost !== msg.isHost)) {
+        if (msg.mode === 'hub') {
+          pointerTracker.recenter();
+        }
+        render();
+      } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
+        updateDynamicHud();
+      } else {
+        updateDynamicHud();
+      }
+    } else if (msg.type === 'TURN_STATE') {
+      state.frame = msg.frame;
+      state.roll = msg.roll;
+      state.totalScore = msg.totalScore;
+      state.canThrow = msg.canThrow;
+      state.activePlayerId = msg.activePlayerId;
+      state.activePlayerName = msg.activePlayerName;
+      state.turnPhase = msg.phase;
+      state.callout = msg.lastCallout ?? '';
+      updateDynamicHud();
+    } else if (msg.type === 'HAPTIC') {
+      haptics.trigger(msg.pattern);
+    }
+  },
+  onRttUpdate: (rttMs) => {
+    state.rttMs = rttMs;
+    updateDynamicHud();
+  },
+  onError: (message, code, takenCharacters) => {
+    if (code === 'CHARACTER_TAKEN' && Array.isArray(takenCharacters)) {
+      state.takenCharacters = takenCharacters.filter(isValidCharacterId);
+      ensureValidSelectedCharacter();
+    }
+    if (state.screen === 'play' && state.reconnecting) {
+      // Retry quietly while reconnecting unless the room was destroyed
+      if (code === 'INVALID_ROOM') {
+        sessionActive = false;
+        stopAutoReconnect();
+        state.reconnecting = false;
+        state.errorText = message;
+        state.screen = 'join';
+        render();
+        return;
+      }
+      scheduleAutoReconnect();
+      return;
+    }
+    if (state.screen === 'join') {
+      transport.disconnect();
+    }
+    state.errorText = message;
+    render();
+  },
+  onDisconnect: (reason) => {
+    if (sensorWatchdogTimer !== null) {
+      clearTimeout(sensorWatchdogTimer);
+      sensorWatchdogTimer = null;
+    }
+    state.holding = false;
+    swipeActive = false;
+
+    if (reason === 'Host ended the session' || !sessionActive || state.screen !== 'play') {
+      sessionActive = false;
+      stopAutoReconnect();
+      state.reconnecting = false;
+      state.errorText = reason;
+      state.screen = 'join';
+      render();
+      return;
+    }
+
+    // Seamless mid-match recovery: stay on play screen and reconnect automatically!
+    state.reconnecting = true;
+    state.canThrow = false;
+    state.callout = 'Connection lost — reconnecting...';
+    render();
+    scheduleAutoReconnect();
+  },
+});
+
+// Automatically recover when player unlocks phone or switches back to browser tab
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && sessionActive && state.screen === 'play') {
+    if (!transport.probeConnection()) {
+      state.reconnecting = true;
+      updateDynamicHud();
+      stopAutoReconnect();
+      transport.connect(
+        state.signalingUrl,
+        state.roomCode,
+        state.playerName,
+        guestId,
+        state.characterId,
+        state.themeColor,
+      );
+    }
+  }
+});
+
+async function requestMotionPermissionsIfNeeded(): Promise<'granted' | 'denied' | 'unavailable'> {
+  if (typeof window.DeviceMotionEvent === 'undefined') {
+    return 'unavailable';
+  }
+  if (
+    !window.isSecureContext &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return 'unavailable';
+  }
+
+  const dm = window.DeviceMotionEvent as unknown as DeviceMotionConstructorWithPermission;
+  const dor = (
+    window as unknown as { DeviceOrientationEvent?: DeviceMotionConstructorWithPermission }
+  ).DeviceOrientationEvent;
+
+  try {
+    const dmPromise =
+      typeof dm.requestPermission === 'function'
+        ? dm.requestPermission()
+        : Promise.resolve('granted' as const);
+    const dorPromise =
+      dor && typeof dor.requestPermission === 'function'
+        ? dor.requestPermission().catch(() => 'denied' as const)
+        : Promise.resolve('granted' as const);
+
+    const [dmResult] = await Promise.all([dmPromise, dorPromise]);
+    return dmResult === 'granted' ? 'granted' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+function attachMotionListener(): void {
+  if (motionListenerAttached) return;
+  motionListenerAttached = true;
+
+  window.addEventListener('deviceorientation', (ev: DeviceOrientationEvent) => {
+    if (ev.alpha !== null && ev.beta !== null && ev.gamma !== null) {
+      latestOrientationDeg = {
+        alpha: ev.alpha,
+        beta: ev.beta,
+        gamma: ev.gamma,
+      };
+      receivedAnySensorEvent = true;
+
+      if (state.screen === 'play' && state.hub.mode === 'hub' && state.inputMode === 'imu') {
+        const ptr = pointerTracker.updateOrientation(latestOrientationDeg);
+        const now = performance.now();
+        if (now - lastPointerSendMs >= 30) {
+          lastPointerSendMs = now;
+          transport.sendImu({
+            type: 'POINTER_POSE',
+            v: PROTOCOL_VERSION,
+            seq: ++imuSeq,
+            t: now,
+            x: ptr.x,
+            y: ptr.y,
+            tiltRad: ptr.tiltRad,
+            visible: true,
+          });
+          updatePointerCursorDom();
+        }
+      }
+    }
+  });
+
+  window.addEventListener('devicemotion', (ev: DeviceMotionEvent) => {
+    if (state.inputMode !== 'imu' || state.screen !== 'play' || state.hub.mode !== 'game') return;
+    const acc = ev.accelerationIncludingGravity;
+    const rot = ev.rotationRate;
+    if (!acc || (acc.x === null && acc.y === null && acc.z === null)) return;
+
+    const rawAlpha = rot?.alpha ?? 0;
+    const rawBeta = rot?.beta ?? 0;
+    const rawGamma = rot?.gamma ?? 0;
+    state.rawGyro = {
+      alpha: Math.round(rawAlpha),
+      beta: Math.round(rawBeta),
+      gamma: Math.round(rawGamma),
+    };
+
+    receivedAnySensorEvent = true;
+    const sample: RawImuSample = {
+      timestampMs: performance.now(),
+      accelIncludingGravity: {
+        x: acc.x ?? 0,
+        y: acc.y ?? 0,
+        z: acc.z ?? 0,
+      },
+      rotationRateDegPerSec: {
+        alpha: rawAlpha,
+        beta: rawBeta,
+        gamma: rawGamma,
+      },
+      orientationDeg: latestOrientationDeg,
+      holdButton: state.holding && state.canThrow,
+    };
+
+    const out = motionEngine.processRawSample(sample);
+    state.calibrated = out.calibrated;
+    state.calProgress = out.calibrationProgress;
+    state.aimYaw = out.aimYaw;
+    state.swingProgress = out.swingProgress;
+    state.spinHint = out.spinHint;
+    state.lateralOffsetM = out.lateralOffsetM;
+
+    if (out.justCalibrated) {
+      haptics.trigger('calibrated');
+      state.phaseText = 'Hold Button & Swing!';
+      transport.sendCtrl({
+        type: 'CALIBRATED',
+        v: PROTOCOL_VERSION,
+        quality: out.justCalibrated.quality,
+        mode: 'imu',
+        t: Date.now(),
+      });
+    }
+
+    if (out.fumbled) {
+      haptics.trigger('fumble');
+      state.callout = 'Hold & Swing Forward!';
+    }
+
+    if (out.release) {
+      haptics.trigger('release');
+      state.holding = false;
+      state.phaseText = 'Nice Throw!';
+      transport.sendCtrl({
+        type: 'BOWL_RELEASE',
+        v: PROTOCOL_VERSION,
+        release: out.release,
+      });
+    }
+
+    const now = performance.now();
+    if (now - lastImuSendMs >= 22) {
+      lastImuSendMs = now;
+      transport.sendImu({
+        type: 'IMU_AIM_POSE',
+        v: PROTOCOL_VERSION,
+        seq: ++imuSeq,
+        t: now,
+        phase: out.phase,
+        lateralOffset: clamp(out.lateralOffsetM / 0.42, -1, 1),
+        aimYaw: out.aimYaw,
+        pitch: out.pitch,
+        roll: out.roll,
+        swingProgress: out.swingProgress,
+        spinHint: out.spinHint,
+      });
+    }
+
+    updateDynamicHud();
+  });
+}
+
+function startCalibrationFlow(): void {
+  state.calibrated = false;
+  state.calProgress = 0;
+  state.phaseText = 'Hold Still (0.6s)...';
+  motionEngine.startCalibration();
+  attachMotionListener();
+
+  if (sensorWatchdogTimer !== null) clearTimeout(sensorWatchdogTimer);
+  receivedAnySensorEvent = false;
+  sensorWatchdogTimer = window.setTimeout(() => {
+    if (!receivedAnySensorEvent && state.inputMode === 'imu' && state.screen === 'play') {
+      state.inputMode = 'touch';
+      state.calibrated = true;
+      state.calProgress = 1;
+      state.phaseText = 'Touch Mode: Swipe Up to Bowl';
+      state.callout = 'No IMU detected — switched to Touch Swipe';
+      transport.sendCtrl({
+        type: 'CALIBRATED',
+        v: PROTOCOL_VERSION,
+        quality: 1,
+        mode: 'touch',
+        t: Date.now(),
+      });
+      render();
+    }
+  }, 1400);
+}
+
+function nudgeLateral(deltaM: number): void {
+  state.lateralOffsetM = motionEngine.nudgeLateral(deltaM);
+  haptics.trigger('hold');
+  transport.sendCtrl({
+    type: 'UI_ACTION',
+    v: PROTOCOL_VERSION,
+    action: deltaM < 0 ? 'NUDGE_LEFT' : 'NUDGE_RIGHT',
+    value: state.lateralOffsetM,
+  });
+  sendImmediatePose();
+  updateDynamicHud();
+}
+
+function sendImmediatePose(): void {
+  const now = performance.now();
+  transport.sendImu({
+    type: 'IMU_AIM_POSE',
+    v: PROTOCOL_VERSION,
+    seq: ++imuSeq,
+    t: now,
+    phase: state.holding ? 'aiming' : 'idle',
+    lateralOffset: clamp(state.lateralOffsetM / 0.42, -1, 1),
+    aimYaw: state.aimYaw,
+    pitch: 0,
+    roll: state.spinHint * 0.7,
+    swingProgress: state.swingProgress,
+    spinHint: state.spinHint,
+  });
+}
+
+function emitTouchRelease(dx: number, dy: number, curveX: number, durationMs: number): void {
+  const distUp = Math.max(0, -dy);
+  if (distUp < 45) {
+    haptics.trigger('fumble');
+    state.callout = 'Swipe higher to throw!';
+    updateDynamicHud();
+    return;
+  }
+
+  const pxPerSec = distUp / Math.max(0.08, durationMs / 1000);
+  const speedMps = clamp(4.2 + (pxPerSec / 1400) * 6.8, 4.2, 11.0);
+  const aimAngleRad = clamp((dx / 320) * 0.24, -0.22, 0.22);
+  const spinRpm = clamp((curveX / 120) * 420, -450, 450);
+
+  const release: BowlReleasePayload = {
+    speedMps: Number(speedMps.toFixed(2)),
+    aimAngleRad: Number(aimAngleRad.toFixed(4)),
+    lateralOffsetM: Number(state.lateralOffsetM.toFixed(4)),
+    spinRpm: Number(spinRpm.toFixed(1)),
+    loft: 0.04,
+    source: 'touch',
+    clientTimestampMs: performance.now(),
+  };
+
+  haptics.trigger('release');
+  state.callout = `${speedMps.toFixed(1)} m/s • ${Math.round(spinRpm)} RPM`;
+  transport.sendCtrl({
+    type: 'BOWL_RELEASE',
+    v: PROTOCOL_VERSION,
+    release,
+  });
+  updateDynamicHud();
+}
+
+function updateJoinPickerDom(): void {
+  if (state.screen !== 'join') return;
+
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-char-id]');
+  buttons.forEach((btn) => {
+    const id = btn.dataset['charId'] as CharacterId;
+    const taken = isTakenByOther(id);
+    const selected = state.characterId === id;
+    btn.disabled = taken;
+    btn.classList.toggle('taken', taken);
+    btn.classList.toggle('selected', selected);
+    const existingTag = btn.querySelector('.taken-tag');
+    if (taken && !existingTag) {
+      const tag = document.createElement('span');
+      tag.className = 'taken-tag';
+      tag.textContent = 'TAKEN';
+      btn.appendChild(tag);
+    } else if (!taken && existingTag) {
+      existingTag.remove();
+    }
+  });
+
+  const swatches = document.querySelectorAll<HTMLButtonElement>('[data-theme-color]');
+  swatches.forEach((sw) => {
+    const id = sw.dataset['themeColor'] as ThemeColorId;
+    sw.classList.toggle('selected', state.themeColor === id);
+  });
+
+  const charLabel = document.getElementById('selected-char-label');
+  if (charLabel) {
+    const c = getCharacterById(state.characterId);
+    charLabel.textContent = `${c.emoji} ${c.name}`;
+  }
+
+  const colorLabel = document.getElementById('selected-color-label');
+  if (colorLabel) {
+    const t = getThemeColorById(state.themeColor);
+    colorLabel.textContent = t.name;
+    colorLabel.style.color = t.hex;
+  }
+
+  const rejoinHost = document.getElementById('rejoin-banner-host');
+  if (rejoinHost) {
+    if (state.mySeat) {
+      const sc = getCharacterById(state.mySeat.characterId);
+      rejoinHost.innerHTML = `<div class="rejoin-banner">Welcome back! Reclaiming seat P${state.mySeat.slot} as ${sc.emoji} ${escapeHtml(state.mySeat.name)}.</div>`;
+    } else {
+      rejoinHost.innerHTML = '';
+    }
+  }
+}
+
+function sendPointerPoseNow(): void {
+  const ptr = pointerTracker.getPosition();
+  transport.sendImu({
+    type: 'POINTER_POSE',
+    v: PROTOCOL_VERSION,
+    seq: ++imuSeq,
+    t: performance.now(),
+    x: ptr.x,
+    y: ptr.y,
+    tiltRad: ptr.tiltRad,
+    visible: true,
+  });
+  updatePointerCursorDom();
+}
+
+function updatePointerCursorDom(): void {
+  const dot = document.getElementById('hub-cursor-dot');
+  if (dot) {
+    const ptr = pointerTracker.getPosition();
+    dot.style.left = `${ptr.x * 100}%`;
+    dot.style.top = `${ptr.y * 100}%`;
+  }
+}
+
+function getHostLaunchTargetGame(): MinigameId {
+  if (state.hub.hoveredGameId && getMinigameById(state.hub.hoveredGameId).playable) {
+    return state.hub.hoveredGameId;
+  }
+  if (state.hub.myVote && getMinigameById(state.hub.myVote).playable) {
+    return state.hub.myVote;
+  }
+  return 'bowling';
+}
+
+function updateDynamicHud(): void {
+  if (state.screen !== 'play') return;
+
+  const badge = document.getElementById('transport-badge');
+  if (badge) {
+    if (state.reconnecting) {
+      badge.textContent = 'Reconnecting...';
+      badge.className = 'badge danger';
+    } else {
+      const rtt = state.rttMs !== null ? ` ${state.rttMs}ms` : '';
+      if (state.transport === 'webrtc') {
+        badge.textContent = `P2P${rtt}`;
+        badge.className = 'badge ok';
+      } else if (state.transport === 'ws-fallback') {
+        badge.textContent = `WS Relay${rtt}`;
+        badge.className = 'badge warn';
+      } else {
+        badge.textContent = state.transport;
+        badge.className = 'badge';
+      }
+    }
+  }
+
+  if (state.hub.mode === 'hub') {
+    const banner = document.getElementById('hub-banner');
+    const big = document.getElementById('hub-status-big');
+    const sub = document.getElementById('hub-status-sub');
+    if (banner && big && sub) {
+      const hasCountdown = state.hub.countdownSec !== null && state.hub.countdownGameId !== null;
+      banner.classList.toggle('countdown', hasCountdown);
+      if (hasCountdown) {
+        const g = getMinigameById(state.hub.countdownGameId);
+        big.textContent = `${g.emoji} Starting ${g.name} in ${state.hub.countdownSec}s!`;
+        sub.textContent = 'Change your vote to cancel countdown';
+      } else {
+        const hovered = state.hub.hoveredGameId ? getMinigameById(state.hub.hoveredGameId) : null;
+        const myVote = state.hub.myVote ? getMinigameById(state.hub.myVote) : null;
+        big.textContent = hovered
+          ? `Pointing at: ${hovered.emoji} ${hovered.name}`
+          : 'Point at a game & tap Click!';
+        sub.textContent = `Votes: ${state.hub.votedCount}/${state.hub.totalPlayers}${
+          myVote ? ` • Your vote: ${myVote.emoji} ${myVote.name}` : ''
+        } • Page ${state.hub.page + 1}/${state.hub.totalPages}`;
+      }
+    }
+    const hostLaunchBtn = document.getElementById('host-launch-btn');
+    if (hostLaunchBtn) {
+      const target = getMinigameById(getHostLaunchTargetGame());
+      hostLaunchBtn.innerHTML = `<span>👑 HOST LAUNCH: ${target.emoji} ${escapeHtml(target.name.toUpperCase())}</span><small>Override votes &amp; start immediately</small>`;
+    }
+    updatePointerCursorDom();
+    return;
+  }
+
+  if (state.hub.mode === 'briefing') {
+    const rBtn = document.getElementById('briefing-ready-btn');
+    if (rBtn) {
+      rBtn.classList.toggle('ready', state.hub.myBriefingReady);
+      rBtn.textContent = state.hub.myBriefingReady
+        ? `✓ READY! Waiting (${state.hub.briefingReadyCount}/${state.hub.briefingTotalPlayers})`
+        : `✅ I'M READY! (${state.hub.briefingReadyCount}/${state.hub.briefingTotalPlayers})`;
+    }
+    syncExitButtonDom();
+    return;
+  }
+
+  if (state.hub.mode === 'lobby') {
+    return;
+  }
+
+  syncExitButtonDom();
+
+  const fVal = document.getElementById('stat-frame');
+  if (fVal) fVal.textContent = `${state.frame}/10`;
+  const rVal = document.getElementById('stat-roll');
+  if (rVal) rVal.textContent = `Roll ${state.roll || '-'}`;
+  const sVal = document.getElementById('stat-score');
+  if (sVal) sVal.textContent = String(state.totalScore);
+
+  const swingBar = document.getElementById('swing-fill');
+  if (swingBar) {
+    const pct = state.calibrated
+      ? Math.round(state.swingProgress * 100)
+      : Math.round(state.calProgress * 100);
+    swingBar.style.width = `${pct}%`;
+  }
+
+  const aimDot = document.getElementById('aim-dot');
+  if (aimDot) {
+    const pct = 50 + clamp(state.aimYaw / 0.25, -1, 1) * 44;
+    aimDot.style.left = `${pct}%`;
+  }
+
+  const spinDot = document.getElementById('spin-dot');
+  if (spinDot) {
+    const pct = 50 + clamp(state.spinHint, -1, 1) * 44;
+    spinDot.style.left = `${pct}%`;
+  }
+
+  const calloutEl = document.getElementById('callout-text');
+  if (calloutEl) calloutEl.textContent = state.callout;
+
+  const imuDebug = document.getElementById('imu-debug');
+  if (imuDebug) {
+    if (latestOrientationDeg) {
+      imuDebug.textContent = `ORI α:${Math.round(latestOrientationDeg.alpha)}° β:${Math.round(latestOrientationDeg.beta)}° γ:${Math.round(latestOrientationDeg.gamma)}°`;
+    } else {
+      imuDebug.textContent = `α:${state.rawGyro.alpha} β:${state.rawGyro.beta} γ:${state.rawGyro.gamma} °/s`;
+    }
+  }
+
+  const pad = document.getElementById('hold-pad');
+  const padBig = document.getElementById('pad-big');
+  const padHint = document.getElementById('pad-hint');
+  if (pad && padBig && padHint) {
+    pad.classList.toggle('active', state.holding || swipeActive);
+    const waitingOtherPlayer = Boolean(
+      state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId,
+    );
+    if (state.reconnecting) {
+      pad.style.opacity = '0.55';
+      padBig.textContent = 'RECONNECTING...';
+      padHint.textContent = 'Restoring your seat on the TV — hold tight!';
+    } else if (state.turnPhase === 'game_over') {
+      pad.style.opacity = '1';
+      padBig.textContent = 'MATCH COMPLETE!';
+      padHint.textContent = `Final Score: ${state.totalScore} • Tap here to Play Again`;
+    } else if (waitingOtherPlayer) {
+      pad.style.opacity = '0.62';
+      padBig.textContent = `${(state.activePlayerName || 'OTHER PLAYER').toUpperCase()}'S TURN`;
+      padHint.textContent = 'Watch the TV — your turn is up next!';
+    } else if (!state.canThrow) {
+      pad.style.opacity = '0.82';
+      padBig.textContent = 'WAIT FOR PINS...';
+      padHint.textContent = 'Pins are resetting on the TV';
+    } else if (state.inputMode === 'touch') {
+      pad.style.opacity = '1';
+      padBig.textContent = 'SWIPE UP TO BOWL';
+      padHint.textContent = 'Swipe speed = power • Curve left/right = hook spin';
+    } else if (!state.calibrated) {
+      pad.style.opacity = '1';
+      padBig.textContent = `CALIBRATING ${Math.round(state.calProgress * 100)}%`;
+      padHint.textContent = 'Hold phone steady facing the TV';
+    } else if (state.holding) {
+      pad.style.opacity = '1';
+      padBig.textContent = 'AIM LOCKED • SWING!';
+      padHint.textContent = 'Direction locked — swing back, forward & lift thumb to release';
+    } else {
+      pad.style.opacity = '1';
+      padBig.textContent = 'HOLD TO BOWL';
+      padHint.textContent = 'Press & hold thumb here while swinging your arm';
+    }
+  }
+}
+
+function render(): void {
+  const root = document.getElementById('app');
+  if (!root) return;
+  applyThemeAccent();
+
+  if (state.screen === 'join') {
+    const insecureLan =
+      !window.isSecureContext &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const selChar = getCharacterById(state.characterId);
+    const selColor = getThemeColorById(state.themeColor);
+
+    const charButtonsHtml = CHARACTER_CATALOG.map((c) => {
+      const taken = isTakenByOther(c.id);
+      const selected = state.characterId === c.id;
+      return `
+        <button
+          type="button"
+          class="char-btn${selected ? ' selected' : ''}${taken ? ' taken' : ''}"
+          data-char-id="${c.id}"
+          ${taken ? 'disabled' : ''}
+          aria-label="${escapeHtml(c.name)}"
+        >
+          <span class="emoji">${c.emoji}</span>
+          <span class="cname">${escapeHtml(c.name)}</span>
+          ${taken ? '<span class="taken-tag">TAKEN</span>' : ''}
+        </button>
+      `;
+    }).join('');
+
+    const colorSwatchesHtml = THEME_COLOR_CATALOG.map((col) => {
+      const selected = state.themeColor === col.id;
+      return `
+        <button
+          type="button"
+          class="color-swatch${selected ? ' selected' : ''}"
+          data-theme-color="${col.id}"
+          style="background:${col.hex}"
+          title="${escapeHtml(col.name)}"
+          aria-label="Theme color ${escapeHtml(col.name)}"
+        ></button>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <div class="screen">
+        <div class="topbar">
+          <div class="brand">AIRSPORTS</div>
+          <div class="badge">Party Controller</div>
+        </div>
+        <div class="join-wrap">
+          <div class="card">
+            <h1 class="title">Pair with TV</h1>
+            <p class="sub">Choose your cute food bowler &amp; ball color, then connect!</p>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="room-input">Room Code</label>
+                <input id="room-input" class="input code" maxlength="4" autocomplete="off" placeholder="ABCD" value="${escapeHtml(state.roomCode)}" />
+              </div>
+              <div class="field">
+                <label for="name-input">Player Name</label>
+                <input id="name-input" class="input" maxlength="16" placeholder="Auto (P1..4)" value="${escapeHtml(state.playerName)}" />
+              </div>
+            </div>
+
+            <div id="rejoin-banner-host">
+              ${
+                state.mySeat
+                  ? `<div class="rejoin-banner">Welcome back! Reclaiming seat P${state.mySeat.slot} as ${getCharacterById(state.mySeat.characterId).emoji} ${escapeHtml(state.mySeat.name)}.</div>`
+                  : ''
+              }
+            </div>
+
+            <div class="field">
+              <label>
+                <span>Choose Character</span>
+                <span id="selected-char-label" style="color:#f8fafc">${selChar.emoji} ${escapeHtml(selChar.name)}</span>
+              </label>
+              <div class="char-grid">${charButtonsHtml}</div>
+            </div>
+
+            <div class="field">
+              <label>
+                <span>Ball &amp; Theme Color</span>
+                <span id="selected-color-label" style="color:${selColor.hex}">${escapeHtml(selColor.name)}</span>
+              </label>
+              <div class="color-row">${colorSwatchesHtml}</div>
+            </div>
+
+            <div class="field">
+              <button id="connect-motion-btn" class="btn">Enable Motion &amp; Connect</button>
+            </div>
+            <div class="field">
+              <button id="connect-touch-btn" class="btn secondary">Connect in Touch-Swipe Mode</button>
+            </div>
+            ${
+              insecureLan
+                ? `<div class="notice">Motion sensors on mobile require HTTPS over LAN. Run <code>npm run certs && npm run dev:https</code> or use Touch-Swipe Mode right now.</div>`
+                : ''
+            }
+            ${state.errorText ? `<div class="error">${escapeHtml(state.errorText)}</div>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    const roomInput = document.getElementById('room-input') as HTMLInputElement;
+    const nameInput = document.getElementById('name-input') as HTMLInputElement;
+
+    roomInput.addEventListener('input', () => {
+      const norm = normalizeRoomCode(roomInput.value).slice(0, 4);
+      state.roomCode = norm;
+      if (norm.length === 4) {
+        void fetchRoomInfo(norm);
+      } else {
+        state.takenCharacters = [];
+        state.mySeat = null;
+        updateJoinPickerDom();
+      }
+    });
+
+    nameInput.addEventListener('input', () => {
+      state.playerName = nameInput.value.trim();
+      saveUserPreferences({ playerName: state.playerName });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-char-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset['charId'] as CharacterId;
+        if (!isValidCharacterId(id) || isTakenByOther(id)) return;
+        state.characterId = id;
+        saveUserPreferences({ characterId: id });
+        haptics.trigger('hold');
+        updateJoinPickerDom();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-theme-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset['themeColor'] as ThemeColorId;
+        if (!isValidThemeColorId(id)) return;
+        state.themeColor = id;
+        saveUserPreferences({ themeColor: id });
+        applyThemeAccent();
+        haptics.trigger('hold');
+        updateJoinPickerDom();
+      });
+    });
+
+    const doConnect = async (preferredMode: InputMode) => {
+      haptics.unlock();
+      void wakeLock.enable();
+      const code = normalizeRoomCode(roomInput.value);
+      if (code.length !== 4) {
+        state.errorText = 'Please enter a valid 4-character room code.';
+        render();
+        return;
+      }
+      state.roomCode = code;
+      state.playerName = nameInput.value.trim();
+      state.errorText = '';
+
+      if (preferredMode === 'imu') {
+        const perm = await requestMotionPermissionsIfNeeded();
+        state.sensorStatus = perm;
+        state.inputMode = perm === 'granted' ? 'imu' : 'touch';
+        if (perm !== 'granted') {
+          state.callout = 'Motion permission unavailable — using Touch Swipe';
+        }
+      } else {
+        state.inputMode = 'touch';
+      }
+
+      saveUserPreferences({
+        ...(state.playerName ? { playerName: state.playerName } : {}),
+        themeColor: state.themeColor,
+        inputMode: preferredMode,
+      });
+
+      transport.connect(
+        state.signalingUrl,
+        state.roomCode,
+        state.playerName,
+        guestId,
+        state.characterId,
+        state.themeColor,
+      );
+    };
+
+    document.getElementById('connect-motion-btn')?.addEventListener('click', () => {
+      void doConnect('imu');
+    });
+    document.getElementById('connect-touch-btn')?.addEventListener('click', () => {
+      void doConnect('touch');
+    });
+
+    startRoomPolling();
+    return;
+  }
+
+  // Play screen
+  stopRoomPolling();
+  const themeSpec = getThemeColorById(state.themeColor);
+  const charSpec = getCharacterById(state.characterId);
+  const isLeader = Boolean(state.hub.leaderPlayerId && state.hub.leaderPlayerId === state.playerId);
+
+  const showExitBtn = state.hub.mode === 'game' || state.hub.mode === 'briefing';
+  const exitBtnLabel = state.hub.isHost
+    ? `🏠 Menu${state.hub.exitVoteCount > 0 ? ` (${state.hub.exitVoteCount}/${state.hub.exitVoteTotal})` : ''}`
+    : state.hub.myExitVote
+      ? `✓ Exit (${state.hub.exitVoteCount}/${state.hub.exitVoteTotal})`
+      : `🚪 Exit${state.hub.exitVoteCount > 0 ? ` (${state.hub.exitVoteCount}/${state.hub.exitVoteTotal})` : ''}`;
+
+  const topbarHtml = `
+    <div class="topbar">
+      <div class="brand" style="display:flex;align-items:center;gap:6px;min-width:0;">
+        ${isLeader ? '<span title="Champion">👑</span>' : ''}
+        <span style="font-size:18px;line-height:1;">${charSpec.emoji}</span>
+        <span style="color:${themeSpec.hex};">P${state.slot}</span>
+        <span style="color:#f8fafc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(state.playerName || `Player ${state.slot}`)}</span>
+      </div>
+      <div class="badges">
+        ${showExitBtn ? `<button id="exit-menu-btn" type="button" class="exit-btn${state.hub.isHost ? ' host' : state.hub.myExitVote ? ' voted' : ''}">${exitBtnLabel}</button>` : ''}
+        ${!showExitBtn && state.hub.myWins > 0 ? `<span class="badge warn">🏆 ${state.hub.myWins}</span>` : ''}
+        <span id="transport-badge" class="badge">Connecting</span>
+      </div>
+    </div>
+  `;
+
+  if (state.hub.mode === 'lobby') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hub-lobby-card">
+          <div style="font-size:64px;line-height:1;">${isLeader ? '👑 ' : ''}${charSpec.emoji}</div>
+          <h1 class="title" style="margin:0;">Connected to Party!</h1>
+          ${
+            state.hub.isHost
+              ? '<span class="host-pill">👑 PARTY HOST</span>'
+              : `<span class="badge">Room ${escapeHtml(state.roomCode)} • Seat P${state.slot}</span>`
+          }
+          <p class="sub" style="max-width:290px;">
+            ${
+              state.hub.isHost
+                ? 'Wait for all friends to join, then open the Game Menu so everyone can point & vote!'
+                : 'Waiting for the Party Host to open the Game Menu...'
+            }
+          </p>
+          ${
+            state.hub.isHost
+              ? '<button id="open-hub-btn" class="btn" style="width:100%;max-width:300px;margin-top:6px;">Open Game Menu →</button>'
+              : ''
+          }
+        </div>
+      </div>
+    `;
+    document.getElementById('open-hub-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('connected');
+      transport.sendCtrl({
+        type: 'UI_ACTION',
+        v: PROTOCOL_VERSION,
+        action: 'OPEN_HUB',
+      });
+    });
+    updateDynamicHud();
+    return;
+  }
+
+  if (state.hub.mode === 'briefing') {
+    const g = getMinigameById(state.hub.activeGameId ?? 'bowling');
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hub-lobby-card">
+          <div style="font-size:52px;line-height:1;">${g.emoji}</div>
+          <h1 class="title" style="margin:0;">${escapeHtml(g.name)} — Watch TV!</h1>
+          <div class="briefing-steps">
+            <div>1️⃣ Point phone at pins to <strong>Aim</strong></div>
+            <div>2️⃣ Press &amp; hold pad to <strong>Lock Direction</strong></div>
+            <div>3️⃣ <strong>Swing arm</strong> forward &amp; release thumb</div>
+          </div>
+          <button id="briefing-ready-btn" class="ready-btn${state.hub.myBriefingReady ? ' ready' : ''}">
+            ${
+              state.hub.myBriefingReady
+                ? `✓ READY! Waiting (${state.hub.briefingReadyCount}/${state.hub.briefingTotalPlayers})`
+                : `✅ I'M READY! (${state.hub.briefingReadyCount}/${state.hub.briefingTotalPlayers})`
+            }
+          </button>
+          ${
+            state.hub.isHost
+              ? `<button id="briefing-start-btn" class="host-launch-btn" style="width:100%;max-width:310px;">
+                  <span>👑 START ${escapeHtml(g.name.toUpperCase())} NOW</span>
+                  <small>Skip waiting &amp; begin immediately</small>
+                </button>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('briefing-ready-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      transport.sendCtrl({
+        type: 'BRIEFING_READY',
+        v: PROTOCOL_VERSION,
+        ready: !state.hub.myBriefingReady,
+      });
+    });
+    document.getElementById('briefing-start-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('connected');
+      transport.sendCtrl({
+        type: 'UI_ACTION',
+        v: PROTOCOL_VERSION,
+        action: 'START_FROM_BRIEFING',
+      });
+    });
+    updateDynamicHud();
+    return;
+  }
+
+  if (state.hub.mode === 'hub') {
+    const ptr = pointerTracker.getPosition();
+    const targetGame = getMinigameById(getHostLaunchTargetGame());
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div id="hub-banner" class="hub-banner">
+          <div id="hub-status-big" class="hub-status-big">Point at a game &amp; tap Click!</div>
+          <div id="hub-status-sub" class="hub-status-sub">Votes: ${state.hub.votedCount}/${state.hub.totalPlayers} • Page ${state.hub.page + 1}/${state.hub.totalPages}</div>
+        </div>
+
+        <div id="pointer-pad" class="pointer-pad" role="button" aria-label="Pointer Pad">
+          <div id="hub-cursor-dot" class="pointer-cursor-dot" style="left:${ptr.x * 100}%;top:${ptr.y * 100}%"></div>
+          <div style="font-size:40px;line-height:1;margin-bottom:8px;">👆</div>
+          <div class="pad-big" style="font-size:22px;">${state.inputMode === 'imu' ? 'POINT &amp; TAP TO VOTE' : 'DRAG HAND • TAP TO VOTE'}</div>
+          <div class="pad-hint">
+            ${
+              state.inputMode === 'imu'
+                ? 'Aim your phone at the TV to move your hand, then tap here to vote!'
+                : 'Slide thumb here to move your hand on the TV, tap to click!'
+            }
+          </div>
+        </div>
+
+        <div class="nudge-row">
+          <button id="hub-prev-btn" class="btn secondary small">&#9664; Page</button>
+          <button id="hub-center-btn" class="btn secondary small">Center</button>
+          <button id="hub-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch Pad' : 'IMU Hand'}</button>
+          <button id="hub-next-btn" class="btn secondary small">Page &#9654;</button>
+        </div>
+
+        <div style="display:flex;gap:8px;">
+          <button id="quick-vote-bowling-btn" class="btn secondary small" style="flex:1;">🎳 Quick Vote Bowling</button>
+        </div>
+
+        ${
+          state.hub.isHost
+            ? `<button id="host-launch-btn" class="host-launch-btn">
+                <span>👑 HOST LAUNCH: ${targetGame.emoji} ${escapeHtml(targetGame.name.toUpperCase())}</span>
+                <small>Override votes &amp; start immediately</small>
+              </button>`
+            : ''
+        }
+      </div>
+    `;
+
+    document.getElementById('hub-prev-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('hold');
+      transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'HUB_PREV_PAGE' });
+    });
+    document.getElementById('hub-next-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('hold');
+      transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'HUB_NEXT_PAGE' });
+    });
+    document.getElementById('hub-center-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      pointerTracker.recenter();
+      sendPointerPoseNow();
+    });
+    document.getElementById('hub-mode-btn')?.addEventListener('click', async () => {
+      haptics.unlock();
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else {
+        const perm = await requestMotionPermissionsIfNeeded();
+        if (perm === 'granted') {
+          state.inputMode = 'imu';
+          saveUserPreferences({ inputMode: 'imu' });
+          attachMotionListener();
+          pointerTracker.recenter();
+        }
+      }
+      render();
+    });
+    document.getElementById('quick-vote-bowling-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      transport.sendCtrl({ type: 'HUB_VOTE', v: PROTOCOL_VERSION, gameId: 'bowling' });
+    });
+    document.getElementById('host-launch-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('connected');
+      transport.sendCtrl({
+        type: 'HUB_HOST_START',
+        v: PROTOCOL_VERSION,
+        gameId: getHostLaunchTargetGame(),
+      });
+    });
+
+    const pPad = document.getElementById('pointer-pad');
+    if (pPad) {
+      let downX = 0;
+      let downY = 0;
+      let moved = false;
+      pPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        pPad.setPointerCapture(ev.pointerId);
+        pointerPadDragging = true;
+        downX = ev.clientX;
+        downY = ev.clientY;
+        moved = false;
+        pPad.classList.add('active');
+        if (state.inputMode === 'touch') {
+          const rect = pPad.getBoundingClientRect();
+          pointerTracker.setManualPosition(
+            (ev.clientX - rect.left) / Math.max(1, rect.width),
+            (ev.clientY - rect.top) / Math.max(1, rect.height),
+          );
+          sendPointerPoseNow();
+        }
+      });
+      pPad.addEventListener('pointermove', (ev) => {
+        if (!pointerPadDragging || state.inputMode !== 'touch') return;
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 10) moved = true;
+        const rect = pPad.getBoundingClientRect();
+        pointerTracker.setManualPosition(
+          (ev.clientX - rect.left) / Math.max(1, rect.width),
+          (ev.clientY - rect.top) / Math.max(1, rect.height),
+        );
+        const now = performance.now();
+        if (now - lastPointerSendMs >= 28) {
+          lastPointerSendMs = now;
+          sendPointerPoseNow();
+        }
+      });
+      pPad.addEventListener('pointerup', () => {
+        pointerPadDragging = false;
+        pPad.classList.remove('active');
+        const cur = pointerTracker.getPosition();
+        if (!moved || state.inputMode === 'imu') {
+          haptics.trigger('hold');
+          transport.sendCtrl({
+            type: 'HUB_CLICK',
+            v: PROTOCOL_VERSION,
+            x: cur.x,
+            y: cur.y,
+          });
+        }
+      });
+      pPad.addEventListener('pointercancel', () => {
+        pointerPadDragging = false;
+        pPad.classList.remove('active');
+      });
+    }
+
+    updateDynamicHud();
+    return;
+  }
+
+  root.innerHTML = `
+    <div class="screen">
+      ${topbarHtml}
+
+      ${
+        state.reconnecting
+          ? `<div class="reconnecting-bar">
+              <span>Reconnecting to Room ${escapeHtml(state.roomCode)}...</span>
+              <div style="display:flex;gap:6px;">
+                <button id="manual-reconn-btn" class="btn small">Retry</button>
+                <button id="leave-room-btn" class="btn secondary small">Leave</button>
+              </div>
+            </div>`
+          : ''
+      }
+
+      <div class="hud-strip">
+        <div class="stat"><div class="k">Frame</div><div id="stat-frame" class="v">${state.frame}/10</div></div>
+        <div class="stat"><div class="k">Turn</div><div id="stat-roll" class="v">Roll ${state.roll}</div></div>
+        <div class="stat"><div class="k">Score</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+      </div>
+
+      <div class="meters">
+        <div class="meter-row">
+          <span>SWING</span>
+          <div class="bar"><div id="swing-fill" class="bar-fill" style="width:0%"></div></div>
+        </div>
+        <div class="meter-row">
+          <span>AIM</span>
+          <div class="bar"><div id="aim-dot" class="aim-dot" style="left:50%"></div></div>
+        </div>
+        <div class="meter-row">
+          <span>SPIN</span>
+          <div class="bar"><div id="spin-dot" class="aim-dot" style="left:50%;background:#f97316"></div></div>
+        </div>
+        ${
+          state.inputMode === 'imu'
+            ? `<div id="imu-debug" style="font-family:monospace;font-size:10px;opacity:0.55;text-align:center;margin-top:2px;">α:${state.rawGyro.alpha} β:${state.rawGyro.beta} γ:${state.rawGyro.gamma} °/s</div>`
+            : ''
+        }
+      </div>
+
+      <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+
+      <div class="play-zone">
+        <div id="hold-pad" class="hold-pad" role="button" aria-label="Bowl Pad">
+          <div id="pad-big" class="pad-big">HOLD TO BOWL</div>
+          <div id="pad-hint" class="pad-hint">Press &amp; hold while swinging</div>
+        </div>
+
+        <div class="nudge-row">
+          <button id="nudge-left" class="btn secondary small">&#9664; Left</button>
+          <button id="recal-btn" class="btn secondary small">Recalibrate</button>
+          <button id="mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Use Touch' : 'Use IMU'}</button>
+          <button id="nudge-right" class="btn secondary small">Right &#9654;</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  bindExitButton();
+  document.getElementById('manual-reconn-btn')?.addEventListener('click', () => {
+    stopAutoReconnect();
+    transport.connect(
+      state.signalingUrl,
+      state.roomCode,
+      state.playerName,
+      guestId,
+      state.characterId,
+      state.themeColor,
+    );
+  });
+
+  document.getElementById('leave-room-btn')?.addEventListener('click', () => {
+    sessionActive = false;
+    stopAutoReconnect();
+    state.reconnecting = false;
+    transport.disconnect();
+    state.screen = 'join';
+    render();
+  });
+
+  document.getElementById('nudge-left')?.addEventListener('click', () => nudgeLateral(-0.07));
+  document.getElementById('nudge-right')?.addEventListener('click', () => nudgeLateral(0.07));
+  document.getElementById('recal-btn')?.addEventListener('click', () => {
+    haptics.unlock();
+    transport.sendCtrl({
+      type: 'UI_ACTION',
+      v: PROTOCOL_VERSION,
+      action: 'RECALIBRATE',
+    });
+    if (state.inputMode === 'imu' && state.calibrated) {
+      motionEngine.recenterAim();
+      state.aimYaw = 0;
+      state.callout = 'Aim Centered to TV!';
+      haptics.trigger('calibrated');
+      sendImmediatePose();
+    } else if (state.inputMode === 'imu') {
+      motionEngine.recenterAim();
+      startCalibrationFlow();
+    } else {
+      motionEngine.recenterAim();
+      state.aimYaw = 0;
+      state.spinHint = 0;
+      state.lateralOffsetM = 0;
+      sendImmediatePose();
+    }
+    updateDynamicHud();
+  });
+  document.getElementById('mode-btn')?.addEventListener('click', async () => {
+    haptics.unlock();
+    if (state.inputMode === 'imu') {
+      state.inputMode = 'touch';
+      saveUserPreferences({ inputMode: 'touch' });
+      state.calibrated = true;
+      state.callout = 'Touch-Swipe Mode active';
+    } else {
+      const perm = await requestMotionPermissionsIfNeeded();
+      if (perm === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        startCalibrationFlow();
+      } else {
+        state.callout = 'Motion sensors unavailable on this browser';
+      }
+    }
+    render();
+  });
+
+  const pad = document.getElementById('hold-pad');
+  if (pad) {
+    pad.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      haptics.unlock();
+      if (state.reconnecting) return;
+      if (state.turnPhase === 'game_over') {
+        haptics.trigger('connected');
+        transport.sendCtrl({
+          type: 'UI_ACTION',
+          v: PROTOCOL_VERSION,
+          action: 'RESET_GAME',
+        });
+        return;
+      }
+      if (!state.canThrow) return;
+      pad.setPointerCapture(ev.pointerId);
+
+      if (state.inputMode === 'imu') {
+        state.holding = true;
+        haptics.trigger('hold');
+      } else {
+        swipeActive = true;
+        swipeStartX = ev.clientX;
+        swipeStartY = ev.clientY;
+        swipeMidX = ev.clientX;
+        swipeMidY = ev.clientY;
+        swipeHasMid = false;
+        swipeLastX = ev.clientX;
+        swipeLastY = ev.clientY;
+        swipeStartT = performance.now();
+        haptics.trigger('hold');
+      }
+      updateDynamicHud();
+    });
+
+    const computeSwipeCurveX = (endX: number, endY: number): number => {
+      if (!swipeHasMid) return 0;
+      const midDy = swipeMidY - swipeStartY;
+      const totalDy = endY - swipeStartY;
+      if (Math.abs(midDy) < 12 || Math.abs(totalDy) < 30) return 0;
+      const expectedEndX = swipeStartX + (totalDy / midDy) * (swipeMidX - swipeStartX);
+      return endX - expectedEndX;
+    };
+
+    pad.addEventListener('pointermove', (ev) => {
+      if (!swipeActive || state.inputMode !== 'touch') return;
+      swipeLastX = ev.clientX;
+      swipeLastY = ev.clientY;
+      const dy = swipeStartY - ev.clientY;
+      if (dy > 20 && dy < 110) {
+        swipeMidX = ev.clientX;
+        swipeMidY = ev.clientY;
+        swipeHasMid = true;
+      }
+      const dx = ev.clientX - swipeStartX;
+      const curveX = computeSwipeCurveX(swipeLastX, swipeLastY);
+      state.aimYaw = clamp((dx / 300) * 0.24, -0.22, 0.22);
+      state.swingProgress = clamp(dy / 220, 0, 1);
+      state.spinHint = clamp(curveX / 120, -1, 1);
+      sendImmediatePose();
+      updateDynamicHud();
+    });
+
+    pad.addEventListener('pointerup', (ev) => {
+      if (state.inputMode === 'imu') {
+        state.holding = false;
+      } else if (swipeActive) {
+        swipeActive = false;
+        const durationMs = performance.now() - swipeStartT;
+        const dx = ev.clientX - swipeStartX;
+        const dy = ev.clientY - swipeStartY;
+        const curveX = computeSwipeCurveX(ev.clientX, ev.clientY);
+        state.swingProgress = 0;
+        if (state.canThrow) {
+          emitTouchRelease(dx, dy, curveX, durationMs);
+        }
+      }
+      updateDynamicHud();
+    });
+
+    pad.addEventListener('pointercancel', () => {
+      state.holding = false;
+      swipeActive = false;
+      state.swingProgress = 0;
+      updateDynamicHud();
+    });
+  }
+
+  updateDynamicHud();
+}
+
+function syncExitButtonDom(): void {
+  const btn = document.getElementById('exit-menu-btn');
+  if (!btn) return;
+  const label = state.hub.isHost
+    ? `🏠 Menu${state.hub.exitVoteCount > 0 ? ` (${state.hub.exitVoteCount}/${state.hub.exitVoteTotal})` : ''}`
+    : state.hub.myExitVote
+      ? `✓ Exit (${state.hub.exitVoteCount}/${state.hub.exitVoteTotal})`
+      : `🚪 Exit${state.hub.exitVoteCount > 0 ? ` (${state.hub.exitVoteCount}/${state.hub.exitVoteTotal})` : ''}`;
+  btn.textContent = label;
+  btn.className = `exit-btn${state.hub.isHost ? ' host' : state.hub.myExitVote ? ' voted' : ''}`;
+}
+
+function bindExitButton(): void {
+  document.getElementById('exit-menu-btn')?.addEventListener('click', () => {
+    haptics.unlock();
+    if (state.hub.isHost) {
+      haptics.trigger('connected');
+      transport.sendCtrl({
+        type: 'UI_ACTION',
+        v: PROTOCOL_VERSION,
+        action: 'RETURN_TO_HUB',
+      });
+    } else {
+      haptics.trigger('hold');
+      transport.sendCtrl({
+        type: 'EXIT_VOTE',
+        v: PROTOCOL_VERSION,
+        vote: !state.hub.myExitVote,
+      });
+    }
+  });
+}
+
+// Expose a clean debug hook for E2E testing
+(window as unknown as Record<string, unknown>)['__AIRSPORTS_CONTROLLER__'] = {
+  getState: () => ({ ...state }),
+  forceDisconnect: () => {
+    transport.simulateDrop();
+  },
+  reconnect: () => {
+    stopAutoReconnect();
+    transport.connect(
+      state.signalingUrl,
+      state.roomCode,
+      state.playerName,
+      guestId,
+      state.characterId,
+      state.themeColor,
+    );
+  },
+  simulateTouchThrow: (release?: Partial<BowlReleasePayload>) => {
+    const payload: BowlReleasePayload = {
+      speedMps: release?.speedMps ?? 10.2,
+      aimAngleRad: release?.aimAngleRad ?? 0.008,
+      lateralOffsetM: release?.lateralOffsetM ?? 0.15,
+      spinRpm: release?.spinRpm ?? -275,
+      loft: release?.loft ?? 0,
+      source: 'touch',
+      clientTimestampMs: performance.now(),
+    };
+    transport.sendCtrl({
+      type: 'BOWL_RELEASE',
+      v: PROTOCOL_VERSION,
+      release: payload,
+    });
+  },
+  sendUiAction: (
+    action:
+      | 'NUDGE_LEFT'
+      | 'NUDGE_RIGHT'
+      | 'RECALIBRATE'
+      | 'START_GAME'
+      | 'RESET_GAME'
+      | 'TOGGLE_MUTE'
+      | 'OPEN_HUB'
+      | 'RETURN_TO_HUB'
+      | 'START_FROM_BRIEFING'
+      | 'HUB_PREV_PAGE'
+      | 'HUB_NEXT_PAGE',
+  ) => {
+    transport.sendCtrl({
+      type: 'UI_ACTION',
+      v: PROTOCOL_VERSION,
+      action,
+    });
+  },
+  sendBriefingReady: (ready = true) => {
+    transport.sendCtrl({
+      type: 'BRIEFING_READY',
+      v: PROTOCOL_VERSION,
+      ready,
+    });
+  },
+  sendExitVote: (vote = true) => {
+    transport.sendCtrl({
+      type: 'EXIT_VOTE',
+      v: PROTOCOL_VERSION,
+      vote,
+    });
+  },
+  sendPointerPose: (x: number, y: number, tiltRad = 0) => {
+    pointerTracker.setManualPosition(x, y, tiltRad);
+    sendPointerPoseNow();
+  },
+  sendHubClick: (x: number, y: number) => {
+    transport.sendCtrl({
+      type: 'HUB_CLICK',
+      v: PROTOCOL_VERSION,
+      x,
+      y,
+    });
+  },
+  sendHubVote: (gameId: MinigameId) => {
+    transport.sendCtrl({
+      type: 'HUB_VOTE',
+      v: PROTOCOL_VERSION,
+      gameId,
+    });
+  },
+  sendHostForceStart: (gameId?: MinigameId) => {
+    transport.sendCtrl({
+      type: 'HUB_HOST_START',
+      v: PROTOCOL_VERSION,
+      gameId,
+    });
+  },
+};
+
+render();

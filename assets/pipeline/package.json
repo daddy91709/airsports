@@ -1,0 +1,17 @@
+{
+  "name": "@airsports/asset-pipeline",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "generate": "node scripts/generate-procedural-glb.mjs",
+    "generate:blender:pin": ".venv/bin/python scripts/bowling_pin.py",
+    "generate:blender:characters": ".venv/bin/python scripts/generate_food_characters.py",
+    "optimize": "node scripts/optimize.mjs",
+    "validate": "node scripts/validate-budget.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.1.0",
+    "@gltf-transform/functions": "^4.1.0"
+  }
+}

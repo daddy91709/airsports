@@ -1,0 +1,405 @@
+import { PROTOCOL_VERSION } from './constants.js';
+import type { CharacterId, MinigameId, ThemeColorId } from './catalog.js';
+
+export type HostMode = 'lobby' | 'hub' | 'briefing' | 'game';
+export type PeerRole = 'host' | 'controller';
+export type TransportMode = 'webrtc' | 'ws-fallback' | 'connecting' | 'disconnected';
+export type ControllerPhase = 'idle' | 'calibrating' | 'aiming' | 'backswing' | 'downswing' | 'released';
+export type HapticPattern =
+  | 'connected'
+  | 'calibrated'
+  | 'hold'
+  | 'release'
+  | 'pin_hit'
+  | 'strike'
+  | 'spare'
+  | 'gutter'
+  | 'fumble';
+
+export interface PlayerSummary {
+  /** Ephemeral per-room peer/session identifier. */
+  playerId: string;
+  /** Optional explicit ephemeral session identifier (defaults to playerId). */
+  sessionId?: string;
+  /** Optional persistent user account ID when authenticated via Phone-as-Identity (null/undefined for guests). */
+  accountId?: string | null;
+  name: string;
+  slot: number;
+  connected: boolean;
+  calibrated: boolean;
+  transport: TransportMode;
+  characterId: CharacterId;
+  themeColor: ThemeColorId;
+}
+
+export interface BowlReleasePayload {
+  /** Forward speed along the lane in meters/second (typically 3.5 - 11.5 m/s). */
+  speedMps: number;
+  /** Aim angle in radians (0 = straight down -Z; negative = left, positive = right). */
+  aimAngleRad: number;
+  /** Starting lateral offset across lane width in meters (-0.42..+0.42). */
+  lateralOffsetM: number;
+  /** Side spin in RPM; negative = right-hander hook (curves left), positive = curves right. */
+  spinRpm: number;
+  /** Loft/launch vertical impulse factor (0 = smooth floor release, 1 = high loft). */
+  loft: number;
+  /** Source of throw input. */
+  source: 'imu' | 'touch' | 'keyboard';
+  /** Monotonic throw sequence or client timestamp. */
+  clientTimestampMs: number;
+  /** Optional deterministic RNG seed for remote turn replication & Ghost Replays. */
+  seed?: number;
+  /** Optional match identifier for replay/remote match association. */
+  matchId?: string;
+}
+
+/**
+ * Unordered, unreliable 30-60Hz IMU aim/pose stream (`imu` DataChannel or WS relay).
+ */
+export interface ImuAimPoseMessage {
+  type: 'IMU_AIM_POSE';
+  v: typeof PROTOCOL_VERSION;
+  seq: number;
+  t: number;
+  playerId?: string;
+  phase: ControllerPhase;
+  /** Normalized lane lateral offset (-1..1, mapped to lane width by host). */
+  lateralOffset: number;
+  /** Aim angle in radians (-0.35..0.35). */
+  aimYaw: number;
+  /** Filtered pitch angle in radians. */
+  pitch: number;
+  /** Filtered roll angle in radians (wrist tilt / spin preview). */
+  roll: number;
+  /** Visual swing gauge (0..1). */
+  swingProgress: number;
+  /** Estimated side-spin preview (-1..1). */
+  spinHint: number;
+}
+
+/**
+ * Unordered, unreliable ~33Hz pointer hand stream for the Party Hub menu.
+ */
+export interface PointerPoseMessage {
+  type: 'POINTER_POSE';
+  v: typeof PROTOCOL_VERSION;
+  seq: number;
+  t: number;
+  playerId?: string;
+  /** Normalized horizontal screen coordinate (0 = left, 1 = right). */
+  x: number;
+  /** Normalized vertical screen coordinate (0 = top, 1 = bottom). */
+  y: number;
+  /** Wrist roll in radians for playful hand tilt. */
+  tiltRad: number;
+  visible: boolean;
+}
+
+export type ImuChannelMessage = ImuAimPoseMessage | PointerPoseMessage;
+
+/**
+ * Reliable control messages (`ctrl` DataChannel or WS relay).
+ */
+export type CtrlMessage =
+  | {
+      type: 'CALIBRATED';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      quality: number;
+      mode: 'imu' | 'touch';
+      t: number;
+    }
+  | {
+      type: 'BOWL_RELEASE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      release: BowlReleasePayload;
+    }
+  | {
+      type: 'UI_ACTION';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      action:
+        | 'NUDGE_LEFT'
+        | 'NUDGE_RIGHT'
+        | 'RECALIBRATE'
+        | 'START_GAME'
+        | 'RESET_GAME'
+        | 'TOGGLE_MUTE'
+        | 'OPEN_HUB'
+        | 'RETURN_TO_HUB'
+        | 'START_FROM_BRIEFING'
+        | 'HUB_PREV_PAGE'
+        | 'HUB_NEXT_PAGE';
+      value?: number;
+    }
+  | {
+      type: 'HUB_STATE';
+      v: typeof PROTOCOL_VERSION;
+      mode: HostMode;
+      activeGameId: MinigameId | null;
+      isHost: boolean;
+      page: number;
+      totalPages: number;
+      hoveredGameId: MinigameId | null;
+      myVote: MinigameId | null;
+      votedCount: number;
+      totalPlayers: number;
+      countdownSec: number | null;
+      countdownGameId: MinigameId | null;
+      leaderPlayerId: string | null;
+      myWins: number;
+      briefingReadyCount: number;
+      briefingTotalPlayers: number;
+      myBriefingReady: boolean;
+      exitVoteCount: number;
+      exitVoteTotal: number;
+      myExitVote: boolean;
+    }
+  | {
+      type: 'BRIEFING_READY';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      ready: boolean;
+    }
+  | {
+      type: 'EXIT_VOTE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      vote: boolean;
+    }
+  | {
+      type: 'HUB_CLICK';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      x: number;
+      y: number;
+    }
+  | {
+      type: 'HUB_VOTE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      gameId: MinigameId;
+    }
+  | {
+      type: 'HUB_HOST_START';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      gameId?: MinigameId;
+    }
+  | {
+      type: 'TURN_STATE';
+      v: typeof PROTOCOL_VERSION;
+      activePlayerId: string;
+      activePlayerName: string;
+      frame: number;
+      roll: number;
+      canThrow: boolean;
+      phase: 'lobby' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
+      totalScore: number;
+      lastCallout?: string;
+    }
+  | {
+      type: 'HAPTIC';
+      v: typeof PROTOCOL_VERSION;
+      pattern: HapticPattern;
+      intensity?: number;
+    }
+  | {
+      type: 'PING';
+      v: typeof PROTOCOL_VERSION;
+      id: number;
+      t: number;
+    }
+  | {
+      type: 'PONG';
+      v: typeof PROTOCOL_VERSION;
+      id: number;
+      t: number;
+      echoT: number;
+    };
+
+/**
+ * Signaling & room broker messages exchanged with `apps/signaling`.
+ */
+export type SignalingMessage =
+  | {
+      type: 'CREATE_ROOM';
+      v: typeof PROTOCOL_VERSION;
+      preferredCode?: string;
+    }
+  | {
+      type: 'ROOM_CREATED';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      hostId: string;
+    }
+  | {
+      type: 'JOIN_ROOM';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      playerName: string;
+      /** Optional persistent guest identifier stored on smartphone. */
+      guestId?: string;
+      /** Optional short-lived Phone-as-Identity auth token for authenticated accounts. */
+      authToken?: string;
+      /** Optional chosen food character (must be unclaimed by other players). */
+      characterId?: CharacterId;
+      /** Optional chosen player theme color (tints ball and UI). */
+      themeColor?: ThemeColorId;
+    }
+  | {
+      type: 'ROOM_JOINED';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      playerId: string;
+      hostId: string;
+      slot: number;
+      characterId: CharacterId;
+      themeColor: ThemeColorId;
+      reconnected?: boolean;
+      players: PlayerSummary[];
+    }
+  | {
+      type: 'PLAYER_JOINED';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      player: PlayerSummary;
+    }
+  | {
+      type: 'PLAYER_LEFT';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      playerId: string;
+      reason: string;
+    }
+  | {
+      type: 'HOST_DISCONNECTED';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+    }
+  | {
+      type: 'ROOM_ERROR';
+      v: typeof PROTOCOL_VERSION;
+      code:
+        | 'INVALID_ROOM'
+        | 'ROOM_FULL'
+        | 'ALREADY_IN_ROOM'
+        | 'BAD_MESSAGE'
+        | 'PEER_NOT_FOUND'
+        | 'CHARACTER_TAKEN';
+      message: string;
+      takenCharacters?: CharacterId[];
+    }
+  | {
+      type: 'RTC_OFFER';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      fromId: string;
+      targetId: string;
+      sdp: { type: 'offer'; sdp: string };
+    }
+  | {
+      type: 'RTC_ANSWER';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      fromId: string;
+      targetId: string;
+      sdp: { type: 'answer'; sdp: string };
+    }
+  | {
+      type: 'RTC_ICE_CANDIDATE';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      fromId: string;
+      targetId: string;
+      candidate: {
+        candidate: string;
+        sdpMid?: string | null;
+        sdpMLineIndex?: number | null;
+        usernameFragment?: string | null;
+      };
+    }
+  | {
+      type: 'RELAY_CTRL';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      fromId?: string;
+      targetId?: string;
+      payload: CtrlMessage;
+    }
+  | {
+      type: 'RELAY_IMU';
+      v: typeof PROTOCOL_VERSION;
+      roomCode: string;
+      fromId?: string;
+      targetId?: string;
+      payload: ImuChannelMessage;
+    };
+
+export type AnyWireMessage = SignalingMessage | CtrlMessage | ImuChannelMessage;
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export function isImuAimPoseMessage(value: unknown): value is ImuAimPoseMessage {
+  return (
+    isRecord(value) &&
+    value['type'] === 'IMU_AIM_POSE' &&
+    typeof value['seq'] === 'number' &&
+    Number.isFinite(value['seq']) &&
+    typeof value['t'] === 'number' &&
+    typeof value['aimYaw'] === 'number'
+  );
+}
+
+export function isPointerPoseMessage(value: unknown): value is PointerPoseMessage {
+  return (
+    isRecord(value) &&
+    value['type'] === 'POINTER_POSE' &&
+    typeof value['seq'] === 'number' &&
+    Number.isFinite(value['seq']) &&
+    typeof value['x'] === 'number' &&
+    Number.isFinite(value['x']) &&
+    typeof value['y'] === 'number' &&
+    Number.isFinite(value['y'])
+  );
+}
+
+const CTRL_TYPES = new Set<CtrlMessage['type']>([
+  'CALIBRATED',
+  'BOWL_RELEASE',
+  'UI_ACTION',
+  'HUB_STATE',
+  'HUB_CLICK',
+  'HUB_VOTE',
+  'HUB_HOST_START',
+  'BRIEFING_READY',
+  'EXIT_VOTE',
+  'TURN_STATE',
+  'HAPTIC',
+  'PING',
+  'PONG',
+]);
+
+export function isCtrlMessage(value: unknown): value is CtrlMessage {
+  return (
+    isRecord(value) &&
+    typeof value['type'] === 'string' &&
+    CTRL_TYPES.has(value['type'] as CtrlMessage['type'])
+  );
+}
+
+export function safeJsonParse(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}

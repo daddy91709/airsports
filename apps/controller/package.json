@@ -1,0 +1,19 @@
+{
+  "name": "@airsports/controller",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5174",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 5174",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@airsports/motion": "0.1.0",
+    "@airsports/protocol": "0.1.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

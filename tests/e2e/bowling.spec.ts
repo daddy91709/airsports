@@ -1,0 +1,1001 @@
+import { expect, test } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+const ROOT = process.cwd();
+const SCREENSHOT_DIR = path.join(ROOT, 'tests/e2e/screenshots');
+
+const SIGNALING_PORT = 18787;
+const HOST_PORT = 15173;
+const CONTROLLER_PORT = 15174;
+
+const processes: ChildProcess[] = [];
+
+async function waitForHttp(url: string, timeoutMs = 20000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+test.beforeAll(async () => {
+  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+  // Start signaling server (built dist)
+  const sig = spawn('node', ['apps/signaling/dist/index.js'], {
+    cwd: ROOT,
+    env: { ...process.env, SIGNALING_PORT: String(SIGNALING_PORT) },
+    stdio: 'pipe',
+  });
+  processes.push(sig);
+
+  // Start Host preview server (built dist)
+  const host = spawn(
+    'npx',
+    ['vite', 'preview', '--host', '127.0.0.1', '--port', String(HOST_PORT), '--strictPort'],
+    {
+      cwd: path.join(ROOT, 'apps/host'),
+      stdio: 'pipe',
+    },
+  );
+  processes.push(host);
+
+  // Start Controller preview server (built dist)
+  const ctrl = spawn(
+    'npx',
+    ['vite', 'preview', '--host', '127.0.0.1', '--port', String(CONTROLLER_PORT), '--strictPort'],
+    {
+      cwd: path.join(ROOT, 'apps/controller'),
+      stdio: 'pipe',
+    },
+  );
+  processes.push(ctrl);
+
+  await Promise.all([
+    waitForHttp(`http://127.0.0.1:${SIGNALING_PORT}/health`),
+    waitForHttp(`http://127.0.0.1:${HOST_PORT}/`),
+    waitForHttp(`http://127.0.0.1:${CONTROLLER_PORT}/`),
+  ]);
+});
+
+test.afterAll(() => {
+  for (const p of processes) {
+    p.kill('SIGTERM');
+  }
+});
+
+test('Controller production bundle stays < 45 KB gzipped with zero Three.js', () => {
+  const distAssets = path.join(ROOT, 'apps/controller/dist/assets');
+  expect(fs.existsSync(distAssets)).toBe(true);
+
+  let totalGzipBytes = 0;
+  for (const file of fs.readdirSync(distAssets)) {
+    const raw = fs.readFileSync(path.join(distAssets, file));
+    const gz = zlib.gzipSync(raw, { level: 9 });
+    totalGzipBytes += gz.byteLength;
+    expect(raw.toString('utf8')).not.toContain('THREE.WebGLRenderer');
+  }
+
+  const kb = totalGzipBytes / 1024;
+  console.log(`[e2e] Controller total gzipped assets: ${kb.toFixed(2)} KB (budget < 45 KB)`);
+  expect(kb).toBeLessThan(45);
+});
+
+test('Host 3D Bowling renders with 0 console errors, < 35 draw calls, and pairs end-to-end with Controller', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+
+  // Wait for room code & WebGL scene to initialize
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getTelemetry().drawCalls > 0);
+  });
+
+  const roomCode = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getRoomCode: () => string }>)['__AIRSPORTS_DEBUG__']!.getRoomCode();
+  });
+  expect(roomCode).toHaveLength(4);
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Host render telemetry: ${telemetry.drawCalls} draw calls, ${telemetry.triangles} triangles`);
+  expect(telemetry.drawCalls).toBeGreaterThan(0);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+
+  // Screenshot 1: Host QR modal overlay inside Bowling
+  await hostPage.click('button:has-text("+ Add Player (QR)")');
+  await hostPage.waitForTimeout(150);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-lobby.png') });
+  await hostPage.click('button:has-text("Done")');
+
+  // Open mobile Controller in a second browser context using the exact paired QR URL
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrlContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const ctrlPage = await ctrlContext.newPage();
+  ctrlPage.on('console', (msg) => {
+    if (msg.type() === 'error') ctrlErrors.push(msg.text());
+  });
+  ctrlPage.on('pageerror', (err) => ctrlErrors.push(err.message));
+
+  await ctrlPage.goto(controllerUrl);
+  await expect(ctrlPage.locator('#room-input')).toHaveValue(roomCode);
+
+  // Connect in Touch-Swipe Mode (verifies pairing + transport + calibration)
+  await ctrlPage.click('#connect-touch-btn');
+  await ctrlPage.waitForSelector('#hold-pad');
+
+  // Wait for Host to register connected player and dismiss lobby after calibration
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__'];
+    return dbg && dbg.getConnectedPlayers().length === 1;
+  });
+
+  // Screenshot 2: Mobile Controller paired & ready
+  await ctrlPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-mobile.png') });
+
+  // Screenshot 3: Host clean 3D lane aiming view
+  await hostPage.waitForTimeout(300);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-lane-aiming.png') });
+
+  // Throw from Controller -> Host receives BOWL_RELEASE over WebRTC or WS fallback
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { simulateTouchThrow: () => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTouchThrow();
+  });
+
+  // Wait until Host enters 'rolling' and ball advances down the lane
+  await hostPage.waitForFunction(() => {
+    const snap = (window as unknown as Record<string, { getSnapshot: () => { phase: string; ball: { position: { z: number } } } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+    return snap.phase === 'rolling' && snap.ball.position.z < -6;
+  });
+
+  // Screenshot 4: Mid-roll follow cam with hook trail
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-mid-roll.png') });
+
+  // Wait for roll to settle, score, and advance scoreboard
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { players: Array<{ frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return (snap.players[0]?.frames[0]?.rolls.length ?? 0) >= 1;
+    },
+    { timeout: 15000 },
+  );
+
+  const postStats = await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { getSnapshot: () => { players: Array<{ frames: Array<{ rolls: number[] }> }> }; getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!;
+    return {
+      firstRollPins: dbg.getSnapshot().players[0]?.frames[0]?.rolls[0] ?? -1,
+      drawCalls: dbg.getTelemetry().drawCalls,
+    };
+  });
+
+  console.log(`[e2e] Post-roll pins knocked: ${postStats.firstRollPins}, draw calls: ${postStats.drawCalls}`);
+  expect(postStats.firstRollPins).toBeGreaterThanOrEqual(7);
+  expect(postStats.drawCalls).toBeLessThan(35);
+
+  // Screenshot 5: Post-roll pin impact / scoreboard update
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-after-roll.png') });
+
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await ctrlContext.close();
+  await hostContext.close();
+});
+
+test('Controller recovers from invalid room code retry and falls back to WS relay when WebRTC fails', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4);
+  });
+
+  const roomCode = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getRoomCode: () => string }>)['__AIRSPORTS_DEBUG__']!.getRoomCode();
+  });
+
+  const ctrlContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  // Simulate NAT/firewall blocking WebRTC ICE candidates so the 2.5s automatic WS fallback must activate
+  await ctrlContext.addInitScript(() => {
+    const OrigPC = window.RTCPeerConnection;
+    class BlockedRTCPeerConnection extends OrigPC {
+      override createOffer(options?: RTCOfferOptions): Promise<RTCSessionDescriptionInit> {
+        return new Promise(() => {
+          // Never resolves -> simulates stalled ICE / blocked WebRTC until 2.5s fallback timer fires
+        });
+      }
+    }
+    window.RTCPeerConnection = BlockedRTCPeerConnection as typeof RTCPeerConnection;
+  });
+
+  const ctrlPage = await ctrlContext.newPage();
+  ctrlPage.on('console', (msg) => {
+    if (msg.type() === 'error') ctrlErrors.push(msg.text());
+  });
+  ctrlPage.on('pageerror', (err) => ctrlErrors.push(err.message));
+
+  // 1. Open Controller with an invalid room code first and verify clean error + retry recovery
+  await ctrlPage.goto(`${ctrlOrigin}/?room=ZZZZ&sig=${encodeURIComponent(sigUrl)}`);
+  await ctrlPage.click('#connect-touch-btn');
+  await expect(ctrlPage.locator('.error')).toContainText('not found');
+
+  // 2. Fix room code and reconnect (must NOT be kicked back to join screen by stale WS close!)
+  await ctrlPage.fill('#room-input', roomCode);
+  await ctrlPage.click('#connect-touch-btn');
+  await ctrlPage.waitForSelector('#hold-pad');
+
+  // 3. Wait for automatic 2.5s WebSocket fallback on both Controller and Host
+  await ctrlPage.waitForFunction(
+    () => {
+      const st = (window as unknown as Record<string, { getState: () => { transport: string; screen: string } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+      return st?.screen === 'play' && st?.transport === 'ws-fallback';
+    },
+    { timeout: 6000 },
+  );
+
+  await hostPage.waitForFunction(
+    () => {
+      const players = (window as unknown as Record<string, { getConnectedPlayers: () => Array<{ transport: string }> }>)['__AIRSPORTS_DEBUG__']?.getConnectedPlayers() ?? [];
+      return players.length === 1 && players[0]?.transport === 'ws-fallback';
+    },
+    { timeout: 6000 },
+  );
+
+  // 4. Throw via WS fallback relay and verify Host scores the roll cleanly
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { simulateTouchThrow: (r?: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTouchThrow({
+      speedMps: 8.8,
+      aimAngleRad: -0.015,
+      lateralOffsetM: -0.08,
+      spinRpm: 120,
+    });
+  });
+
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { players: Array<{ frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return (snap.players[0]?.frames[0]?.rolls.length ?? 0) >= 1;
+    },
+    { timeout: 15000 },
+  );
+
+  // 5. Verify Controller UI_ACTION RESET_GAME resets Host match cleanly over WS fallback
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { sendUiAction: (a: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendUiAction('RESET_GAME');
+  });
+
+  await hostPage.waitForFunction(() => {
+    const snap = (window as unknown as Record<string, { getSnapshot: () => { phase: string; throwLog: unknown[]; players: Array<{ totalScore: number; frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+    return snap.phase === 'aiming' && snap.throwLog.length === 0 && (snap.players[0]?.frames[0]?.rolls.length ?? 0) === 0;
+  });
+
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await ctrlContext.close();
+  await hostContext.close();
+});
+
+test('2-player local multiplayer gates turns strictly and rotates between two controllers', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+  const ctrl2Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => {
+    if (msg.type() === 'error') ctrl1Errors.push(msg.text());
+  });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  const ctrl2Context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const ctrl2Page = await ctrl2Context.newPage();
+  ctrl2Page.on('console', (msg) => {
+    if (msg.type() === 'error') ctrl2Errors.push(msg.text());
+  });
+  ctrl2Page.on('pageerror', (err) => ctrl2Errors.push(err.message));
+
+  // Connect P1
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#hold-pad');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__'];
+    return dbg && dbg.getConnectedPlayers().length === 1;
+  });
+
+  // Connect P2 to the same room
+  await ctrl2Page.goto(controllerUrl);
+  await ctrl2Page.click('#connect-touch-btn');
+  await ctrl2Page.waitForSelector('#hold-pad');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[]; getSnapshot: () => { players: unknown[] } }>)['__AIRSPORTS_DEBUG__'];
+    return dbg && dbg.getConnectedPlayers().length === 2 && dbg.getSnapshot().players.length === 2;
+  });
+
+  // Verify tailored TURN_STATE gating: P1 canThrow=true, P2 canThrow=false
+  await ctrl1Page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getState: () => { canThrow: boolean; playerId: string; activePlayerId: string } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+    return Boolean(st && st.canThrow && st.activePlayerId === st.playerId);
+  });
+  await ctrl2Page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getState: () => { canThrow: boolean; playerId: string; activePlayerId: string } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+    return Boolean(st && !st.canThrow && st.activePlayerId !== st.playerId && st.activePlayerId.length > 0);
+  });
+
+  // Out-of-turn throw from P2 must be ignored by Host
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateTouchThrow: () => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTouchThrow();
+  });
+  await hostPage.waitForTimeout(350);
+  const afterIllegalThrow = await hostPage.evaluate(() => {
+    const snap = (window as unknown as Record<string, { getSnapshot: () => { phase: string; throwLog: unknown[] } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+    return { phase: snap.phase, throws: snap.throwLog.length };
+  });
+  expect(afterIllegalThrow.phase).toBe('aiming');
+  expect(afterIllegalThrow.throws).toBe(0);
+
+  // Start match & P1 bowls a strike -> turn rotates to P2
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendUiAction: (a: string) => void; simulateTouchThrow: () => void }>)['__AIRSPORTS_CONTROLLER__']!.sendUiAction('START_GAME');
+    (window as unknown as Record<string, { simulateTouchThrow: () => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTouchThrow();
+  });
+
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { activePlayerIndex: number; phase: string; players: Array<{ frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return snap.activePlayerIndex === 1 && snap.phase === 'aiming' && (snap.players[0]?.frames[0]?.rolls.length ?? 0) >= 1;
+    },
+    { timeout: 15000 },
+  );
+
+  // Verify P2 now has canThrow=true and P1 has canThrow=false
+  await ctrl2Page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getState: () => { canThrow: boolean } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+    return Boolean(st && st.canThrow);
+  });
+  await ctrl1Page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getState: () => { canThrow: boolean } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+    return Boolean(st && !st.canThrow);
+  });
+
+  // P2 throws cleanly
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateTouchThrow: (r?: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTouchThrow({
+      speedMps: 9.2,
+      aimAngleRad: 0.01,
+      lateralOffsetM: 0.12,
+      spinRpm: -240,
+    });
+  });
+
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { players: Array<{ frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return (snap.players[1]?.frames[0]?.rolls.length ?? 0) >= 1;
+    },
+    { timeout: 15000 },
+  );
+
+  const mpTelemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  expect(mpTelemetry.drawCalls).toBeLessThan(35);
+
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-multiplayer.png') });
+
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+  expect(ctrl2Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await ctrl2Context.close();
+  await hostContext.close();
+});
+
+test('Character uniqueness, theme color selection, and mid-match reconnect on own turn', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+  const ctrl2Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => {
+    if (msg.type() === 'error') ctrl1Errors.push(msg.text());
+  });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  // P1 picks Nigiri + Violet theme color
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Marco');
+  await ctrl1Page.click('[data-char-id="nigiri"]');
+  await ctrl1Page.click('[data-theme-color="violet"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#hold-pad');
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => Array<{ characterId: string; themeColor: string }> }>)['__AIRSPORTS_DEBUG__'];
+    const list = dbg?.getConnectedPlayers() ?? [];
+    return list.length === 1 && list[0]?.characterId === 'nigiri' && list[0]?.themeColor === 'violet';
+  });
+
+  // P2 opens Controller: Nigiri must be disabled & marked TAKEN via /room/:code inspection
+  const ctrl2Context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const ctrl2Page = await ctrl2Context.newPage();
+  ctrl2Page.on('console', (msg) => {
+    if (msg.type() === 'error') ctrl2Errors.push(msg.text());
+  });
+  ctrl2Page.on('pageerror', (err) => ctrl2Errors.push(err.message));
+
+  await ctrl2Page.goto(controllerUrl);
+  await expect(ctrl2Page.locator('[data-char-id="nigiri"]')).toBeDisabled();
+  await expect(ctrl2Page.locator('[data-char-id="nigiri"] .taken-tag')).toHaveText('TAKEN');
+
+  // P2 selects Gyoza + Emerald theme color
+  await ctrl2Page.fill('#name-input', 'Sofia');
+  await ctrl2Page.click('[data-char-id="gyoza"]');
+  await ctrl2Page.click('[data-theme-color="emerald"]');
+
+  // Screenshot: Controller join screen with character picker (Nigiri taken, Gyoza selected) + color swatches
+  await ctrl2Page.waitForTimeout(160);
+  await ctrl2Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-join-picker.png') });
+
+  await ctrl2Page.click('#connect-touch-btn');
+  await ctrl2Page.waitForSelector('#hold-pad');
+
+  await hostPage.waitForFunction(() => {
+    const snap = (window as unknown as Record<string, { getSnapshot: () => { players: Array<{ characterId: string; themeColor: string }> } }>)['__AIRSPORTS_DEBUG__']?.getSnapshot();
+    return Boolean(
+      snap &&
+        snap.players.length === 2 &&
+        snap.players[0]?.characterId === 'nigiri' &&
+        snap.players[0]?.themeColor === 'violet' &&
+        snap.players[1]?.characterId === 'gyoza' &&
+        snap.players[1]?.themeColor === 'emerald',
+    );
+  });
+
+  const p2InitialId = await ctrl2Page.evaluate(() => {
+    return (window as unknown as Record<string, { getState: () => { playerId: string } }>)['__AIRSPORTS_CONTROLLER__']!.getState().playerId;
+  });
+
+  // P1 starts game and throws a strike -> during 'resetting', P1 (nigiri) MUST celebrate their own strike
+  // (NOT P2 / gyoza!), and then once 'aiming' resumes, turn rotates to P2 (gyoza)!
+  await ctrl1Page.evaluate(() => {
+    const api = (window as unknown as Record<string, { sendUiAction: (a: string) => void; simulateTouchThrow: () => void }>)['__AIRSPORTS_CONTROLLER__']!;
+    api.sendUiAction('START_GAME');
+    api.simulateTouchThrow();
+  });
+
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return snap.phase === 'resetting';
+    },
+    { timeout: 15000 },
+  );
+
+  // Wait 2 animation frames so BowlingScene.update() processes the resetting phase
+  await hostPage.waitForTimeout(80);
+  const celebratingChar = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getDisplayedHeroCharacter: () => string }>)['__AIRSPORTS_DEBUG__']!.getDisplayedHeroCharacter();
+  });
+  expect(celebratingChar).toBe('nigiri');
+
+  // Capture Pinsetter Table lowering a fresh 10-pin rack after clearing the strike!
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { phase: string; sweepProgress: number } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return snap.phase === 'resetting' && snap.sweepProgress >= 0.66 && snap.sweepProgress <= 0.84;
+    },
+    { timeout: 10000 },
+  );
+  await hostPage.waitForTimeout(60);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-pinsetter-reset.png') });
+
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { activePlayerIndex: number; phase: string; players: Array<{ frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return snap.activePlayerIndex === 1 && snap.phase === 'aiming' && (snap.players[0]?.frames[0]?.rolls.length ?? 0) >= 1;
+    },
+    { timeout: 15000 },
+  );
+
+  await hostPage.waitForTimeout(80);
+  const nextTurnChar = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getDisplayedHeroCharacter: () => string }>)['__AIRSPORTS_DEBUG__']!.getDisplayedHeroCharacter();
+  });
+  expect(nextTurnChar).toBe('gyoza');
+
+  // Confirm it is P2's turn now
+  await ctrl2Page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getState: () => { canThrow: boolean; activePlayerId: string; playerId: string } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+    return Boolean(st && st.canThrow && st.activePlayerId === st.playerId);
+  });
+
+  // Simulate abrupt mid-match disconnect on P2 right during P2's own turn!
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { forceDisconnect: () => void }>)['__AIRSPORTS_CONTROLLER__']!.forceDisconnect();
+  });
+
+  // Wait for automatic seamless reconnect -> P2 reclaims EXACT playerId & immediately gets canThrow=true!
+  await ctrl2Page.waitForFunction(
+    (expectedId) => {
+      const st = (window as unknown as Record<string, { getState: () => { screen: string; reconnecting: boolean; canThrow: boolean; playerId: string; activePlayerId: string } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+      return Boolean(
+        st &&
+          st.screen === 'play' &&
+          !st.reconnecting &&
+          st.playerId === expectedId &&
+          st.activePlayerId === expectedId &&
+          st.canThrow,
+      );
+    },
+    p2InitialId,
+    { timeout: 8000 },
+  );
+
+  // Also test full page reload reconnect (like reopening Safari/Chrome on phone) on P2's turn!
+  await ctrl2Page.reload();
+  await expect(ctrl2Page.locator('.rejoin-banner')).toContainText('P2');
+  await ctrl2Page.click('#connect-touch-btn');
+  await ctrl2Page.waitForSelector('#hold-pad');
+
+  await ctrl2Page.waitForFunction(
+    (expectedId) => {
+      const st = (window as unknown as Record<string, { getState: () => { canThrow: boolean; playerId: string; activePlayerId: string; characterId: string; themeColor: string } }>)['__AIRSPORTS_CONTROLLER__']?.getState();
+      return Boolean(
+        st &&
+          st.playerId === expectedId &&
+          st.activePlayerId === expectedId &&
+          st.canThrow &&
+          st.characterId === 'gyoza' &&
+          st.themeColor === 'emerald',
+      );
+    },
+    p2InitialId,
+    { timeout: 8000 },
+  );
+
+  // P2 throws after reconnecting -> Host MUST accept throw & preserve P1's existing score!
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateTouchThrow: (r?: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTouchThrow({
+      speedMps: 9.4,
+      aimAngleRad: 0.006,
+      lateralOffsetM: 0.14,
+      spinRpm: -260,
+    });
+  });
+
+  await hostPage.waitForFunction(
+    () => {
+      const snap = (window as unknown as Record<string, { getSnapshot: () => { players: Array<{ frames: Array<{ rolls: number[] }> }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot();
+      return (
+        (snap.players[0]?.frames[0]?.rolls.length ?? 0) >= 1 &&
+        (snap.players[1]?.frames[0]?.rolls.length ?? 0) >= 1
+      );
+    },
+    { timeout: 15000 },
+  );
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Reconnect + Food Alley telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+  expect(ctrl2Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await ctrl2Context.close();
+  await hostContext.close();
+});
+
+test('All 8 food characters and distinct reaction animations render cleanly with zero errors', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+
+  await hostPage.waitForFunction(
+    () => {
+      const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+      return Boolean(dbg && dbg.getTelemetry().drawCalls > 0 && dbg.getLoadedCharacterGlbs().length === 8);
+    },
+    { timeout: 10000 },
+  );
+  const loadedGlbs = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__']!.getLoadedCharacterGlbs();
+  });
+  console.log(`[e2e] Loaded Blender GLB characters (${loadedGlbs.length}/8): ${loadedGlbs.sort().join(', ')}`);
+  expect(loadedGlbs).toHaveLength(8);
+
+  const showcases = [
+    { file: 'showcase-carrot-split.png', characterId: 'carrot', themeColor: 'tangerine', reaction: 'split', reactionTime: 0.4 },
+    { file: 'showcase-hotdog-gutter.png', characterId: 'hotdog', themeColor: 'coral', reaction: 'gutter', reactionTime: 0.55 },
+    { file: 'showcase-broccoli-turkey.png', characterId: 'broccoli', themeColor: 'emerald', reaction: 'turkey', reactionTime: 0.45 },
+    { file: 'showcase-onigiri-split-spare.png', characterId: 'onigiri', themeColor: 'violet', reaction: 'split_spare', reactionTime: 0.8 },
+    { file: 'showcase-gyoza-spare.png', characterId: 'gyoza', themeColor: 'amber', reaction: 'spare', reactionTime: 0.5 },
+    { file: 'showcase-nigiri-strike.png', characterId: 'nigiri', themeColor: 'magenta', reaction: 'strike', reactionTime: 0.55 },
+  ] as const;
+
+  for (const s of showcases) {
+    await hostPage.evaluate((opts) => {
+      const dbg = (window as unknown as Record<string, { setShowcaseOverride: (o: unknown) => void }>)['__AIRSPORTS_DEBUG__']!;
+      dbg.setShowcaseOverride({ ...opts, faceCamera: true });
+    }, s);
+    await hostPage.waitForTimeout(140);
+    await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, s.file) });
+  }
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+
+  await hostContext.close();
+});
+
+test('Party Hub: Lobby -> Page Arrows -> Pointer Hands -> Briefing -> Vote-to-Exit & Host Override + Crown', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+  const ctrl2Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getMode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getMode() === 'lobby' && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  // Connect P1 (Party Host) and P2
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  const ctrl2Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl2Page = await ctrl2Context.newPage();
+  ctrl2Page.on('console', (msg) => { if (msg.type() === 'error') ctrl2Errors.push(msg.text()); });
+  ctrl2Page.on('pageerror', (err) => ctrl2Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Luca');
+  await ctrl1Page.click('[data-char-id="pizza"]');
+  await ctrl1Page.click('[data-theme-color="sky"]');
+  // Verify user preferences persist in localStorage across reload before joining
+  await ctrl1Page.reload();
+  await expect(ctrl1Page.locator('#name-input')).toHaveValue('Luca');
+  await expect(ctrl1Page.locator('[data-char-id="pizza"]')).toHaveClass(/selected/);
+  await expect(ctrl1Page.locator('[data-theme-color="sky"]')).toHaveClass(/selected/);
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  await ctrl2Page.goto(controllerUrl);
+  await ctrl2Page.fill('#name-input', 'Elena');
+  await ctrl2Page.click('[data-char-id="burger"]');
+  await ctrl2Page.click('[data-theme-color="coral"]');
+  await ctrl2Page.click('#connect-touch-btn');
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getConnectedPlayers().length === 2);
+  });
+
+  // Screenshot: Party Connection Lobby with 2 players & QR code
+  await hostPage.waitForTimeout(160);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-party-lobby.png') });
+
+  // Award wins so leaderboard shows per-minigame wins AND Crown on #1 leader (Elena = 2 wins, Luca = 1 win)
+  const playerIds = await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => Array<{ playerId: string }> }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getConnectedPlayers().map((p) => p.playerId);
+  });
+  await hostPage.evaluate(([p1, p2]) => {
+    const dbg = (window as unknown as Record<string, { awardTestWin: (id: string, g: string) => void }>)['__AIRSPORTS_DEBUG__']!;
+    dbg.awardTestWin(p1!, 'bowling');
+    dbg.awardTestWin(p2!, 'bowling');
+    dbg.awardTestWin(p2!, 'bowling');
+  }, playerIds);
+
+  // Party Host opens Wii Game Menu from smartphone!
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub';
+  });
+  await ctrl1Page.waitForSelector('#host-launch-btn');
+
+  // Move both players' Wii pointer hands ("manine") over the TV channels!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendPointerPose: (x: number, y: number, t: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendPointerPose(0.22, 0.34, -0.14);
+  });
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { sendPointerPose: (x: number, y: number, t: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendPointerPose(0.42, 0.36, 0.16);
+  });
+
+  // P1 votes Bowling -> countdown must NOT start yet (1/2 voted)
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHubVote: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHubVote('bowling');
+  });
+  await hostPage.waitForTimeout(220);
+  const partialState = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getHubState: () => { votedCount: number; totalVoters: number; countdownSec: number | null; leaderPlayerId: string | null } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+  });
+  expect(partialState.votedCount).toBe(1);
+  expect(partialState.totalVoters).toBe(2);
+  expect(partialState.countdownSec).toBeNull();
+  expect(partialState.leaderPlayerId).toBe(playerIds[1]);
+
+  // Screenshots: Party Hub Page 1 (with live pointer hands, crown leaderboard, 1/2 vote) + Host Phone Controller!
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-party-hub-page1.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-hub-host.png') });
+
+  // Test Page Arrows: Page 1 -> Page 2 -> Page 1
+  await hostPage.click('[data-hub-target="next-page"]');
+  await hostPage.waitForTimeout(160);
+  const page2State = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getHubState: () => { page: number } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+  });
+  expect(page2State.page).toBe(1);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-party-hub-page2.png') });
+  await hostPage.click('[data-hub-target="prev-page"]');
+  await hostPage.waitForTimeout(120);
+
+  // Party Host Override: launches into animated pre-game Briefing infographic immediately!
+  await ctrl1Page.click('#host-launch-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing';
+  });
+  await ctrl1Page.waitForSelector('#briefing-ready-btn');
+  await ctrl2Page.waitForSelector('#briefing-ready-btn');
+
+  // Screenshots: Pre-game animated infographic on TV + Ready screen on Host phone
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-game-briefing.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-briefing.png') });
+
+  // Both players tap Ready -> automatically starts Bowling!
+  await ctrl1Page.click('#briefing-ready-btn');
+  await hostPage.waitForTimeout(120);
+  await ctrl2Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game';
+  });
+
+  // Test Host direct Menu Exit (2 players): exits immediately without counting match!
+  await ctrl1Page.waitForSelector('#exit-menu-btn');
+  await ctrl2Page.waitForSelector('#exit-menu-btn');
+  await ctrl1Page.click('#exit-menu-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub';
+  });
+  const afterHostExit = await hostPage.evaluate(() => {
+    const hs = (window as unknown as Record<string, { getHubState: () => { leaderboard: Array<{ playerId: string; totalWins: number }> } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+    return hs.leaderboard.map((r) => ({ id: r.playerId, wins: r.totalWins }));
+  });
+  // Wins MUST remain unchanged (Elena=2, Luca=1) because match was exited early!
+  expect(afterHostExit.find((r) => r.id === playerIds[1])?.wins).toBe(2);
+  expect(afterHostExit.find((r) => r.id === playerIds[0])?.wins).toBe(1);
+
+  // Test Unanimous Voting -> 5s Auto-Countdown -> Briefing -> Host Start
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHubVote: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHubVote('bowling');
+  });
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHubVote: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHubVote('bowling');
+  });
+  await hostPage.waitForFunction(() => {
+    const hs = (window as unknown as Record<string, { getHubState: () => { countdownSec: number | null; countdownGameId: string | null } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+    return hs.countdownSec !== null && hs.countdownGameId === 'bowling';
+  });
+  await hostPage.waitForFunction(
+    () => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing',
+    { timeout: 8000 },
+  );
+  await ctrl1Page.click('#briefing-start-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game';
+  });
+
+  // Connect P3 to test non-Host Vote-to-Exit (3 players: P2 + P3 both vote exit -> exits automatically!)
+  const ctrl3Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl3Page = await ctrl3Context.newPage();
+  await ctrl3Page.goto(controllerUrl);
+  await ctrl3Page.fill('#name-input', 'Marco');
+  await ctrl3Page.click('[data-char-id="carrot"]');
+  await ctrl3Page.click('[data-theme-color="emerald"]');
+  await ctrl3Page.click('#connect-touch-btn');
+  await ctrl3Page.waitForSelector('#exit-menu-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__']!.getConnectedPlayers().length === 3;
+  });
+
+  // P2 votes to exit (1/3) -> stays in game & TV displays Exit Vote badge
+  await ctrl2Page.click('#exit-menu-btn');
+  await expect(hostPage.locator('[data-exit-vote-banner]')).toContainText('1/3');
+  await ctrl2Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-game-exit-vote.png') });
+
+  // P3 also votes to exit -> all non-Host players voted -> auto-exits to Main Menu (match not counted!)
+  await ctrl3Page.click('#exit-menu-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub';
+  });
+  const afterVoteExit = await hostPage.evaluate(() => {
+    const hs = (window as unknown as Record<string, { getHubState: () => { leaderboard: Array<{ playerId: string; totalWins: number }> } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+    return hs.leaderboard.map((r) => ({ id: r.playerId, wins: r.totalWins }));
+  });
+  expect(afterVoteExit.find((r) => r.id === playerIds[1])?.wins).toBe(2);
+  expect(afterVoteExit.find((r) => r.id === playerIds[0])?.wins).toBe(1);
+
+  await ctrl3Context.close();
+
+  // Screenshot: 3D Golden Crown perched atop #1 Champion food character!
+  await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { launchGame: (g: string, skip?: boolean) => void; setShowcaseOverride: (o: unknown) => void }>)['__AIRSPORTS_DEBUG__']!;
+    dbg.launchGame('bowling', true);
+    dbg.setShowcaseOverride({ characterId: 'burger', themeColor: 'coral', reaction: 'strike', reactionTime: 0.45, faceCamera: true, showCrown: true });
+  });
+  await hostPage.waitForTimeout(180);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-crown-character.png') });
+
+  const finalTelemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Party Hub + Briefing + Exit Vote + Crown telemetry: ${finalTelemetry.drawCalls} DC`);
+  expect(finalTelemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+  expect(ctrl2Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await ctrl2Context.close();
+  await hostContext.close();
+});

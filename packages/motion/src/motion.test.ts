@@ -1,0 +1,409 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ComplementaryOrientationFilter,
+  HoldToBowlEngine,
+  PointerTracker,
+  detectMotionPlatform,
+  detectRotationRateOrder,
+  generateSyntheticBowlingTrace,
+  replayImuTrace,
+} from './index.js';
+
+describe('@airsports/motion DSP & Hold-to-Bowl replay harness', () => {
+  it('detects iOS vs Android user agents accurately', () => {
+    expect(
+      detectMotionPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15'),
+    ).toBe('ios');
+    expect(
+      detectMotionPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/124.0'),
+    ).toBe('android');
+    expect(detectMotionPlatform('Mozilla/5.0 (X11; Linux x86_64)')).toBe('generic');
+  });
+
+  it('prevents accidental release on a quick button tap / fumble without swinging', () => {
+    const trace = generateSyntheticBowlingTrace({
+      platform: 'android',
+      forwardPeakDegPerSec: 0,
+      forwardAccelPeak: 0,
+      fumbleOnly: true,
+    });
+    const res = replayImuTrace(trace, 'android');
+    expect(res.calibrated).toBe(true);
+    expect(res.releases).toHaveLength(0);
+    expect(res.fumbleCount).toBe(1);
+  });
+
+  it('extracts high speed and near-zero spin on a fast straight throw', () => {
+    const trace = generateSyntheticBowlingTrace({
+      platform: 'android',
+      forwardPeakDegPerSec: 460,
+      forwardAccelPeak: 13.5,
+      wristTwistDegPerSec: 0,
+    });
+    const res = replayImuTrace(trace, 'android');
+    expect(res.calibrated).toBe(true);
+    expect(res.releases).toHaveLength(1);
+    const rel = res.releases[0]!;
+    expect(rel.speedMps).toBeGreaterThan(8.5);
+    expect(Math.abs(rel.spinRpm)).toBeLessThan(40);
+  });
+
+  it('distinguishes soft slow throws from fast power throws', () => {
+    const slowTrace = generateSyntheticBowlingTrace({
+      forwardPeakDegPerSec: 170,
+      forwardAccelPeak: 3.5,
+    });
+    const fastTrace = generateSyntheticBowlingTrace({
+      forwardPeakDegPerSec: 480,
+      forwardAccelPeak: 14.5,
+    });
+    const slowRes = replayImuTrace(slowTrace, 'android');
+    const fastRes = replayImuTrace(fastTrace, 'android');
+
+    expect(slowRes.releases).toHaveLength(1);
+    expect(fastRes.releases).toHaveLength(1);
+    expect(fastRes.releases[0]!.speedMps - slowRes.releases[0]!.speedMps).toBeGreaterThan(2.5);
+  });
+
+  it('extracts negative side-spin (leftward hook) on a right-handed wrist twist throw', () => {
+    const hookTrace = generateSyntheticBowlingTrace({
+      forwardPeakDegPerSec: 390,
+      forwardAccelPeak: 10.0,
+      wristTwistDegPerSec: -220,
+    });
+    const res = replayImuTrace(hookTrace, 'android');
+    expect(res.releases).toHaveLength(1);
+    expect(res.releases[0]!.spinRpm).toBeLessThan(-120);
+  });
+
+  it('produces identical release metrics across iOS and Android normalized traces', () => {
+    const androidTrace = generateSyntheticBowlingTrace({
+      platform: 'android',
+      forwardPeakDegPerSec: 410,
+      forwardAccelPeak: 11.0,
+      wristTwistDegPerSec: -165,
+    });
+    const iosTrace = generateSyntheticBowlingTrace({
+      platform: 'ios',
+      forwardPeakDegPerSec: 410,
+      forwardAccelPeak: 11.0,
+      wristTwistDegPerSec: -165,
+    });
+
+    const androidRes = replayImuTrace(androidTrace, 'android');
+    const iosRes = replayImuTrace(iosTrace, 'ios');
+
+    expect(androidRes.releases).toHaveLength(1);
+    expect(iosRes.releases).toHaveLength(1);
+    expect(iosRes.releases[0]!.speedMps).toBeCloseTo(androidRes.releases[0]!.speedMps, 2);
+    expect(iosRes.releases[0]!.spinRpm).toBeCloseTo(androidRes.releases[0]!.spinRpm, 1);
+    expect(iosRes.releases[0]!.aimAngleRad).toBeCloseTo(androidRes.releases[0]!.aimAngleRad, 3);
+  });
+
+  it('prevents roll atan2 wraparound glitch during deep pitch backswing when accel.z goes negative', () => {
+    const filter = new ComplementaryOrientationFilter(0.96, 0.35);
+    filter.reset(0.8, 0, 0);
+    let maxAbsRoll = 0;
+    for (let i = 0; i < 40; i++) {
+      const res = filter.update({ x: 0.05, y: 7.0, z: -6.8 }, { x: -3.5, y: 0, z: 0 }, 1 / 60);
+      maxAbsRoll = Math.max(maxAbsRoll, Math.abs(res.roll));
+    }
+    expect(maxAbsRoll).toBeLessThan(0.05);
+  });
+
+  it('aborts a stale downswing if the player pauses stationary while holding the button', () => {
+    const engine = new HoldToBowlEngine({ platform: 'android' });
+    engine.startCalibration();
+    let t = 0;
+    const step = (ax: number, ay: number, az: number, gx: number, hold: boolean) => {
+      const out = engine.processNormalizedSample({
+        timestampMs: t,
+        accel: { x: ax, y: ay, z: az },
+        gyroRad: { x: gx, y: 0, z: 0 },
+        holdButton: hold,
+      });
+      t += 16.67;
+      return out;
+    };
+
+    // 750ms calibration
+    for (let i = 0; i < 45; i++) step(0, 7.6, 6.2, 0, false);
+    // Forward swing while holding
+    for (let i = 0; i < 15; i++) step(0, 12, 10, 5.5, true);
+    // Pause stationary for 1.0s while still holding (user changed their mind)
+    for (let i = 0; i < 60; i++) step(0, 7.6, 6.2, 0, true);
+    // Lift thumb -> should fumble harmlessly, NOT launch a phantom ball
+    const finalOut = step(0, 7.6, 6.2, 0, false);
+    expect(finalOut.release).toBeNull();
+    expect(finalOut.fumbled).toBe(true);
+  });
+
+  it('detects browser rotationRate axis ordering accurately', () => {
+    expect(
+      detectRotationRateOrder(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
+      ),
+    ).toBe('chromium-xyz');
+    expect(
+      detectRotationRateOrder(
+        'Mozilla/5.0 (Android 14; Mobile; rv:125.0) Gecko/125.0 Firefox/125.0',
+      ),
+    ).toBe('w3c');
+    expect(
+      detectRotationRateOrder(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1',
+      ),
+    ).toBe('w3c');
+  });
+
+  it('maps pitch vs yaw accurately on Android Chrome (chromium-xyz) and locks aim when Hold is pressed', () => {
+    const engine = new HoldToBowlEngine({
+      platform: 'android',
+      rotationRateOrder: 'chromium-xyz',
+    });
+    engine.startCalibration();
+    let t = 0;
+    const push = (alpha: number, beta: number, gamma: number, hold: boolean) => {
+      const out = engine.processRawSample({
+        timestampMs: t,
+        accelIncludingGravity: { x: 0, y: 7.6, z: 6.2 },
+        rotationRateDegPerSec: { alpha, beta, gamma },
+        holdButton: hold,
+      });
+      t += 16.67;
+      return out;
+    };
+
+    // Calibrate 750ms
+    for (let i = 0; i < 45; i++) push(0, 0, 0, false);
+
+    // Aiming freely before pressing Hold: pitch tip up/down (alpha = +220 deg/s in Chromium Android)
+    let maxAbsYawDuringPitch = 0;
+    let lastPitch = 0;
+    for (let i = 0; i < 15; i++) {
+      const out = push(220, 0, 0, false);
+      maxAbsYawDuringPitch = Math.max(maxAbsYawDuringPitch, Math.abs(out.aimYaw));
+      lastPitch = out.pitch;
+    }
+    expect(Math.abs(lastPitch)).toBeGreaterThan(0.2);
+    expect(maxAbsYawDuringPitch).toBeLessThan(0.01);
+
+    // Rotate around phone's long axis (beta = +220 deg/s in Chromium Android)
+    let maxAbsYawDuringRoll = 0;
+    for (let i = 0; i < 15; i++) {
+      const out = push(0, 220, 0, false);
+      maxAbsYawDuringRoll = Math.max(maxAbsYawDuringRoll, Math.abs(out.aimYaw));
+    }
+    expect(maxAbsYawDuringRoll).toBeLessThan(0.005);
+
+    // Turn flat left/right (gamma = +120 deg/s in Chromium Android)
+    let yawAfterTurn = 0;
+    for (let i = 0; i < 15; i++) {
+      const out = push(0, 0, 120, false);
+      yawAfterTurn = out.aimYaw;
+    }
+    expect(yawAfterTurn).toBeLessThan(-0.05);
+
+    // Press Hold-to-Bowl: aim must stay strictly locked even under strong yaw rotation
+    const lockedYaw = push(0, 0, 0, true).aimYaw;
+    expect(lockedYaw).toBeCloseTo(yawAfterTurn, 5);
+    for (let i = 0; i < 15; i++) {
+      const out = push(0, 0, 200, true);
+      expect(out.aimYaw).toBeCloseTo(lockedYaw, 5);
+    }
+  });
+
+  it('maps pitch vs yaw accurately on iOS Safari (w3c) and locks aim when Hold is pressed', () => {
+    const engine = new HoldToBowlEngine({
+      platform: 'ios',
+      rotationRateOrder: 'w3c',
+    });
+    engine.startCalibration();
+    let t = 0;
+    const push = (alpha: number, beta: number, gamma: number, hold: boolean) => {
+      const out = engine.processRawSample({
+        timestampMs: t,
+        accelIncludingGravity: { x: 0, y: -7.6, z: -6.2 },
+        rotationRateDegPerSec: { alpha, beta, gamma },
+        holdButton: hold,
+      });
+      t += 16.67;
+      return out;
+    };
+
+    // Calibrate 750ms
+    for (let i = 0; i < 45; i++) push(0, 0, 0, false);
+
+    // Aiming freely before pressing Hold: pitch tip up/down (beta = +220 deg/s in W3C / iOS Safari)
+    let maxAbsYawDuringPitch = 0;
+    let lastPitch = 0;
+    for (let i = 0; i < 15; i++) {
+      const out = push(0, 220, 0, false);
+      maxAbsYawDuringPitch = Math.max(maxAbsYawDuringPitch, Math.abs(out.aimYaw));
+      lastPitch = out.pitch;
+    }
+    expect(Math.abs(lastPitch)).toBeGreaterThan(0.2);
+    expect(maxAbsYawDuringPitch).toBeLessThan(0.01);
+
+    // Rotate around phone's long axis (gamma = +220 deg/s in W3C / iOS Safari)
+    let maxAbsYawDuringRoll = 0;
+    for (let i = 0; i < 15; i++) {
+      const out = push(0, 0, 220, false);
+      maxAbsYawDuringRoll = Math.max(maxAbsYawDuringRoll, Math.abs(out.aimYaw));
+    }
+    expect(maxAbsYawDuringRoll).toBeLessThan(0.005);
+
+    // Turn flat left/right (alpha = +120 deg/s in W3C / iOS Safari)
+    let yawAfterTurn = 0;
+    for (let i = 0; i < 15; i++) {
+      const out = push(120, 0, 0, false);
+      yawAfterTurn = out.aimYaw;
+    }
+    expect(yawAfterTurn).toBeLessThan(-0.05);
+
+    // Press Hold-to-Bowl: aim must stay strictly locked even under strong yaw rotation
+    const lockedYaw = push(0, 0, 0, true).aimYaw;
+    expect(lockedYaw).toBeCloseTo(yawAfterTurn, 5);
+    for (let i = 0; i < 15; i++) {
+      const out = push(200, 0, 0, true);
+      expect(out.aimYaw).toBeCloseTo(lockedYaw, 5);
+    }
+  });
+
+  it('uses OS-fused DeviceOrientationEvent identically on iOS and Android without drift, bleed, or calibration loss', () => {
+    for (const platform of ['ios', 'android'] as const) {
+      const accelSign = platform === 'ios' ? -1 : 1;
+      const engine = new HoldToBowlEngine({
+        platform,
+        // Intentionally wrong rotationRateOrder to prove OS-fused orientation + vector norms are immune
+        rotationRateOrder: platform === 'ios' ? 'chromium-xyz' : 'w3c',
+      });
+      engine.startCalibration();
+      let t = 0;
+
+      const push = (
+        oriAlpha: number,
+        oriBeta: number,
+        oriGamma: number,
+        hold: boolean,
+        opts?: { ax?: number; ay?: number; az?: number; ra?: number; rb?: number; rg?: number },
+      ) => {
+        const out = engine.processRawSample({
+          timestampMs: t,
+          accelIncludingGravity: {
+            x: (opts?.ax ?? 0) * accelSign,
+            y: (opts?.ay ?? 7.6) * accelSign,
+            z: (opts?.az ?? 6.2) * accelSign,
+          },
+          rotationRateDegPerSec: {
+            alpha: opts?.ra ?? 0,
+            beta: opts?.rb ?? 0,
+            gamma: opts?.rg ?? 0,
+          },
+          orientationDeg: {
+            alpha: oriAlpha,
+            beta: oriBeta,
+            gamma: oriGamma,
+          },
+          holdButton: hold,
+        });
+        t += 16.67;
+        return out;
+      };
+
+      // 1. Calibrate facing TV (alpha=120, beta=20, gamma=0)
+      for (let i = 0; i < 45; i++) push(120, 20, 0, false);
+      expect(engine.isCalibrated()).toBe(true);
+
+      // 2. Tip up/down (beta: 20 -> 70 -> -40) keeps aimYaw strictly ~0
+      for (const b of [35, 55, 70, 40, 10, -20, -40, 20]) {
+        const out = push(120, b, 0, false);
+        expect(Math.abs(out.aimYaw)).toBeLessThan(0.001);
+      }
+
+      // 3. Long-axis roll (gamma: 0 -> +55 -> -55) keeps aimYaw strictly ~0
+      for (const g of [15, 35, 55, 0, -25, -55, 0]) {
+        const out = push(120, 20, g, false);
+        expect(Math.abs(out.aimYaw)).toBeLessThan(0.001);
+      }
+
+      // 4. Point left (alpha: 120 -> 132) aims left; point right (120 -> 108) aims right
+      expect(push(132, 20, 0, false).aimYaw).toBeLessThan(-0.18);
+      expect(push(108, 20, 0, false).aimYaw).toBeGreaterThan(0.18);
+
+      // 5. Turn 180 deg away and back to TV -> zero calibration loss!
+      push(300, 20, 0, false);
+      expect(Math.abs(push(120, 20, 0, false).aimYaw)).toBeLessThan(0.001);
+
+      // 6. Aim left (alpha=130), press Hold (locks aim), swing back & forward while alpha shifts wildly
+      const aimBeforeHold = push(130, 20, 0, false).aimYaw;
+      expect(aimBeforeHold).toBeLessThan(-0.15);
+      const lockedOut = push(130, 20, 0, true);
+      expect(lockedOut.aimYaw).toBeCloseTo(aimBeforeHold, 4);
+
+      // Backswing (beta: 20 -> -65)
+      for (let i = 1; i <= 15; i++) {
+        const b = 20 - (85 * i) / 15;
+        const out = push(130 + i * 3, b, 0, true, { ra: -150, rb: -120, rg: -80 });
+        expect(out.aimYaw).toBeCloseTo(aimBeforeHold, 4);
+      }
+
+      // Forward downswing (beta: -65 -> +45) with wild alpha shift & permuted raw gyro
+      let release = null;
+      for (let i = 1; i <= 15; i++) {
+        const b = -65 + (110 * i) / 15;
+        const out = push(175 - i * 4, b, 0, true, {
+          ay: 14,
+          az: 12,
+          ra: 280,
+          rb: 190,
+          rg: 240,
+        });
+        expect(out.aimYaw).toBeCloseTo(aimBeforeHold, 4);
+        if (out.release) release = out.release;
+      }
+
+      // Release at end of forward swing
+      const relOut = push(115, 50, 0, false, { ay: 12, az: 10, ra: 200, rb: 100, rg: 150 });
+      if (relOut.release) release = relOut.release;
+
+      expect(release).not.toBeNull();
+      expect(release!.speedMps).toBeGreaterThan(6.5);
+      expect(release!.aimAngleRad).toBeCloseTo(aimBeforeHold, 3);
+
+      // 7. After cooldown, returning phone to TV (alpha=120) stays centered at 0 without recalibrating
+      for (let i = 0; i < 35; i++) push(120, 20, 0, false);
+      expect(Math.abs(push(120, 20, 0, false).aimYaw)).toBeLessThan(0.001);
+    }
+  });
+});
+
+describe('PointerTracker', () => {
+  it('maps orientation heading/pitch into smoothed normalized TV coordinates and supports recenter & touchpad', () => {
+    const tracker = new PointerTracker();
+    const start = tracker.updateOrientation({ alpha: 100, beta: 20, gamma: 0 });
+    expect(start.x).toBeCloseTo(0.5, 2);
+    expect(start.y).toBeCloseTo(0.5, 2);
+
+    let left = start;
+    for (let i = 0; i < 15; i++) {
+      left = tracker.updateOrientation({ alpha: 118, beta: 20, gamma: 10 });
+    }
+    expect(left.x).toBeLessThan(0.32);
+
+    let up = left;
+    for (let i = 0; i < 15; i++) {
+      up = tracker.updateOrientation({ alpha: 100, beta: 36, gamma: 0 });
+    }
+    expect(up.y).toBeLessThan(0.32);
+
+    tracker.recenter();
+    const recentered = tracker.getPosition();
+    expect(recentered.x).toBe(0.5);
+    expect(recentered.y).toBe(0.5);
+
+    const manual = tracker.setManualPosition(1.5, -0.4);
+    expect(manual.x).toBe(0.98);
+    expect(manual.y).toBe(0.02);
+  });
+});

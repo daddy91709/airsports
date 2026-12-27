@@ -1,0 +1,32 @@
+{
+  "name": "airsports",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "assets/pipeline"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:https": "AIRSPORTS_HTTPS=1 node scripts/dev.mjs",
+    "certs": "bash scripts/gen-certs.sh",
+    "build": "npm run build -w @airsports/protocol && npm run build -w @airsports/motion && npm run build -w @airsports/game-core && npm run build -w @airsports/signaling && npm run build -w @airsports/host && npm run build -w @airsports/controller",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "assets:generate": "npm run generate -w @airsports/asset-pipeline",
+    "assets:characters": "npm run generate:blender:characters -w @airsports/asset-pipeline",
+    "assets:pin:blender": "npm run generate:blender:pin -w @airsports/asset-pipeline",
+    "assets:optimize": "npm run optimize -w @airsports/asset-pipeline",
+    "assets:validate": "npm run validate -w @airsports/asset-pipeline",
+    "assets:all": "npm run assets:generate && npm run assets:optimize && npm run assets:validate"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

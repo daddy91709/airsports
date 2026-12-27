@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.certs/
+test-results/
+playwright-report/
+tests/e2e/screenshots/
+assets/pipeline/.venv/
+assets/pipeline/raw/
+*.tsbuildinfo
+.DS_Store
+*.log

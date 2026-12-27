@@ -1,0 +1,265 @@
+import {
+  type MinigameId,
+  type PlayerSummary,
+  getCharacterById,
+  getMinigameById,
+  getThemeColorById,
+} from '@airsports/protocol';
+
+export interface GameBriefingProps {
+  gameId: MinigameId;
+  roomCode: string;
+  connectedPlayers: PlayerSummary[];
+  partyHostId: string | null;
+  readyMap: Readonly<Record<string, boolean>>;
+  readyCount: number;
+  totalPlayers: number;
+  muted: boolean;
+  onStartMatch: () => void;
+  onReturnToHub: () => void;
+  onToggleMute: () => void;
+}
+
+function AimIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      {/* Mini stylized lane */}
+      <polygon points="82,12 138,12 178,120 42,120" fill="#fef08a" opacity="0.92" />
+      <polygon points="90,12 130,12 162,120 58,120" fill="#f59e0b" opacity="0.32" />
+      <line x1="110" y1="12" x2="110" y2="114" stroke="#0ea5e9" stroke-width="3" stroke-dasharray="6 5" />
+      {/* Mini pins */}
+      {[100, 110, 120].map((cx) => (
+        <rect key={cx} x={cx - 2.5} y="16" width="5" height="12" rx="2.5" fill="#ffffff" />
+      ))}
+      {/* Side arrow cues */}
+      <path d="M40 84 L24 84 L32 76 M24 84 L32 92" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M180 84 L196 84 L188 76 M196 84 L188 92" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+      {/* Sweeping smartphone */}
+      <g class="anim-aim-sweep">
+        <rect x="92" y="54" width="36" height="58" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="3.5" />
+        <rect x="97" y="61" width="26" height="40" rx="4" fill="#1e293b" />
+        <circle cx="110" cy="79" r="5" fill="#38bdf8" />
+        <line x1="110" y1="54" x2="110" y2="30" stroke="#0ea5e9" stroke-width="3" stroke-dasharray="4 3" />
+      </g>
+    </svg>
+  );
+}
+
+function HoldLockIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      {/* Background guide lines */}
+      <line x1="110" y1="8" x2="110" y2="124" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="5 5" opacity="0.45" />
+      {/* Phone body */}
+      <rect x="78" y="18" width="64" height="100" rx="14" fill="#0f172a" stroke="#facc15" stroke-width="3.5" />
+      <rect x="85" y="28" width="50" height="78" rx="8" fill="#1e293b" />
+      {/* Pulsing thumb-hold ring */}
+      <circle cx="110" cy="70" r="21" fill="#f97316" opacity="0.28" class="anim-hold-pulse" />
+      <circle cx="110" cy="70" r="13" fill="#fb923c" class="anim-hold-pulse" />
+      <circle cx="110" cy="70" r="6" fill="#fef08a" />
+      {/* Lock badge floating above */}
+      <g>
+        <rect x="82" y="4" width="56" height="22" rx="11" fill="#facc15" stroke="#ffffff" stroke-width="2" />
+        <text x="110" y="18.5" text-anchor="middle" font-size="10.5" font-weight="900" fill="#0f172a">
+          LOCKED
+        </text>
+      </g>
+    </svg>
+  );
+}
+
+function SwingIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      {/* Lane floor */}
+      <rect x="12" y="106" width="196" height="12" rx="6" fill="#d97706" opacity="0.7" />
+      <line x1="12" y1="106" x2="208" y2="106" stroke="#fde68a" stroke-width="3" />
+      {/* Curved pendulum motion guide */}
+      <path d="M36 68 Q68 118 110 72" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="5 5" opacity="0.7" />
+      {/* Target pins on the right */}
+      {[178, 188, 198].map((px) => (
+        <g key={px}>
+          <rect x={px - 3} y="76" width="6" height="30" rx="3" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+          <rect x={px - 3} y="84" width="6" height="3.5" fill="#ef4444" />
+        </g>
+      ))}
+      {/* Cute silhouette bowler */}
+      <circle cx="62" cy="36" r="14" fill="#0f172a" />
+      <rect x="52" y="51" width="20" height="34" rx="10" fill="#0f172a" />
+      <line x1="58" y1="84" x2="52" y2="106" stroke="#0f172a" stroke-width="7" stroke-linecap="round" />
+      <line x1="66" y1="84" x2="74" y2="106" stroke="#0f172a" stroke-width="7" stroke-linecap="round" />
+      {/* Swinging arm holding phone */}
+      <g class="anim-arm-swing">
+        <line x1="62" y1="54" x2="62" y2="86" stroke="#0f172a" stroke-width="7" stroke-linecap="round" />
+        <rect x="54" y="80" width="16" height="22" rx="4" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
+      </g>
+      {/* Rolling ball flying out at release */}
+      <g class="anim-ball-roll">
+        <circle cx="96" cy="96" r="11" fill="#0ea5e9" stroke="#bae6fd" stroke-width="2.5" />
+        <circle cx="93" cy="92" r="1.7" fill="#0f172a" />
+        <circle cx="99" cy="93" r="1.7" fill="#0f172a" />
+      </g>
+    </svg>
+  );
+}
+
+export function GameBriefing(props: GameBriefingProps) {
+  const {
+    gameId,
+    roomCode,
+    connectedPlayers,
+    partyHostId,
+    readyMap,
+    readyCount,
+    totalPlayers,
+    muted,
+    onStartMatch,
+    onReturnToHub,
+    onToggleMute,
+  } = props;
+
+  const spec = getMinigameById(gameId);
+  const onlinePlayers = connectedPlayers.filter((p) => p.connected);
+
+  return (
+    <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
+      {/* Top Bar */}
+      <div class="w-full max-w-6xl mx-auto flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 font-black tracking-wider text-sm shadow-lg">
+            {spec.emoji} {spec.name.toUpperCase()}
+          </span>
+          <span class="text-xs sm:text-sm font-black uppercase tracking-[0.18em] text-sky-200">
+            How to Play &amp; Controls
+          </span>
+          {roomCode && (
+            <span class="px-3 py-1 rounded-full bg-white/10 border border-white/20 text-white text-xs font-bold tracking-widest">
+              ROOM {roomCode}
+            </span>
+          )}
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            onClick={onReturnToHub}
+            class="px-3.5 py-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-extrabold text-xs shadow-sm cursor-pointer"
+          >
+            ← Back to Menu
+          </button>
+          <button
+            onClick={onToggleMute}
+            class="px-3.5 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer"
+          >
+            {muted ? 'Audio: OFF' : 'Audio: ON'}
+          </button>
+        </div>
+      </div>
+
+      {/* Main 3-Step Animated Infographic */}
+      <div class="w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col justify-center gap-4 my-2">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          {/* Step 1 */}
+          <div class="rounded-3xl bg-white/95 border-2 border-sky-300 shadow-[0_16px_45px_rgba(14,165,233,0.22)] p-5 flex flex-col items-center text-center">
+            <span class="px-3 py-0.5 rounded-full bg-sky-100 text-sky-700 font-black text-[11px] uppercase tracking-widest mb-2">
+              Step 1 • Aim
+            </span>
+            <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
+              <AimIllustration />
+            </div>
+            <h3 class="text-lg font-black text-slate-900 mt-3">Point &amp; Adjust Lane</h3>
+            <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
+              Point your phone at the pins to aim left/right. Use <strong>◀ Left / Right ▶</strong> to slide on the lane.
+            </p>
+          </div>
+
+          {/* Step 2 */}
+          <div class="rounded-3xl bg-white/95 border-2 border-amber-300 shadow-[0_16px_45px_rgba(245,158,11,0.22)] p-5 flex flex-col items-center text-center">
+            <span class="px-3 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-[11px] uppercase tracking-widest mb-2">
+              Step 2 • Lock
+            </span>
+            <div class="w-full rounded-2xl bg-gradient-to-b from-amber-50 to-slate-100 border border-slate-200 p-2">
+              <HoldLockIllustration />
+            </div>
+            <h3 class="text-lg font-black text-slate-900 mt-3">Press &amp; Hold Thumb</h3>
+            <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
+              Hold your thumb on the big pad before swinging. Your <strong>aim locks automatically</strong> so every throw stays straight!
+            </p>
+          </div>
+
+          {/* Step 3 */}
+          <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
+            <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
+              Step 3 • Swing
+            </span>
+            <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
+              <SwingIllustration />
+            </div>
+            <h3 class="text-lg font-black text-slate-900 mt-3">Swing &amp; Release</h3>
+            <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
+              Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.
+            </p>
+          </div>
+        </div>
+
+        {/* Touch Fallback & Keyboard Tip Strip */}
+        <div class="flex flex-wrap items-center justify-center gap-3 text-xs font-extrabold">
+          <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-sky-200">
+            👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin
+          </span>
+          <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
+            🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)
+          </span>
+        </div>
+      </div>
+
+      {/* Bottom Readiness Bar */}
+      <div class="w-full max-w-6xl mx-auto rounded-3xl bg-white/95 backdrop-blur-xl border-2 border-white shadow-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center flex-wrap gap-2.5">
+          <div class="text-xs font-black uppercase tracking-wider text-slate-500 mr-1">
+            Ready {readyCount}/{totalPlayers}
+          </div>
+          {onlinePlayers.length === 0 ? (
+            <span class="text-xs font-bold text-slate-500">Solo / Keyboard Ready</span>
+          ) : (
+            onlinePlayers.map((p) => {
+              const c = getCharacterById(p.characterId);
+              const t = getThemeColorById(p.themeColor);
+              const isReady = Boolean(readyMap[p.playerId]);
+              const isHost = p.playerId === partyHostId;
+              return (
+                <div
+                  key={p.playerId}
+                  class={`flex items-center gap-2 px-3 py-1.5 rounded-full border-2 text-xs font-black transition-all ${
+                    isReady
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-900 shadow-sm'
+                      : 'bg-slate-100 border-slate-300 text-slate-600'
+                  }`}
+                >
+                  <span class="text-base leading-none">{c.emoji}</span>
+                  <span style={{ color: t.hex }}>P{p.slot}</span>
+                  <span>{p.name}</span>
+                  {isHost && <span class="text-[10px]">👑</span>}
+                  <span
+                    class={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
+                      isReady ? 'bg-emerald-500 text-white' : 'bg-slate-300 text-slate-700'
+                    }`}
+                  >
+                    {isReady ? '✓ READY' : 'READING...'}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <button
+          data-briefing-start="true"
+          onClick={onStartMatch}
+          class="px-7 py-3 rounded-2xl bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600 hover:brightness-105 text-white font-black text-sm sm:text-base shadow-[0_8px_24px_rgba(14,165,233,0.4)] cursor-pointer transition-transform active:scale-[0.98]"
+        >
+          Start {spec.name} Now →
+        </button>
+      </div>
+    </div>
+  );
+}
