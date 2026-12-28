@@ -19,6 +19,29 @@
   animation: popIn 0.35s cubic-bezier(0.2, 0.9, 0.25, 1.15) forwards;
 }
 
+@keyframes swishPop {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.62) skewX(-10deg);
+  }
+  38% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.08) skewX(-10deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1) skewX(-10deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.02) skewX(-10deg);
+  }
+}
+
+.animate-swish-callout {
+  animation: swishPop 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @keyframes aimSweep {
   0%, 100% {
     transform: translateX(-16px) rotate(-14deg);

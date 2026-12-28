@@ -49,6 +49,7 @@ export interface ShotOutcome {
   callout: string;
   landX: number;
   landZ: number;
+  pureSwish?: boolean;
 }
 
 export function evaluateBasketballShot(
@@ -527,6 +528,7 @@ export class BasketballSportModule
             callout,
             landX: this.ballPos.x,
             landZ: this.ballPos.z,
+            pureSwish: !this.hitRim && !this.hitBackboard,
           });
         }
       }

@@ -986,7 +986,10 @@ async function bootstrap(): Promise<void> {
         isMyTurn,
       phase: mappedPhase,
       totalScore: myScore?.totalScore ?? 0,
-      lastCallout: bSnap.lastCallout ?? undefined,
+      lastCallout:
+        bSnap.phase === 'result' && bSnap.lastOutcome?.made && bSnap.lastOutcome.pureSwish
+          ? `SWISH! +${bSnap.lastOutcome.points}`
+          : undefined,
       moneyRackIndex: bSnap.moneyRackIndex ?? undefined,
       isMoneyBall: bSnap.isMoneyBall,
     });
