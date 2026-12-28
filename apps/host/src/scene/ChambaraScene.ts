@@ -34,14 +34,16 @@ const PIER_NPCS: readonly PierNpcSpec[] = [
 
 const NPC_COUNT = PIER_NPCS.length; // 6 pier spectators
 const PARTICLE_COUNT = 96;
-const TRAIL_SAMPLES = 8;
+const TRAIL_SAMPLES = 14;
 
 interface SmoothSwordState {
   yaw: number;
   pitch: number;
   roll: number;
+  guardRoll: number;
   guardBlend: number;
   stunBlend: number;
+  parryFlash: number;
   prevTip: THREE.Vector3;
   hasPrevTip: boolean;
   hiltHistory: THREE.Vector3[];
@@ -51,24 +53,29 @@ interface SmoothSwordState {
 function createSwordTrailMesh(hex: string): {
   mesh: THREE.Mesh;
   positions: Float32Array;
+  colors: Float32Array;
   mat: THREE.MeshBasicMaterial;
 } {
   const segs = TRAIL_SAMPLES - 1;
   const positions = new Float32Array(segs * 6 * 3);
+  const colors = new Float32Array(segs * 6 * 3);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const mat = new THREE.MeshBasicMaterial({
     color: hex,
+    vertexColors: true,
     transparent: true,
-    opacity: 0.38,
+    opacity: 0.72,
     side: THREE.DoubleSide,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.renderOrder = 3;
-  return { mesh, positions, mat };
+  return { mesh, positions, colors, mat };
 }
 
 /**
@@ -97,6 +104,8 @@ export class ChambaraScene {
 
   private swordMeshes: [THREE.Mesh, THREE.Mesh];
   private swordMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+  private guardShieldMeshes: [THREE.Mesh, THREE.Mesh];
+  private guardShieldMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial];
   private trails: [ReturnType<typeof createSwordTrailMesh>, ReturnType<typeof createSwordTrailMesh>];
   private swordStates: [SmoothSwordState, SmoothSwordState];
   private crownMesh: THREE.Mesh;
@@ -142,6 +151,11 @@ export class ChambaraScene {
   private readonly tmpEuler = new THREE.Euler();
   private readonly tmpBaseQuat = new THREE.Quaternion();
   private readonly tmpLocalQuat = new THREE.Quaternion();
+  private readonly tmpBraceOffset = new THREE.Vector3();
+  private readonly tmpColorBase = new THREE.Color();
+  private readonly tmpColorTip = new THREE.Color();
+  private readonly tmpColorWhite = new THREE.Color('#ffffff');
+  private readonly tmpColorGold = new THREE.Color('#fde047');
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -155,8 +169,10 @@ export class ChambaraScene {
       yaw: 0,
       pitch: 0,
       roll: 0,
+      guardRoll: 0,
       guardBlend: 0,
       stunBlend: 0,
+      parryFlash: 0,
       prevTip: new THREE.Vector3(),
       hasPrevTip: false,
       hiltHistory: Array.from({ length: TRAIL_SAMPLES }, () => new THREE.Vector3()),
@@ -274,6 +290,37 @@ export class ChambaraScene {
       this.swordMeshes[1].geometry = g;
     });
 
+    // Translucent 3D energy guard barriers synced to katana angle (0 DC when idle!)
+    const shieldGeo = new THREE.BoxGeometry(0.24, 1.04, 0.045);
+    shieldGeo.translate(0, 0.48, 0);
+    this.guardShieldMats = [
+      new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    ];
+    this.guardShieldMeshes = [
+      new THREE.Mesh(shieldGeo, this.guardShieldMats[0]),
+      new THREE.Mesh(shieldGeo, this.guardShieldMats[1]),
+    ];
+    for (const sm of this.guardShieldMeshes) {
+      sm.visible = false;
+      sm.renderOrder = 4;
+      this.scene.add(sm);
+    }
+
     // Dynamic continuous swing motion ribbons
     this.trails = [createSwordTrailMesh('#38bdf8'), createSwordTrailMesh('#fb7185')];
     this.scene.add(this.trails[0].mesh, this.trails[1].mesh);
@@ -374,6 +421,10 @@ export class ChambaraScene {
     const pal = palHex.map((h) => new THREE.Color(h));
 
     if (kind === 'splash') this.cheerTimer = 1.8;
+    if (kind === 'parry') {
+      this.swordStates[0].parryFlash = 0.28;
+      this.swordStates[1].parryFlash = 0.28;
+    }
     this.shakeTimer = kind === 'hit' ? 0.18 : 0.12;
 
     const wz = -duelX;
@@ -454,10 +505,10 @@ export class ChambaraScene {
     tipWorld: THREE.Vector3,
     dt: number,
     themeHex: string,
+    slashPulse: number,
   ): void {
     const st = this.swordStates[idx];
     const trail = this.trails[idx];
-    trail.mat.color.set(themeHex);
 
     const speed = st.hasPrevTip ? tipWorld.distanceTo(st.prevTip) / Math.max(0.008, dt) : 0;
     st.prevTip.copy(tipWorld);
@@ -470,26 +521,72 @@ export class ChambaraScene {
     st.hiltHistory[0]!.copy(hiltWorld);
     st.tipHistory[0]!.copy(tipWorld);
 
-    const show = speed > 1.8;
+    const show = slashPulse > 0 || speed > 2.2;
     trail.mesh.visible = show;
     if (!show) return;
 
+    this.tmpColorBase.set(themeHex);
+    const tipWhiten = slashPulse > 0 ? 0.55 : 0.25;
     const pos = trail.positions;
+    const col = trail.colors;
+    const segs = TRAIL_SAMPLES - 1;
     let ptr = 0;
-    for (let i = 0; i < TRAIL_SAMPLES - 1; i++) {
+    for (let i = 0; i < segs; i++) {
       const h0 = st.hiltHistory[i]!;
       const t0 = st.tipHistory[i]!;
       const h1 = st.hiltHistory[i + 1]!;
       const t1 = st.tipHistory[i + 1]!;
-      pos[ptr++] = h0.x; pos[ptr++] = h0.y; pos[ptr++] = h0.z;
-      pos[ptr++] = t0.x; pos[ptr++] = t0.y; pos[ptr++] = t0.z;
-      pos[ptr++] = t1.x; pos[ptr++] = t1.y; pos[ptr++] = t1.z;
-      pos[ptr++] = h0.x; pos[ptr++] = h0.y; pos[ptr++] = h0.z;
-      pos[ptr++] = t1.x; pos[ptr++] = t1.y; pos[ptr++] = t1.z;
-      pos[ptr++] = h1.x; pos[ptr++] = h1.y; pos[ptr++] = h1.z;
+
+      const fade0 = Math.pow(1 - i / segs, 1.5);
+      const fade1 = Math.pow(1 - (i + 1) / segs, 1.5);
+
+      const h0r = this.tmpColorBase.r * 0.35 * fade0;
+      const h0g = this.tmpColorBase.g * 0.35 * fade0;
+      const h0b = this.tmpColorBase.b * 0.35 * fade0;
+      const h1r = this.tmpColorBase.r * 0.35 * fade1;
+      const h1g = this.tmpColorBase.g * 0.35 * fade1;
+      const h1b = this.tmpColorBase.b * 0.35 * fade1;
+
+      this.tmpColorTip.copy(this.tmpColorBase).lerp(this.tmpColorWhite, tipWhiten * fade0);
+      const t0r = this.tmpColorTip.r * fade0;
+      const t0g = this.tmpColorTip.g * fade0;
+      const t0b = this.tmpColorTip.b * fade0;
+
+      this.tmpColorTip.copy(this.tmpColorBase).lerp(this.tmpColorWhite, tipWhiten * fade1);
+      const t1r = this.tmpColorTip.r * fade1;
+      const t1g = this.tmpColorTip.g * fade1;
+      const t1b = this.tmpColorTip.b * fade1;
+
+      pos[ptr] = h0.x; col[ptr] = h0r; ptr++;
+      pos[ptr] = h0.y; col[ptr] = h0g; ptr++;
+      pos[ptr] = h0.z; col[ptr] = h0b; ptr++;
+
+      pos[ptr] = t0.x; col[ptr] = t0r; ptr++;
+      pos[ptr] = t0.y; col[ptr] = t0g; ptr++;
+      pos[ptr] = t0.z; col[ptr] = t0b; ptr++;
+
+      pos[ptr] = t1.x; col[ptr] = t1r; ptr++;
+      pos[ptr] = t1.y; col[ptr] = t1g; ptr++;
+      pos[ptr] = t1.z; col[ptr] = t1b; ptr++;
+
+      pos[ptr] = h0.x; col[ptr] = h0r; ptr++;
+      pos[ptr] = h0.y; col[ptr] = h0g; ptr++;
+      pos[ptr] = h0.z; col[ptr] = h0b; ptr++;
+
+      pos[ptr] = t1.x; col[ptr] = t1r; ptr++;
+      pos[ptr] = t1.y; col[ptr] = t1g; ptr++;
+      pos[ptr] = t1.z; col[ptr] = t1b; ptr++;
+
+      pos[ptr] = h1.x; col[ptr] = h1r; ptr++;
+      pos[ptr] = h1.y; col[ptr] = h1g; ptr++;
+      pos[ptr] = h1.z; col[ptr] = h1b; ptr++;
     }
     trail.mesh.geometry.attributes['position']!.needsUpdate = true;
-    trail.mat.opacity = Math.min(0.46, 0.14 + speed * 0.04);
+    trail.mesh.geometry.attributes['color']!.needsUpdate = true;
+    trail.mat.opacity =
+      slashPulse > 0
+        ? Math.min(0.82, 0.25 + slashPulse * 0.65)
+        : Math.min(0.32, 0.1 + speed * 0.03);
   }
 
   private updateShrinkingRings(snap: ChambaraSnapshot, dt: number): void {
@@ -553,10 +650,13 @@ export class ChambaraScene {
       st.yaw += (f.swordYawRad - st.yaw) * smoothLerp;
       st.pitch += (f.swordPitchRad - st.pitch) * smoothLerp;
       st.roll += (f.swordRollRad - st.roll) * smoothLerp;
+      const targetGuardRoll = Math.PI / 2 - f.guardBladeAngleRad;
+      st.guardRoll += (targetGuardRoll - st.guardRoll) * (1 - Math.exp(-20 * dt));
       const targetGuard = f.guardAngle !== 'none' ? 1 : 0;
       st.guardBlend += (targetGuard - st.guardBlend) * (1 - Math.exp(-18 * dt));
       const targetStun = f.stunTimer > 0 ? 1 : 0;
       st.stunBlend += (targetStun - st.stunBlend) * (1 - Math.exp(-14 * dt));
+      st.parryFlash = Math.max(0, st.parryFlash - dt);
 
       let reaction: CharacterReaction = 'chambara_idle';
       let reactTime = this.clock;
@@ -566,6 +666,9 @@ export class ChambaraScene {
         reaction = 'strike';
       } else if (f.stunTimer > 0) {
         reaction = 'chambara_stun';
+      } else if (f.slashTimer > 0) {
+        reaction = 'chambara_slash';
+        reactTime = CHAMBARA_CONSTANTS.SLASH_DURATION_S - f.slashTimer;
       } else if (f.guardAngle !== 'none') {
         reaction = 'chambara_guard';
       }
@@ -589,51 +692,118 @@ export class ChambaraScene {
         pose,
       );
 
-      // Compute continuous 3D hilt position directly from live phone orientation
+      // 1. Base continuous 1:1 live sword orientation & hilt position
       this.tmpBaseQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), faceYaw);
-      let localHiltX = Math.sin(st.yaw) * 0.44 * (1 - st.guardBlend * 0.55);
-      let localHiltY = 0.72 + Math.sin(st.pitch) * 0.34 + st.guardBlend * 0.12;
-      let localHiltZ = 0.54 + Math.cos(st.yaw) * 0.12 - st.guardBlend * 0.16;
-
-      let slashPulse = 0;
-      if (f.slashTimer > 0) {
-        const u = 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S;
-        slashPulse = Math.sin(u * Math.PI);
-        localHiltZ += slashPulse * 0.22; // fluid lunge extension along slash!
-      }
-
-      this.tmpVec.set(localHiltX, localHiltY, localHiltZ).applyQuaternion(this.tmpBaseQuat);
-      const sword = this.swordMeshes[idx]!;
-      sword.position.set(this.tmpVec.x, 0.05 + f.fallY + this.tmpVec.y, worldZ + this.tmpVec.z);
-
-      // Continuous 3D blade orientation (NO preset locked angles when waving or guarding!)
+      let hiltX = Math.sin(st.yaw) * 0.44;
+      let hiltY = 0.72 + Math.sin(st.pitch) * 0.34;
+      let hiltZ = 0.54 + Math.cos(st.yaw) * 0.12;
       let lx = 0.38 - st.pitch * 0.92;
       let ly = -st.yaw * 0.95;
       let lz = -st.roll * 0.98;
 
-      // Guard smoothly pulls blade closer to torso along continuous live wrist roll
-      lx = lx * (1 - st.guardBlend) + 0.22 * st.guardBlend;
-      lz = lz * (1 - st.guardBlend) + (-st.roll) * st.guardBlend;
-
-      // Only add kinetic arc swing if using discrete keyboard keys without live phone stream
-      if (f.slashTimer > 0 && !f.hasLivePose) {
-        const u = 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S;
-        if (f.slashDir === 'down') {
-          lx += -0.65 + u * 2.1;
-        } else if (f.slashDir === 'up') {
-          lx += 1.45 - u * 2.1;
-        } else if (f.slashDir === 'diag_dl' || f.slashDir === 'diag_dr') {
-          const s = f.slashDir === 'diag_dr' ? 1 : -1;
-          lx += -0.25 + u * 1.5;
-          ly += s * (-0.55 + u * 1.1);
-          lz += s * 0.55;
-        } else if (f.slashDir === 'left' || f.slashDir === 'right') {
-          const s = f.slashDir === 'left' ? -1 : 1;
-          lx += 0.65;
-          ly += s * (-0.95 + u * 1.9);
-          lz += s * 0.95;
-        }
+      // 2. Bold Guard Stance blend (fixes horizontal/vertical/diag blade lock for BOTH IMU & Touch!)
+      if (st.guardBlend > 0.001) {
+        const gHiltX = -Math.sin(st.guardRoll) * 0.40;
+        const gHiltY = 0.56 + Math.abs(Math.sin(st.guardRoll)) * 0.44;
+        const gHiltZ = 0.68;
+        const gLx = 0.14;
+        const gLy = -st.yaw * 0.25;
+        const gLz = -st.guardRoll;
+        const gb = st.guardBlend;
+        hiltX = hiltX * (1 - gb) + gHiltX * gb;
+        hiltY = hiltY * (1 - gb) + gHiltY * gb;
+        hiltZ = hiltZ * (1 - gb) + gHiltZ * gb;
+        lx = lx * (1 - gb) + gLx * gb;
+        ly = ly * (1 - gb) + gLy * gb;
+        lz = lz * (1 - gb) + gLz * gb;
       }
+
+      // 3. Unmistakable Full Kinetic Swing Arc (ALWAYS active when slashing, even with live phone stream!)
+      let slashPulse = 0;
+      if (f.slashTimer > 0) {
+        const u = Math.max(0, Math.min(1, 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S));
+        const arcT = 1 - Math.pow(1 - u, 2.4);
+        const slashWeight = Math.pow(Math.sin(u * Math.PI), 0.5);
+        slashPulse = Math.sin(u * Math.PI);
+
+        let sHiltX = st.yaw * 0.18;
+        let sHiltY = 0.80;
+        let sHiltZ = 0.66 + slashPulse * 0.24;
+        let sLx = 0.35;
+        let sLy = -st.yaw * 0.18;
+        let sLz = 0;
+
+        switch (f.slashDir) {
+          case 'down':
+            sHiltY = 1.24 - arcT * 0.72;
+            sHiltZ = 0.56 + Math.sin(u * Math.PI) * 0.34;
+            sLx = -0.78 + arcT * 2.55;
+            sLz = 0;
+            break;
+          case 'up':
+            sHiltY = 0.44 + arcT * 0.84;
+            sHiltZ = 0.58 + Math.sin(u * Math.PI) * 0.34;
+            sLx = 1.65 - arcT * 2.45;
+            sLz = 0;
+            break;
+          case 'left':
+            sHiltX += 0.52 - arcT * 1.04;
+            sHiltY = 0.82;
+            sHiltZ = 0.60 + Math.sin(u * Math.PI) * 0.28;
+            sLx = 1.15;
+            sLy += 1.18 - arcT * 2.36;
+            sLz = -1.42;
+            break;
+          case 'right':
+            sHiltX += -0.52 + arcT * 1.04;
+            sHiltY = 0.82;
+            sHiltZ = 0.60 + Math.sin(u * Math.PI) * 0.28;
+            sLx = 1.15;
+            sLy += -1.18 + arcT * 2.36;
+            sLz = 1.42;
+            break;
+          case 'diag_dl':
+            sHiltX += 0.46 - arcT * 0.92;
+            sHiltY = 1.16 - arcT * 0.66;
+            sHiltZ = 0.58 + Math.sin(u * Math.PI) * 0.30;
+            sLx = -0.32 + arcT * 1.85;
+            sLy += 0.78 - arcT * 1.56;
+            sLz = -0.85;
+            break;
+          case 'diag_dr':
+            sHiltX += -0.46 + arcT * 0.92;
+            sHiltY = 1.16 - arcT * 0.66;
+            sHiltZ = 0.58 + Math.sin(u * Math.PI) * 0.30;
+            sLx = -0.32 + arcT * 1.85;
+            sLy += -0.78 + arcT * 1.56;
+            sLz = 0.85;
+            break;
+          case 'thrust':
+            sHiltY = 0.78;
+            sHiltZ = 0.48 + arcT * 0.58;
+            sLx = 1.48;
+            sLz = 0;
+            break;
+          default:
+            sHiltX += -0.48 + arcT * 0.96;
+            sHiltZ = 0.62 + Math.sin(u * Math.PI) * 0.26;
+            sLx = 1.10;
+            sLy += -1.05 + arcT * 2.1;
+            sLz = 1.25;
+            break;
+        }
+
+        hiltX = hiltX * (1 - slashWeight) + sHiltX * slashWeight;
+        hiltY = hiltY * (1 - slashWeight) + sHiltY * slashWeight;
+        hiltZ = hiltZ * (1 - slashWeight) + sHiltZ * slashWeight;
+        lx = lx * (1 - slashWeight) + sLx * slashWeight;
+        ly = ly * (1 - slashWeight) + sLy * slashWeight;
+        lz = lz * (1 - slashWeight) + sLz * slashWeight;
+      }
+
+      this.tmpVec.set(hiltX, hiltY, hiltZ).applyQuaternion(this.tmpBaseQuat);
+      const sword = this.swordMeshes[idx]!;
+      sword.position.set(this.tmpVec.x, 0.05 + f.fallY + this.tmpVec.y, worldZ + this.tmpVec.z);
 
       // Off-balance stun stagger blends smoothly into open vulnerable droop
       lx -= st.stunBlend * 0.72;
@@ -642,11 +812,17 @@ export class ChambaraScene {
       this.tmpLocalQuat.setFromEuler(this.tmpEuler.set(lx, ly, lz, 'YXZ'));
       sword.quaternion.copy(this.tmpBaseQuat).multiply(this.tmpLocalQuat);
 
-      // Subtle glowing aura during guard & live slash flash
-      const emissiveAmt = Math.max(st.guardBlend * 0.38, slashPulse * 0.55);
-      if (emissiveAmt > 0.02) {
-        this.swordMats[idx]!.emissive.set(themeHex);
-        this.swordMats[idx]!.emissiveIntensity = emissiveAmt;
+      // Bold emissive glow during guard (golden tint) & slash flash (white-hot tint)
+      const guardGlow = st.guardBlend * 0.48;
+      const slashGlow = slashPulse * 0.85;
+      if (slashGlow > guardGlow && slashGlow > 0.02) {
+        this.tmpColorBase.set(themeHex).lerp(this.tmpColorWhite, 0.48 * slashPulse);
+        this.swordMats[idx]!.emissive.copy(this.tmpColorBase);
+        this.swordMats[idx]!.emissiveIntensity = slashGlow;
+      } else if (guardGlow > 0.02) {
+        this.tmpColorBase.set(themeHex).lerp(this.tmpColorGold, 0.55);
+        this.swordMats[idx]!.emissive.copy(this.tmpColorBase);
+        this.swordMats[idx]!.emissiveIntensity = guardGlow;
       } else {
         this.swordMats[idx]!.emissiveIntensity = 0;
       }
@@ -659,15 +835,48 @@ export class ChambaraScene {
         pose.extremities[1].pos.copy(sword.position);
       }
 
+      // Two-handed Guard Brace: bring left forearm & hand onto the blade crossguard!
+      if (st.guardBlend > 0.05) {
+        this.tmpBraceOffset.set(0, 0.24, 0).applyQuaternion(sword.quaternion).add(sword.position);
+        if (pose.segments[1]) {
+          pose.segments[1].end.lerp(this.tmpBraceOffset, st.guardBlend);
+        }
+        if (pose.extremities[0]) {
+          pose.extremities[0].pos.lerp(this.tmpBraceOffset, st.guardBlend);
+        }
+      }
+
+      // Sync translucent 3D energy guard barrier (0 DC when not guarding!)
+      const shield = this.guardShieldMeshes[idx]!;
+      const shieldMat = this.guardShieldMats[idx]!;
+      shield.visible = st.guardBlend > 0.05;
+      if (shield.visible) {
+        const parryBoost = st.parryFlash > 0 ? 0.45 * (st.parryFlash / 0.28) : 0;
+        shield.position.copy(sword.position);
+        shield.quaternion.copy(sword.quaternion);
+        shield.scale.set(
+          0.75 + 0.35 * st.guardBlend + parryBoost,
+          0.7 + 0.32 * st.guardBlend,
+          1,
+        );
+        if (st.parryFlash > 0) {
+          shieldMat.color.copy(this.tmpColorGold).lerp(this.tmpColorWhite, 0.65);
+          shieldMat.opacity = 0.72;
+        } else {
+          shieldMat.color.copy(this.tmpColorGold);
+          shieldMat.opacity = (0.26 + 0.12 * Math.sin(this.clock * 10)) * st.guardBlend;
+        }
+      }
+
       const bodyMesh = this.fighterMeshes[idx]!;
       bodyMesh.position.copy(pose.bodyPos);
       bodyMesh.quaternion.copy(pose.bodyQuat);
       bodyMesh.scale.copy(pose.bodyScale);
       this.writeFighterShared(idx, pose);
 
-      // Update continuous swing ribbon trail!
+      // Update continuous luminous crescent swing ribbon trail!
       this.tmpTip.set(0, 0.98, 0).applyQuaternion(sword.quaternion).add(sword.position);
-      this.updateTrailRibbon(idx, sword.position, this.tmpTip, dt, themeHex);
+      this.updateTrailRibbon(idx, sword.position, this.tmpTip, dt, themeHex, slashPulse);
     }
 
     // 3D Golden Crown on #1 Party Champion

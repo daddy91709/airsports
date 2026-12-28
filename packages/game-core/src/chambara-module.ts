@@ -20,8 +20,8 @@ export const CHAMBARA_CONSTANTS = {
   IDEAL_MELEE_GAP: 1.48,
   ROUND_TIME_S: 30,
   ROUNDS_TO_WIN: 2,
-  SLASH_DURATION_S: 0.28,
-  SLASH_COOLDOWN_S: 0.34,
+  SLASH_DURATION_S: 0.36,
+  SLASH_COOLDOWN_S: 0.38,
   STUN_DURATION_S: 1.0, // Exact 1.0s off-balance vulnerability window on parry!
   HIT_RECOIL_S: 0.24,
   ROUND_PAUSE_S: 1.55,

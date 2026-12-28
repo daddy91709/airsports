@@ -671,7 +671,7 @@ describe('ChambaraDuelEngine', () => {
     });
     expect(rel.action?.guardAngle).toBe('none');
 
-    // Downward overhead chop swing
+    // Downward overhead chop swing (with forward linear acceleration toward TV)
     const slash = engine.processRawSample({
       timestampMs: 520,
       accelIncludingGravity: { x: 0, y: 12, z: 4 },
@@ -683,9 +683,19 @@ describe('ChambaraDuelEngine', () => {
     expect(slash.action?.slashDir).toBe('down');
     expect(slash.action?.power).toBeGreaterThan(0.5);
 
-    // Diagonal down-right swing
-    const diagSlash = engine.processRawSample({
+    // Cooldown (400ms) rejects rapid follow-up before 920ms
+    const tooSoon = engine.processRawSample({
       timestampMs: 850,
+      accelIncludingGravity: { x: 4, y: 11, z: 3 },
+      rotationRateDegPerSec: { alpha: -180, beta: -165, gamma: 10 },
+      orientationDeg: { alpha: 100, beta: 25, gamma: 0 },
+      holdButton: false,
+    });
+    expect(tooSoon.action).toBeNull();
+
+    // Diagonal down-right swing once cooldown expires
+    const diagSlash = engine.processRawSample({
+      timestampMs: 960,
       accelIncludingGravity: { x: 4, y: 11, z: 3 },
       rotationRateDegPerSec: { alpha: -180, beta: -165, gamma: 10 },
       orientationDeg: { alpha: 100, beta: 25, gamma: 0 },
@@ -694,6 +704,111 @@ describe('ChambaraDuelEngine', () => {
     expect(diagSlash.action?.kind).toBe('slash');
     expect(diagSlash.action?.slashDir).toBe('diag_dr');
     expect(diagSlash.action?.slashAngleRad).toBeGreaterThan(2.0);
+  });
+
+  it('rejects non-forward false positives (roll, aiming, windup, sideways shake) and triggers forward thrust', () => {
+    const engine = new ChambaraDuelEngine();
+    // Reference facing TV (alpha=100, beta=0, gamma=0)
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 0, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+
+    // 1. Pure wrist roll with gravity only -> NO slash
+    const rollOnly = engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: 0, y: 0, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 280 },
+      orientationDeg: { alpha: 100, beta: 0, gamma: 25 },
+      holdButton: false,
+    });
+    expect(rollOnly.action).toBeNull();
+
+    // 2. Slow aiming motion -> NO slash
+    const slowAim = engine.processRawSample({
+      timestampMs: 200,
+      accelIncludingGravity: { x: 0, y: 0.8, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 90, beta: -80, gamma: 10 },
+      orientationDeg: { alpha: 95, beta: 5, gamma: 0 },
+      holdButton: false,
+    });
+    expect(slowAim.action).toBeNull();
+
+    // 3. Backward pull / upward windup (negative forward accel) -> NO slash
+    const windup = engine.processRawSample({
+      timestampMs: 300,
+      accelIncludingGravity: { x: 0, y: -5.5, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 0, beta: 260, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+    expect(windup.action).toBeNull();
+
+    // 4. Sideways shake with zero forward projection -> NO slash
+    const sideways = engine.processRawSample({
+      timestampMs: 400,
+      accelIncludingGravity: { x: 12.0, y: 0, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 260, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+    expect(sideways.action).toBeNull();
+
+    // 5. Strong forward lunge -> thrust!
+    const thrust = engine.processRawSample({
+      timestampMs: 600,
+      accelIncludingGravity: { x: 0, y: 10.5, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+    expect(thrust.action?.kind).toBe('slash');
+    expect(thrust.action?.slashDir).toBe('thrust');
+  });
+
+  it('produces identical forward slashes on iOS Safari (w3c) and Android Chrome (chromium-xyz)', () => {
+    const ios = new ChambaraDuelEngine({ platform: 'ios', rotationRateOrder: 'w3c' });
+    const android = new ChambaraDuelEngine({ platform: 'android', rotationRateOrder: 'chromium-xyz' });
+
+    ios.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 0, z: -9.81 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    android.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 0, z: 9.81 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+
+    const iosOut = ios.processRawSample({
+      timestampMs: 500,
+      accelIncludingGravity: { x: 0, y: -12, z: -4 },
+      rotationRateDegPerSec: { alpha: 20, beta: -240, gamma: 15 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    const androidOut = android.processRawSample({
+      timestampMs: 500,
+      accelIncludingGravity: { x: 0, y: 12, z: 4 },
+      // Chromium Android: alpha=X(pitch), beta=Y(roll), gamma=Z(yaw)
+      rotationRateDegPerSec: { alpha: -240, beta: 15, gamma: 20 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+
+    expect(iosOut.action?.kind).toBe('slash');
+    expect(androidOut.action?.kind).toBe('slash');
+    expect(iosOut.action?.slashDir).toBe('down');
+    expect(androidOut.action?.slashDir).toBe('down');
+    expect(iosOut.action?.power).toBeCloseTo(androidOut.action!.power!, 3);
   });
 });
 

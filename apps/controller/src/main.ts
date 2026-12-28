@@ -190,7 +190,7 @@ const dartEngine = new HoldToDartEngine();
 const golfEngine = new HoldToPuttEngine();
 const archeryEngine = new HoldToDrawEngine();
 const basketballEngine = new HoldToShootEngine();
-const chambaraEngine = new ChambaraDuelEngine();
+const chambaraEngine = new ChambaraDuelEngine({ platform, rotationRateOrder });
 const baseballEngine = new BaseballBatEngine();
 const curlingEngine = new CurlingSlideEngine();
 const frisbeeEngine = new FrisbeeThrowEngine();
@@ -260,6 +260,7 @@ let imuSeq = 0;
 let lastImuSendMs = 0;
 let lastPointerSendMs = 0;
 let pointerPadDragging = false;
+let activeTouchGuardAngle: 'horizontal' | 'vertical' | null = null;
 let motionListenerAttached = false;
 let latestOrientationDeg: { alpha: number; beta: number; gamma: number } | null = null;
 let sensorWatchdogTimer: number | null = null;
@@ -1577,9 +1578,24 @@ function updateDynamicHud(): void {
     const bladeBar = document.getElementById('ch-sword-dot');
     if (bladeBar) {
       const sp = chambaraEngine.getSwordPose();
+      const rotDeg =
+        activeTouchGuardAngle === 'horizontal'
+          ? 90
+          : activeTouchGuardAngle === 'vertical'
+            ? 0
+            : Math.round(sp.rollRad * 57);
       bladeBar.style.left = `${50 + clamp(state.aimYaw / 1.2, -1, 1) * 42}%`;
       bladeBar.style.top = `${50 - clamp(sp.pitchRad / 1.1, -1, 1) * 32}%`;
-      bladeBar.style.transform = `translate(-50%, -50%) rotate(${Math.round(sp.rollRad * 57)}deg)`;
+      bladeBar.style.transform = `translate(-50%, -50%) rotate(${rotDeg}deg)`;
+      if (state.holding) {
+        bladeBar.style.background = '#fbbf24';
+        bladeBar.style.width = '14px';
+        bladeBar.style.boxShadow = '0 0 18px #fde047';
+      } else {
+        bladeBar.style.background = 'var(--accent)';
+        bladeBar.style.width = '10px';
+        bladeBar.style.boxShadow = '0 0 12px var(--accent)';
+      }
     }
     const pad = document.getElementById('chambara-pad');
     const padBig = document.getElementById('pad-big');
@@ -1599,13 +1615,13 @@ function updateDynamicHud(): void {
         padBig.textContent = '🏟️ WATCHING MATCH';
         padHint.textContent = `${state.activePlayerName || 'Duel'} • Your turn next!`;
       } else if (state.holding) {
-        padBig.textContent = '🛡️ GUARDING!';
-        padHint.textContent = 'Parry leaves rival off-balance for 1.0s!';
+        padBig.textContent = '🛡️ GUARD ACTIVE!';
+        padHint.textContent = 'Rotate wrist to align shield • Release to slash!';
       } else {
         padBig.textContent = state.inputMode === 'imu' ? 'POINT TIP & SLASH!' : 'SWIPE ANY ANGLE TO SLASH!';
         padHint.textContent =
           state.inputMode === 'imu'
-            ? 'Hold pad = Guard (3D wrist angle) • Swing = Slash!'
+            ? 'Slash FORWARD to strike • Hold pad to Guard!'
             : 'Swipe Left/Right/Up/Down/Diag • Hold Guard below!';
       }
     }
@@ -3397,12 +3413,14 @@ function render(): void {
         haptics.unlock();
         haptics.trigger('hold');
         state.holding = true;
+        activeTouchGuardAngle = angle;
         sendChambara({ kind: 'guard', guardAngle: angle, source: 'touch', clientTimestampMs: performance.now() });
         updateDynamicHud();
       });
       const rel = () => {
         if (!state.holding) return;
         state.holding = false;
+        activeTouchGuardAngle = null;
         sendChambara({ kind: 'guard', guardAngle: 'none', source: 'touch', clientTimestampMs: performance.now() });
         updateDynamicHud();
       };
@@ -3414,6 +3432,7 @@ function render(): void {
     bindGuardBtn('ch-guard-v', 'vertical');
     document.getElementById('ch-mode-btn')?.addEventListener('click', async () => {
       haptics.unlock();
+      activeTouchGuardAngle = null;
       if (state.inputMode === 'imu') {
         state.inputMode = 'touch';
         saveUserPreferences({ inputMode: 'touch' });
@@ -3438,10 +3457,12 @@ function render(): void {
         ev.preventDefault();
         haptics.unlock();
         if (state.turnPhase === 'game_over') {
+          activeTouchGuardAngle = null;
           transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
           return;
         }
         if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) {
+          activeTouchGuardAngle = null;
           transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'START_GAME' });
           return;
         }
@@ -3488,9 +3509,9 @@ function render(): void {
             spinHint: 0,
           });
         }
-        // Trigger fluid slash mid-drag when flicking swiftly!
+        // Trigger fluid slash mid-drag only on decisive flicks (gentle drags stay aiming)
         const stepDist = Math.hypot(dxStep, dyStep);
-        if (stepDist > 28 && now - lastSlashMs >= 260) {
+        if (stepDist > 42 && now - lastSlashMs >= 360) {
           lastSlashMs = now;
           const absX = Math.abs(dxStep);
           const absY = Math.abs(dyStep);

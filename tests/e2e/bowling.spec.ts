@@ -1421,7 +1421,27 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-duel.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-chambara.png') });
 
-  // Slash opponent from mobile controller and verify clean hit / knockback
+  // Raise horizontal Guard and verify energy shield stays within draw-call budget
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'guard', guardAngle: 'horizontal' });
+  });
+  await hostPage.waitForFunction(() => {
+    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ guardAngle: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    return cs.fighters[0]!.guardAngle === 'horizontal';
+  }, undefined, { timeout: 6000 });
+  await hostPage.waitForTimeout(260);
+  const guardTelemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Chambara Guard telemetry: ${guardTelemetry.drawCalls} DC, ${guardTelemetry.triangles} TRIS`);
+  expect(guardTelemetry.drawCalls).toBeLessThan(35);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-guard.png') });
+
+  // Release guard, then slash opponent from mobile controller and capture mid-cleave crescent trail!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'guard', guardAngle: 'none' });
+  });
+  await hostPage.waitForTimeout(140);
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'right', power: 0.95 });
   });
@@ -1429,7 +1449,7 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
     const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ hitsLanded: number; x: number }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
     return cs.fighters[0]!.hitsLanded >= 1 || cs.fighters[1]!.x > 1.25;
   }, undefined, { timeout: 8000 });
-  await hostPage.waitForTimeout(140);
+  await hostPage.waitForTimeout(95);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-slash.png') });
 
   const telemetry = await hostPage.evaluate(() => {
