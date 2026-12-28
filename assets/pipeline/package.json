@@ -9,6 +9,7 @@
     "generate:blender:characters": ".venv/bin/python scripts/generate_food_characters.py",
     "generate:blender:darts": ".venv/bin/python scripts/generate_darts_assets.py",
     "generate:blender:golf": ".venv/bin/python scripts/generate_golf_assets.py",
+    "generate:blender:archery": ".venv/bin/python scripts/generate_archery_assets.py",
     "optimize": "node scripts/optimize.mjs",
     "validate": "node scripts/validate-budget.mjs"
   },

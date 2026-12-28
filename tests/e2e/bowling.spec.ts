@@ -1201,3 +1201,83 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
   await ctrl1Context.close();
   await hostContext.close();
 });
+
+test('Archery: Royal Orchard Festival, wind & 10-ring scoring, briefing, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Elena');
+  await ctrl1Page.click('[data-char-id="carrot"]');
+  await ctrl1Page.click('[data-theme-color="tangerine"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  // Launch Archery briefing via Party Hub
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('archery');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(260);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-archery-briefing.png') });
+
+  // Ready up -> Royal Orchard aiming view
+  await ctrl1Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#archery-pad');
+  await hostPage.waitForTimeout(550);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-archery-aiming.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-archery.png') });
+
+  // Fire Bullseye X from controller!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateArrowShot: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateArrowShot({ aimX: 0, aimY: 0, drawPower: 0.85 });
+  });
+  await hostPage.waitForFunction(() => {
+    const as = (window as unknown as Record<string, { getArcherySnapshot: () => { stuckArrows: unknown[]; players: Array<{ totalScore: number; xCount: number }> } }>)['__AIRSPORTS_DEBUG__']!.getArcherySnapshot();
+    return as.stuckArrows.length === 1 && as.players[0]!.totalScore === 10 && as.players[0]!.xCount === 1;
+  }, { timeout: 8000 });
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-archery-impact.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Archery Orchard telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await hostContext.close();
+});

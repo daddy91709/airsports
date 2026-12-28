@@ -20,7 +20,9 @@ export type CharacterReaction =
   | 'dart_aim'
   | 'dart_throw'
   | 'golf_aim'
-  | 'golf_swing';
+  | 'golf_swing'
+  | 'archery_aim'
+  | 'archery_shoot';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1226,6 +1228,41 @@ export class CharacterPoseSolver {
         rLegPitch = 0.12;
         lKneeBend = 0.26;
         rKneeBend = 0.26;
+        break;
+      }
+
+      case 'archery_aim': {
+        // Side-facing archer stance: left arm holds bow extended forward, right arm draws string back
+        const draw = Math.max(0, Math.min(1, p.swingProgress));
+        bodyY = spec.legLength - 0.02;
+        yaw = p.baseYaw + 0.28;
+        pitch = -0.02;
+        lArmPitch = 1.48;
+        lArmFlare = -0.08;
+        lElbowBend = 0.08;
+        rArmPitch = 1.42 - draw * 0.16;
+        rArmFlare = 0.22 + draw * 0.32;
+        rElbowBend = 0.65 + draw * 0.85;
+        lLegPitch = 0.06;
+        rLegPitch = -0.06;
+        lKneeBend = 0.12;
+        rKneeBend = 0.12;
+        break;
+      }
+
+      case 'archery_shoot': {
+        // Clean release follow-through: drawing hand snaps gently back by cheek
+        const f = Math.min(1, t / 0.35);
+        bodyY = spec.legLength - 0.01;
+        yaw = p.baseYaw + 0.32;
+        lArmPitch = 1.50;
+        lArmFlare = -0.06;
+        lElbowBend = 0.08;
+        rArmPitch = 1.24 - f * 0.25;
+        rArmFlare = 0.58 + f * 0.18;
+        rElbowBend = 1.25;
+        lLegPitch = 0.05;
+        rLegPitch = -0.05;
         break;
       }
 

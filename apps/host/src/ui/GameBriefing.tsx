@@ -182,6 +182,40 @@ function GolfPuttIllustration() {
   );
 }
 
+function ArcheryAimIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <circle cx="110" cy="66" r="50" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" />
+      <circle cx="110" cy="66" r="40" fill="#1e293b" />
+      <circle cx="110" cy="66" r="30" fill="#0284c7" />
+      <circle cx="110" cy="66" r="20" fill="#dc2626" />
+      <circle cx="110" cy="66" r="10" fill="#facc15" />
+      <g class="anim-aim-sweep">
+        <circle cx="110" cy="66" r="14" fill="none" stroke="#fef08a" stroke-width="3" stroke-dasharray="5 3" />
+        <line x1="90" y1="66" x2="130" y2="66" stroke="#fef08a" stroke-width="2" />
+        <line x1="110" y1="46" x2="110" y2="86" stroke="#fef08a" stroke-width="2" />
+      </g>
+    </svg>
+  );
+}
+
+function ArcheryDrawIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <path d="M 80 18 Q 116 66 80 114" fill="none" stroke="#0f766e" stroke-width="6" stroke-linecap="round" />
+      <line x1="80" y1="18" x2="54" y2="66" stroke="#cbd5e1" stroke-width="2" />
+      <line x1="80" y1="114" x2="54" y2="66" stroke="#cbd5e1" stroke-width="2" />
+      <g class="anim-ball-roll">
+        <line x1="54" y1="66" x2="148" y2="66" stroke="#a16207" stroke-width="4" stroke-linecap="round" />
+        <polygon points="154,66 142,60 142,72" fill="#cbd5e1" />
+        <polygon points="56,66 46,60 48,72" fill="#ef4444" />
+      </g>
+      <circle cx="192" cy="66" r="16" fill="#dc2626" />
+      <circle cx="192" cy="66" r="8" fill="#facc15" />
+    </svg>
+  );
+}
+
 export function GameBriefing(props: GameBriefingProps) {
   const {
     gameId,
@@ -201,6 +235,7 @@ export function GameBriefing(props: GameBriefingProps) {
   const onlinePlayers = connectedPlayers.filter((p) => p.connected);
   const isDarts = gameId === 'darts';
   const isGolf = gameId === 'golf';
+  const isArchery = gameId === 'archery';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -245,17 +280,19 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 1 • Aim
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : <AimIllustration />}
+              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
                 ? 'Point your phone directly at the dartboard (or drag on Touch Pad) to place your reticle on Bullseye or Triple 20!'
                 : isGolf
                   ? 'Point your phone or tap ◀ Aim / Aim ▶ to line up the dotted trajectory — bank shots off wooden rails work great!'
-                  : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
+                  : isArchery
+                    ? 'Point your phone at the Olympic rings and check the live wind banner & fluttering orchard flags to lead your shot!'
+                    : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -267,11 +304,15 @@ export function GameBriefing(props: GameBriefingProps) {
             <div class="w-full rounded-2xl bg-gradient-to-b from-amber-50 to-slate-100 border border-slate-200 p-2">
               <HoldLockIllustration />
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">Press &amp; Hold Thumb</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : 'Press & Hold Thumb'}</h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isGolf ? (
                 <>
                   Hold your thumb on the big pad before putting. Your <strong>aim locks automatically</strong> so every putt stays dead-on!
+                </>
+              ) : isArchery ? (
+                <>
+                  Press &amp; hold to <strong>pull back the bowstring</strong> to full power (~1s). You can still fine-tune aim while drawing!
                 </>
               ) : (
                 <>
@@ -284,20 +325,22 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 3 */}
           <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : 'Step 3 • Swing'}
+              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : 'Step 3 • Swing'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : <SwingIllustration />}
+              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
                 ? 'Give a crisp forward flick toward the board and lift your thumb! 3 darts per turn across 5 high-score rounds.'
                 : isGolf
                   ? 'Pendulum swing gently for soft taps or faster for long drives across 5 tropical island holes. Lowest strokes wins!'
-                  : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
+                  : isArchery
+                    ? 'Lift your thumb near full draw to loose your arrow across 4 rounds from 12m to 24m!'
+                    : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>
@@ -309,7 +352,9 @@ export function GameBriefing(props: GameBriefingProps) {
               ? '👆 Touch Mode: Drag crosshair • Tap or Swipe UP to throw'
               : isGolf
                 ? '👆 Touch Mode: Swipe UP for putt power • ◀/▶ to aim'
-                : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
+                : isArchery
+                  ? '👆 Touch Mode: Drag to aim • Hold pad to draw & lift to loose'
+                  : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
             🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)

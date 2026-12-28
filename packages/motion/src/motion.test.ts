@@ -3,6 +3,7 @@ import {
   ComplementaryOrientationFilter,
   HoldToBowlEngine,
   HoldToDartEngine,
+  HoldToDrawEngine,
   HoldToPuttEngine,
   PointerTracker,
   detectMotionPlatform,
@@ -515,5 +516,43 @@ describe('HoldToPuttEngine', () => {
     expect(out.putt).not.toBeNull();
     expect(out.putt!.aimAngleRad).toBeCloseTo(0.18, 2);
     expect(out.putt!.power).toBeGreaterThan(0.2);
+  });
+});
+
+describe('HoldToDrawEngine', () => {
+  it('ramps bow draw power over hold duration and releases arrow payload', () => {
+    const engine = new HoldToDrawEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: true,
+    });
+    const drawing = engine.processRawSample({
+      timestampMs: 950,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: true,
+    });
+    expect(drawing.drawPower).toBeGreaterThan(0.75);
+    const out = engine.processRawSample({
+      timestampMs: 1000,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    expect(out.release).not.toBeNull();
+    expect(out.release!.drawPower).toBeGreaterThan(0.75);
+    expect(out.release!.stability).toBe(1);
   });
 });

@@ -97,6 +97,7 @@ describe('@airsports/protocol', () => {
     expect(getMinigameById('bowling').playable).toBe(true);
     expect(getMinigameById('darts').playable).toBe(true);
     expect(getMinigameById('golf').playable).toBe(true);
+    expect(getMinigameById('archery').playable).toBe(true);
     expect(getMinigameById('tennis').playable).toBe(false);
   });
 });

@@ -78,6 +78,19 @@ export interface GolfPuttPayload {
   clientTimestampMs: number;
 }
 
+export interface ArcheryReleasePayload {
+  /** Horizontal aim offset on target face in meters (-0.72..+0.72). */
+  aimX: number;
+  /** Vertical aim offset on target face in meters (-0.72..+0.72). */
+  aimY: number;
+  /** Normalized bow draw power (0.25..1.0; ~0.85 hits dead-on aimed height). */
+  drawPower: number;
+  /** Breath steadiness factor (0 = shaky, 1 = locked steady). */
+  stability: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -150,6 +163,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       putt: GolfPuttPayload;
+    }
+  | {
+      type: 'ARCHERY_RELEASE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      release: ArcheryReleasePayload;
     }
   | {
       type: 'UI_ACTION';
@@ -418,6 +437,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'BOWL_RELEASE',
   'DART_RELEASE',
   'GOLF_PUTT',
+  'ARCHERY_RELEASE',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

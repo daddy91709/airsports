@@ -232,7 +232,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'archery',
     name: 'Archery',
     emoji: '🏹',
-    playable: false,
+    playable: true,
     tagline: 'Draw, steady, bullseye',
     accentHex: '#34d399',
     bgFrom: '#10b981',

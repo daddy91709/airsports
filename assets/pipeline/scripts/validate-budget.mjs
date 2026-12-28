@@ -120,13 +120,16 @@ async function main() {
     );
   }
 
-  // 2. Validate Darts & Golf GLBs (optional until generated)
+  // 2. Validate Darts, Golf & Archery GLBs (optional until generated)
   for (const [fname, maxBytes, maxTris] of [
     ['dartboard.glb', 260 * 1024, 6500],
     ['dart.glb', 80 * 1024, 1500],
     ['golf_putter.glb', 80 * 1024, 1500],
     ['windmill_prop.glb', 160 * 1024, 3000],
     ['palm_tree.glb', 160 * 1024, 4000],
+    ['archery_target.glb', 220 * 1024, 3500],
+    ['archery_bow.glb', 80 * 1024, 1200],
+    ['arrow.glb', 60 * 1024, 600],
   ]) {
     const fpath = path.join(ASSETS_DIR, fname);
     if (!fs.existsSync(fpath)) continue;

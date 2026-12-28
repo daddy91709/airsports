@@ -7,3 +7,4 @@ export * from './replay.js';
 export * from './pointer-tracker.js';
 export * from './darts-engine.js';
 export * from './golf-engine.js';
+export * from './archery-engine.js';

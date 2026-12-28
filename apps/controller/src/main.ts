@@ -4,6 +4,7 @@ import {
   DEFAULT_PORTS,
   PROTOCOL_VERSION,
   THEME_COLOR_CATALOG,
+  type ArcheryReleasePayload,
   type BowlReleasePayload,
   type CharacterId,
   type CtrlMessage,
@@ -24,6 +25,7 @@ import {
 import {
   HoldToBowlEngine,
   HoldToDartEngine,
+  HoldToDrawEngine,
   HoldToPuttEngine,
   PointerTracker,
   detectMotionPlatform,
@@ -171,6 +173,7 @@ const rotationRateOrder = detectRotationRateOrder(navigator.userAgent);
 const motionEngine = new HoldToBowlEngine({ platform, rotationRateOrder });
 const dartEngine = new HoldToDartEngine();
 const golfEngine = new HoldToPuttEngine();
+const archeryEngine = new HoldToDrawEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -462,6 +465,8 @@ const transport = new ControllerTransport({
           dartEngine.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'golf') {
           golfEngine.recenter(0);
+        } else if (msg.mode === 'game' && msg.activeGameId === 'archery') {
+          archeryEngine.recenter();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -728,6 +733,45 @@ function attachMotionListener(): void {
           pitch: 0,
           roll: 0,
           swingProgress: gout.powerPreview,
+          spinHint: 0,
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
+
+    if (state.hub.activeGameId === 'archery') {
+      const aout = archeryEngine.processRawSample(sample);
+      state.aimYaw = aout.normX;
+      state.swingProgress = aout.drawPower;
+      if (aout.fumbled) {
+        haptics.trigger('fumble');
+        state.callout = 'Hold longer to draw the bow!';
+      }
+      if (aout.release) {
+        haptics.trigger('release');
+        state.holding = false;
+        transport.sendCtrl({
+          type: 'ARCHERY_RELEASE',
+          v: PROTOCOL_VERSION,
+          release: aout.release,
+        });
+      }
+      const nowA = performance.now();
+      if (nowA - lastImuSendMs >= 26) {
+        lastImuSendMs = nowA;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowA,
+          phase: aout.phase,
+          lateralOffset: 0,
+          aimYaw: aout.normX,
+          aimY: aout.normY,
+          pitch: 0,
+          roll: 0,
+          swingProgress: aout.drawPower,
           spinHint: 0,
         });
       }
@@ -1084,6 +1128,54 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Tilt/turn to aim • Hold & swing gently like a putter!'
             : 'Drag left/right to aim • Pull back & lift to putt!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'archery') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `R${state.frame}/4`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `Arrow ${state.roll || 1}/3`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const dot = document.getElementById('arch-cursor-dot');
+    if (dot) {
+      const aim = archeryEngine.getAim();
+      dot.style.left = `${(0.5 + aim.normX * 0.44) * 100}%`;
+      dot.style.top = `${(0.5 - aim.normY * 0.44) * 100}%`;
+    }
+    const pFill = document.getElementById('swing-fill');
+    if (pFill) pFill.style.width = `${Math.round(state.swingProgress * 100)}%`;
+    const pad = document.getElementById('archery-pad');
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (pad && padBig && padHint) {
+      const waitingOther = Boolean(
+        state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId,
+      );
+      pad.classList.toggle('active', state.holding);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'TOURNAMENT DONE!';
+        padHint.textContent = `Score: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        pad.style.opacity = '0.62';
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S TURN`;
+        padHint.textContent = 'Watch the orchard — your arrows are next!';
+      } else if (state.holding) {
+        pad.style.opacity = '1';
+        padBig.textContent = `DRAWING ${Math.round(state.swingProgress * 100)}%`;
+        padHint.textContent = 'Keep steady & release to loose arrow!';
+      } else {
+        pad.style.opacity = '1';
+        padBig.textContent = 'HOLD TO DRAW BOW';
+        padHint.textContent =
+          state.inputMode === 'imu'
+            ? 'Aim at rings • Hold to draw • Release to loose!'
+            : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2006,6 +2098,166 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'archery') {
+    const aim = archeryEngine.getAim();
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Round</div><div id="stat-frame" class="v">R${state.frame}/4</div></div>
+          <div class="stat"><div class="k">Arrow</div><div id="stat-roll" class="v">Arrow ${state.roll}/3</div></div>
+          <div class="stat"><div class="k">Score</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div class="meters">
+          <div class="meter-row">
+            <span>DRAW</span>
+            <div class="bar"><div id="swing-fill" class="bar-fill" style="width:0%"></div></div>
+          </div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="archery-pad" class="pointer-pad" role="button" aria-label="Archery Draw Pad">
+          <div style="position:relative;width:136px;height:136px;border-radius:999px;background:radial-gradient(circle,#facc15 0 20%,#dc2626 20% 40%,#0284c7 40% 60%,#1e293b 60% 80%,#f8fafc 80%);margin-bottom:10px;pointer-events:none;border:2px solid rgba(250,204,21,0.5);">
+            <div id="arch-cursor-dot" class="pointer-cursor-dot" style="left:${(0.5 + aim.normX * 0.44) * 100}%;top:${(0.5 - aim.normY * 0.44) * 100}%;width:18px;height:18px;"></div>
+          </div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">HOLD TO DRAW BOW</div>
+          <div id="pad-hint" class="pad-hint">Drag to aim • Hold ~1s to draw &amp; lift to shoot!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr;">
+          <button id="arch-center-btn" class="btn secondary small">Center Aim</button>
+          <button id="arch-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch Pad' : 'IMU Bow'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('arch-center-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      archeryEngine.recenter();
+      transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' });
+      updateDynamicHud();
+    });
+    document.getElementById('arch-mode-btn')?.addEventListener('click', async () => {
+      haptics.unlock();
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else {
+        const perm = await requestMotionPermissionsIfNeeded();
+        if (perm === 'granted') {
+          state.inputMode = 'imu';
+          saveUserPreferences({ inputMode: 'imu' });
+          attachMotionListener();
+          archeryEngine.recenter();
+        }
+      }
+      render();
+    });
+    const aPad = document.getElementById('archery-pad');
+    if (aPad) {
+      let drawTimer: number | null = null;
+      let holdStart = 0;
+      let dragging = false;
+      const sendArchAim = () => {
+        const a = archeryEngine.getAim();
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: performance.now(),
+          phase: state.holding ? 'backswing' : 'aiming',
+          lateralOffset: 0,
+          aimYaw: a.normX,
+          aimY: a.normY,
+          pitch: 0,
+          roll: 0,
+          swingProgress: state.swingProgress,
+          spinHint: 0,
+        });
+      };
+      aPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (!state.canThrow) return;
+        aPad.setPointerCapture(ev.pointerId);
+        state.holding = true;
+        haptics.trigger('hold');
+        if (state.inputMode === 'touch') {
+          dragging = true;
+          holdStart = performance.now();
+          state.swingProgress = 0.1;
+          const r = aPad.getBoundingClientRect();
+          archeryEngine.setManualAim(
+            ((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1,
+            1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2,
+          );
+          if (drawTimer !== null) clearInterval(drawTimer);
+          drawTimer = window.setInterval(() => {
+            if (!dragging) return;
+            state.swingProgress = clamp((performance.now() - holdStart) / 950, 0.1, 1);
+            sendArchAim();
+            updateDynamicHud();
+          }, 45);
+        }
+        updateDynamicHud();
+      });
+      aPad.addEventListener('pointermove', (ev) => {
+        if (!dragging || state.inputMode !== 'touch') return;
+        const r = aPad.getBoundingClientRect();
+        archeryEngine.setManualAim(
+          ((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1,
+          1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2,
+        );
+        sendArchAim();
+        updateDynamicHud();
+      });
+      aPad.addEventListener('pointerup', () => {
+        state.holding = false;
+        if (drawTimer !== null) {
+          clearInterval(drawTimer);
+          drawTimer = null;
+        }
+        if (dragging && state.inputMode === 'touch') {
+          dragging = false;
+          const pwr = clamp(state.swingProgress, 0.35, 1);
+          state.swingProgress = 0;
+          if (state.canThrow) {
+            const a = archeryEngine.getAim();
+            haptics.trigger('release');
+            transport.sendCtrl({
+              type: 'ARCHERY_RELEASE',
+              v: PROTOCOL_VERSION,
+              release: {
+                aimX: a.aimX,
+                aimY: a.aimY,
+                drawPower: pwr,
+                stability: 1,
+                source: 'touch',
+                clientTimestampMs: performance.now(),
+              },
+            });
+          }
+        }
+        updateDynamicHud();
+      });
+      aPad.addEventListener('pointercancel', () => {
+        state.holding = false;
+        dragging = false;
+        state.swingProgress = 0;
+        if (drawTimer !== null) {
+          clearInterval(drawTimer);
+          drawTimer = null;
+        }
+        updateDynamicHud();
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   root.innerHTML = `
     <div class="screen">
       ${topbarHtml}
@@ -2374,6 +2626,20 @@ function bindExitButton(): void {
       putt: {
         aimAngleRad: putt?.aimAngleRad ?? 0,
         power: putt?.power ?? 0.65,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateArrowShot: (release?: Partial<ArcheryReleasePayload>) => {
+    transport.sendCtrl({
+      type: 'ARCHERY_RELEASE',
+      v: PROTOCOL_VERSION,
+      release: {
+        aimX: release?.aimX ?? 0,
+        aimY: release?.aimY ?? 0,
+        drawPower: release?.drawPower ?? 0.85,
+        stability: release?.stability ?? 1,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },

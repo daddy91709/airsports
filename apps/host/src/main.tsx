@@ -2,6 +2,7 @@ import './index.css';
 import { render } from 'preact';
 import * as THREE from 'three';
 import {
+  ArcherySportModule,
   BowlingSportModule,
   DartsSportModule,
   GolfSportModule,
@@ -11,6 +12,7 @@ import {
   evaluateExitVotes,
   evaluateHubVotes,
   resolvePartyHostId,
+  type ArcherySnapshot,
   type BowlingSnapshot,
   type DartsSnapshot,
   type GolfSnapshot,
@@ -20,6 +22,7 @@ import {
   HUB_CHANNELS_PER_PAGE,
   MINIGAME_CATALOG,
   PROTOCOL_VERSION,
+  type ArcheryReleasePayload,
   type BowlReleasePayload,
   type DartReleasePayload,
   type GolfPuttPayload,
@@ -33,6 +36,7 @@ import {
 } from '@airsports/protocol';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { HostTransport } from './network/HostTransport.js';
+import { ArcheryScene } from './scene/ArcheryScene.js';
 import { BowlingScene } from './scene/BowlingScene.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
 import type { CharacterReaction } from './scene/characters.js';
@@ -107,9 +111,11 @@ async function bootstrap(): Promise<void> {
   const game = new BowlingSportModule();
   const dartsGame = new DartsSportModule();
   const golfGame = new GolfSportModule();
+  const archeryGame = new ArcherySportModule();
   await game.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await golfGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await archeryGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const sharedRenderer = new THREE.WebGLRenderer({
@@ -133,6 +139,7 @@ async function bootstrap(): Promise<void> {
   const scene = new BowlingScene(canvasRoot, sharedRenderer, charCache);
   const dartsScene = new DartsScene(sharedRenderer, canvasRoot, charCache);
   const golfScene = new GolfScene(sharedRenderer, canvasRoot, charCache);
+  const archeryScene = new ArcheryScene(sharedRenderer, canvasRoot, charCache);
 
   window.addEventListener('resize', () => {
     const w = canvasRoot.clientWidth || window.innerWidth;
@@ -140,6 +147,7 @@ async function bootstrap(): Promise<void> {
     sharedRenderer.setSize(w, h);
     dartsScene.resize(w, h);
     golfScene.resize(w, h);
+    archeryScene.resize(w, h);
   });
 
   const signalingUrl = resolveSignalingUrl();
@@ -150,7 +158,9 @@ async function bootstrap(): Promise<void> {
       ? 'darts'
       : initialSportParam === 'golf'
         ? 'golf'
-        : 'bowling';
+        : initialSportParam === 'archery'
+          ? 'archery'
+          : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -172,6 +182,7 @@ async function bootstrap(): Promise<void> {
     snapshot: game.getSnapshot(),
     dartsSnapshot: dartsGame.getSnapshot(),
     golfSnapshot: golfGame.getSnapshot(),
+    archerySnapshot: archeryGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -274,6 +285,7 @@ async function bootstrap(): Promise<void> {
     scene.setLeaderPlayerId(leaderPlayerId);
     dartsScene.setLeaderPlayerId(leaderPlayerId);
     golfScene.setLeaderPlayerId(leaderPlayerId);
+    archeryScene.setLeaderPlayerId(leaderPlayerId);
   };
 
   const recomputeVotesAndCountdown = () => {
@@ -409,6 +421,9 @@ async function bootstrap(): Promise<void> {
     } else if (gameId === 'golf') {
       golfGame.reset({ players: roster });
       hudState.golfSnapshot = golfGame.getSnapshot();
+    } else if (gameId === 'archery') {
+      archeryGame.reset({ players: roster });
+      hudState.archerySnapshot = archeryGame.getSnapshot();
     } else {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -522,6 +537,9 @@ async function bootstrap(): Promise<void> {
     if (hudState.activeGameId === 'golf') {
       return playerId === golfGame.getSnapshot().activePlayerId;
     }
+    if (hudState.activeGameId === 'archery') {
+      return playerId === archeryGame.getSnapshot().activePlayerId;
+    }
     return playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -531,12 +549,44 @@ async function bootstrap(): Promise<void> {
         ? dartsGame.getSnapshot().activePlayerId
         : hudState.activeGameId === 'golf'
           ? golfGame.getSnapshot().activePlayerId
-          : game.getSnapshot().activePlayerId;
+          : hudState.activeGameId === 'archery'
+            ? archeryGame.getSnapshot().activePlayerId
+            : game.getSnapshot().activePlayerId;
     if (hudState.connectedPlayers.some((p) => p.playerId === activeId && p.connected)) {
       transport.sendCtrlToPeer(activeId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     } else {
       transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     }
+  };
+
+  const pushArcheryTurnStateToPeer = (playerId: string, aSnap: ArcherySnapshot) => {
+    const active = aSnap.players[aSnap.activePlayerIndex];
+    if (!active) return;
+    const isMyTurn = playerId === active.playerId;
+    const myScore = aSnap.players.find((pl) => pl.playerId === playerId);
+    const mappedPhase =
+      hudState.mode !== 'game'
+        ? 'lobby'
+        : aSnap.phase === 'game_over'
+          ? 'game_over'
+          : aSnap.phase === 'aiming'
+            ? 'aiming'
+            : aSnap.phase === 'flying'
+              ? 'rolling'
+              : 'resetting';
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'archery',
+      activePlayerId: active.playerId,
+      activePlayerName: active.name,
+      frame: aSnap.round,
+      roll: aSnap.arrowInTurn,
+      canThrow: hudState.mode === 'game' && aSnap.phase === 'aiming' && isMyTurn,
+      phase: mappedPhase,
+      totalScore: myScore?.totalScore ?? 0,
+      lastCallout: aSnap.lastCallout ?? undefined,
+    });
   };
 
   const pushGolfTurnStateToPeer = (playerId: string, gSnap: GolfSnapshot) => {
@@ -612,6 +662,10 @@ async function bootstrap(): Promise<void> {
       pushGolfTurnStateToPeer(playerId, golfGame.getSnapshot());
       return;
     }
+    if (hudState.activeGameId === 'archery') {
+      pushArcheryTurnStateToPeer(playerId, archeryGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -666,7 +720,34 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'archery') {
+      const as = archeryGame.getSnapshot();
+      const active = as.players[as.activePlayerIndex];
+      if (!active) return;
+      const key = `archery:${hudState.mode}:${as.round}:${as.arrowInTurn}:${as.phase}:${active.playerId}:${as.lastCallout ?? ''}:${as.players.map((p) => p.totalScore).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushArcheryTurnStateToPeer(peer.playerId, as);
+      }
+      return;
+    }
     broadcastTurnState(game.getSnapshot());
+  };
+
+  const awardArcheryWins = (as: ArcherySnapshot) => {
+    if (matchWinAwarded || as.players.length === 0) return;
+    matchWinAwarded = true;
+    const maxScore = Math.max(...as.players.map((p) => p.totalScore));
+    for (const p of as.players) {
+      if (p.totalScore === maxScore) {
+        winStore[p.playerId] ??= {};
+        winStore[p.playerId]!['archery'] = (winStore[p.playerId]!['archery'] ?? 0) + 1;
+      }
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const awardGolfWins = (gs: GolfSnapshot) => {
@@ -831,6 +912,20 @@ async function bootstrap(): Promise<void> {
         }
         hudState.golfSnapshot = golfGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'archery') {
+        if (archeryGame.getSnapshot().players.every((p) => p.rounds.length === 0) && archeryGame.getSnapshot().stuckArrows.length === 0) {
+          archeryGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            archeryGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.archerySnapshot = archeryGame.getSnapshot();
+      }
       if (game.getSnapshot().throwLog.length === 0) {
         game.reset({ players: buildRosterFromConnected(players) });
         hudState.snapshot = game.getSnapshot();
@@ -894,6 +989,15 @@ async function bootstrap(): Promise<void> {
           type: 'AIM_UPDATE',
           aimAngleRad: pose.aimYaw,
           powerPreview: pose.swingProgress,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'archery') {
+        archeryGame.applyInput({
+          type: 'AIM_UPDATE',
+          aimX: pose.aimYaw * 0.72,
+          aimY: (pose.aimY ?? 0) * 0.72,
+          drawPreview: pose.swingProgress,
         });
         return;
       }
@@ -976,6 +1080,11 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         golfGame.applyInput({ type: 'GOLF_PUTT', putt: msg.putt });
         hudDirty = true;
+      } else if (msg.type === 'ARCHERY_RELEASE') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'archery' || !isActiveController(playerId)) return;
+        audio.unlock();
+        archeryGame.applyInput({ type: 'ARCHERY_RELEASE', release: msg.release });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !isActiveController(playerId)) return;
         audio.unlock();
@@ -1025,6 +1134,8 @@ async function bootstrap(): Promise<void> {
               aimAngleRad: golfGame.getSnapshot().holeDef.defaultAimRad,
               powerPreview: 0,
             });
+          } else if (hudState.activeGameId === 'archery') {
+            archeryGame.applyInput({ type: 'AIM_UPDATE', aimX: 0, aimY: 0, drawPreview: 0 });
           } else {
             game.applyInput({
               type: 'AIM_UPDATE',
@@ -1051,7 +1162,9 @@ async function bootstrap(): Promise<void> {
               ? dartsGame.getSnapshot().phase === 'game_over'
               : hudState.activeGameId === 'golf'
                 ? golfGame.getSnapshot().phase === 'game_over'
-                : snap.phase === 'game_over';
+                : hudState.activeGameId === 'archery'
+                  ? archeryGame.getSnapshot().phase === 'game_over'
+                  : snap.phase === 'game_over';
           if (!isOver && !isActiveController(playerId)) return;
           audio.unlock();
           matchWinAwarded = false;
@@ -1062,6 +1175,9 @@ async function bootstrap(): Promise<void> {
           } else if (hudState.activeGameId === 'golf') {
             golfGame.reset({ players: roster });
             hudState.golfSnapshot = golfGame.getSnapshot();
+          } else if (hudState.activeGameId === 'archery') {
+            archeryGame.reset({ players: roster });
+            hudState.archerySnapshot = archeryGame.getSnapshot();
           } else {
             game.applyInput({ type: 'RESET_GAME', players: roster });
           }
@@ -1107,6 +1223,21 @@ async function bootstrap(): Promise<void> {
         clientTimestampMs: performance.now(),
       };
       golfGame.applyInput({ type: 'GOLF_PUTT', putt });
+      hudDirty = true;
+      return;
+    }
+    if (hudState.activeGameId === 'archery') {
+      const as = archeryGame.getSnapshot();
+      if (as.phase !== 'aiming') return;
+      const release: ArcheryReleasePayload = {
+        aimX: as.aimX,
+        aimY: as.aimY,
+        drawPower: clamp(powerNorm, 0.55, 1),
+        stability: 1,
+        source: 'keyboard',
+        clientTimestampMs: performance.now(),
+      };
+      archeryGame.applyInput({ type: 'ARCHERY_RELEASE', release });
       hudDirty = true;
       return;
     }
@@ -1175,6 +1306,9 @@ async function bootstrap(): Promise<void> {
       } else if (hudState.activeGameId === 'golf') {
         golfGame.reset({ players: roster });
         hudState.golfSnapshot = golfGame.getSnapshot();
+      } else if (hudState.activeGameId === 'archery') {
+        archeryGame.reset({ players: roster });
+        hudState.archerySnapshot = archeryGame.getSnapshot();
       } else {
         game.applyInput({ type: 'RESET_GAME', players: roster });
       }
@@ -1350,6 +1484,28 @@ async function bootstrap(): Promise<void> {
         }
       }
     }
+    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'archery') {
+      const as = archeryGame.getSnapshot();
+      if (as.phase === 'aiming') {
+        let dx = 0;
+        let dy = 0;
+        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) dx -= 0.72 * dt;
+        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) dx += 0.72 * dt;
+        if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) dy += 0.72 * dt;
+        if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) dy -= 0.72 * dt;
+        if (dx !== 0 || dy !== 0 || spaceCharging) {
+          if (spaceCharging) {
+            hudState.keyboardPower = clamp((now - spaceChargeStart) / 950, 0.15, 1);
+          }
+          archeryGame.applyInput({
+            type: 'AIM_UPDATE',
+            aimX: as.aimX + dx,
+            aimY: as.aimY + dy,
+            drawPreview: hudState.keyboardPower,
+          });
+        }
+      }
+    }
     const currentSnap = game.getSnapshot();
     if (
       hudState.mode === 'game' &&
@@ -1461,6 +1617,39 @@ async function bootstrap(): Promise<void> {
         hudRefreshAccum = 0;
         hudDirty = false;
         hudState.telemetry = golfScene.getTelemetry();
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+      }
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (activeSceneSport === 'archery' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      if (hudState.mode === 'game') {
+        archeryGame.step(dt);
+      }
+      const aSnap = archeryGame.getSnapshot();
+      hudState.archerySnapshot = aSnap;
+      for (const ev of archeryGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'ARROW_LOOSED') {
+          audio.playArrowLoose();
+        } else if (ev.type === 'ARROW_HIT') {
+          audio.playArrowThud(ev.hit.score);
+          archeryScene.triggerHitReaction(ev.hit.score >= 9, -aSnap.distanceM, ev.hit.x, ev.hit.y);
+          if (ev.hit.score === 10) sendHapticToActive('strike');
+          else if (ev.hit.score === 0) sendHapticToActive('gutter');
+          else sendHapticToActive('pin_hit');
+        } else if (ev.type === 'GAME_OVER') {
+          awardArcheryWins(aSnap);
+        }
+      }
+      archeryScene.update(aSnap, dt);
+      broadcastActiveTurnState();
+      hudRefreshAccum += dt;
+      if (hudDirty || hudRefreshAccum >= 0.25) {
+        hudRefreshAccum = 0;
+        hudDirty = false;
+        hudState.telemetry = archeryScene.getTelemetry();
         render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
       }
       requestAnimationFrame(tick);
@@ -1583,7 +1772,27 @@ async function bootstrap(): Promise<void> {
         ? dartsScene.getTelemetry()
         : hudState.activeGameId === 'golf'
           ? golfScene.getTelemetry()
-          : scene.getRenderTelemetry(),
+          : hudState.activeGameId === 'archery'
+            ? archeryScene.getTelemetry()
+            : scene.getRenderTelemetry(),
+    getArcherySnapshot: () => archeryGame.getSnapshot(),
+    triggerArrowShot: (release?: Partial<ArcheryReleasePayload>) => {
+      hudState.mode = 'game';
+      hudState.activeGameId = 'archery';
+      hudState.qrModalOpen = false;
+      archeryGame.applyInput({
+        type: 'ARCHERY_RELEASE',
+        release: {
+          aimX: release?.aimX ?? 0,
+          aimY: release?.aimY ?? 0,
+          drawPower: release?.drawPower ?? 0.85,
+          stability: release?.stability ?? 1,
+          source: 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+    },
     getDartsSnapshot: () => dartsGame.getSnapshot(),
     getGolfSnapshot: () => golfGame.getSnapshot(),
     loadGolfHole: (holeIndex: number) => {

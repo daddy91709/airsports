@@ -582,6 +582,90 @@ export class AudioEngine {
     }
   }
 
+  public playBowDraw(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(95, now);
+    o.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(0.07, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.2);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.22);
+  }
+
+  public playArrowLoose(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(210, now);
+    o.frequency.exponentialRampToValueAtTime(68, now + 0.14);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.18);
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200, now);
+      bp.frequency.exponentialRampToValueAtTime(750, now + 0.2);
+      bp.Q.value = 1.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.11, now);
+      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(now, 0.05, 0.24);
+    }
+  }
+
+  public playArrowThud(score: number): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(score >= 9 ? 165 : 120, now);
+    o.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.12);
+
+    if (score >= 9) {
+      const notes = score === 10 ? [587.33, 880, 1174.66] : [523.25, 783.99];
+      notes.forEach((freq, i) => {
+        const ch = this.ctx!.createOscillator();
+        ch.type = 'triangle';
+        ch.frequency.value = freq;
+        const cg = this.ctx!.createGain();
+        const t0 = now + 0.04 + i * 0.055;
+        cg.gain.setValueAtTime(0.0008, t0);
+        cg.gain.linearRampToValueAtTime(0.11, t0 + 0.015);
+        cg.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.34);
+        ch.connect(cg);
+        cg.connect(this.ctx!.destination);
+        ch.start(t0);
+        ch.stop(t0 + 0.36);
+      });
+    }
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();
