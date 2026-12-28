@@ -551,7 +551,7 @@ export function GameBriefing(props: GameBriefingProps) {
                                     : isTennis
                                       ? 'From the overhead court view, point your gloved hand at one of the 4 grey boxes to pick your team & side (AI Bots fill empty slots)!'
                                       : isClay
-                                        ? 'Track the orange and gold clays launched from 3 animated trap houses using a crisp pinpoint reticle with subtle tremor!'
+                                        ? 'Track the orange and gold clays launched from 3 animated trap houses using a steady, pinpoint reticle!'
                                         : isShuffle
                                         ? 'Slide your weighted puck down the maple cruise deck into the 7, 8, 10, or 15pt Gold Hanger lip — knock rivals off!'
                                         : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}

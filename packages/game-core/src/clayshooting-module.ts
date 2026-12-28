@@ -118,7 +118,7 @@ export interface ClayShootingSnapshot {
   aimY: number;
   swayX: number;
   swayY: number;
-  /** Pinpoint crosshair aim = base aim + live hand tremor (ZERO random shot spread!). */
+  /** Pinpoint crosshair aim (steady reticle, zero tremor, zero random spread). */
   effectiveAimX: number;
   effectiveAimY: number;
   clays: ClayTargetState[];
@@ -174,7 +174,7 @@ const ROUND_PULLS: readonly PullSpec[][] = [
 /**
  * Deterministic 240Hz Clay Pigeon Shooting SportModule.
  * - Behind-the-back precision tracking with animated trap launches & Double Pulls.
- * - Subtle hand tremor ONLY (like Darts tremor), ZERO random shot spread!
+ * - Steady pinpoint reticle (ZERO tremor, ZERO random shot spread!).
  */
 export class ClayShootingSportModule
   implements
@@ -349,10 +349,9 @@ export class ClayShootingSportModule
     this.aimX = clamp(shot.aimX, -1, 1);
     this.aimY = clamp(shot.aimY, -1, 1);
 
-    // Pinpoint precision: shot uses exact reticle position (base + subtle live tremor ONLY, ZERO spread!).
-    // Keyboard shots bypass live tremor for deterministic automated scoring tests.
-    const shotX = shot.source === 'keyboard' ? this.aimX : clamp(this.aimX + this.swayX, -1, 1);
-    const shotY = shot.source === 'keyboard' ? this.aimY : clamp(this.aimY + this.swayY, -1, 1);
+    // Pinpoint precision: shot uses exact steady reticle position (zero tremor, zero spread!).
+    const shotX = this.aimX;
+    const shotY = this.aimY;
     const ray = clayAimToRay(shotX, shotY);
     this.shellsLeft -= 1;
 
@@ -466,12 +465,10 @@ export class ClayShootingSportModule
     const dt = Math.min(0.05, Math.max(0, dtSeconds));
     if (dt <= 0) return;
 
-    // Gentle organic hand tremor ONLY (like Darts tremor, zero spread!)
+    // Zero tremor: reticle stays rock-steady exactly where the player aims
     this.swayClock += dt;
-    this.swayX =
-      Math.sin(this.swayClock * 2.15) * 0.015 + Math.sin(this.swayClock * 4.75) * 0.008;
-    this.swayY =
-      Math.cos(this.swayClock * 1.85) * 0.012 + Math.sin(this.swayClock * 3.95) * 0.007;
+    this.swayX = 0;
+    this.swayY = 0;
 
     for (const k of ['left', 'right', 'center'] as const) {
       if (this.trapKickTimers[k] > 0) {

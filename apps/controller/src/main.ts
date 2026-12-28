@@ -2485,7 +2485,7 @@ function render(): void {
       ],
       clayshooting: [
         '1️⃣ Point phone / drag to <strong>Aim Reticle</strong>',
-        '2️⃣ Subtle tremor only — <strong>zero shot spread!</strong>',
+        '2️⃣ Steady pinpoint aim — <strong>zero shot spread!</strong>',
         '3️⃣ Tap to <strong>Fire!</strong> (2 shells per pull)',
       ],
     };

@@ -52,16 +52,17 @@ describe('ClayShootingSportModule', () => {
     expect(snap.phase).toBe('result');
   });
 
-  it('applies subtle organic tremor while keeping effectiveAim deterministic', () => {
+  it('keeps the reticle completely steady with zero tremor', () => {
     const mod = new ClayShootingSportModule();
+    mod.applyInput({ type: 'AIM_UPDATE', aimX: 0.25, aimY: -0.15 });
     mod.step(0.05);
     mod.step(0.05);
     mod.step(0.05);
     const s = mod.getSnapshot();
-    expect(Math.abs(s.swayX)).toBeLessThan(0.03);
-    expect(Math.abs(s.swayY)).toBeLessThan(0.03);
-    expect(s.effectiveAimX).toBeCloseTo(s.aimX + s.swayX, 5);
-    expect(s.effectiveAimY).toBeCloseTo(s.aimY + s.swayY, 5);
+    expect(s.swayX).toBe(0);
+    expect(s.swayY).toBe(0);
+    expect(s.effectiveAimX).toBe(s.aimX);
+    expect(s.effectiveAimY).toBe(s.aimY);
   });
 
   it('supports multiplayer turns and completes cleanly with a winner', () => {
