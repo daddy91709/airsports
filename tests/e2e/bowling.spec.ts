@@ -2176,6 +2176,27 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub', undefined, { timeout: 6000 });
   await expect(hostPage.locator('body')).not.toContainText('match not counted');
 
+  // Verify returning to Main Menu cleared old hub votes & stopped any auto-relaunch countdown
+  const hubCleared = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getHubState: () => { votes: Record<string, string>; countdownSec: number | null } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+  });
+  expect(Object.keys(hubCleared.votes)).toHaveLength(0);
+  expect(hubCleared.countdownSec).toBeNull();
+
+  // Verify voting for a game twice toggles (removes) the player's vote
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHubVote: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHubVote('bowling');
+  });
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getHubState: () => { votedCount: number } }>)['__AIRSPORTS_DEBUG__']!.getHubState().votedCount === 1;
+  }, undefined, { timeout: 4000 });
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHubVote: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHubVote('bowling');
+  });
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getHubState: () => { votedCount: number } }>)['__AIRSPORTS_DEBUG__']!.getHubState().votedCount === 0;
+  }, undefined, { timeout: 4000 });
+
   expect(hostErrors).toEqual([]);
   expect(ctrl1Errors).toEqual([]);
   expect(ctrl2Errors).toEqual([]);

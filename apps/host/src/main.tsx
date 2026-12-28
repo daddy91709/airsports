@@ -520,6 +520,7 @@ async function bootstrap(): Promise<void> {
     audio.playGameLaunch();
     hudState.hubCountdownSec = null;
     hudState.hubCountdownGameId = null;
+    hudState.hubVotes = {};
     lastCountdownCeil = null;
     hudState.qrModalOpen = false;
     hudState.briefingGameId = gameId;
@@ -594,6 +595,7 @@ async function bootstrap(): Promise<void> {
     audio.playUiVote();
     hudState.hubCountdownSec = null;
     hudState.hubCountdownGameId = null;
+    hudState.hubVotes = {};
     lastCountdownCeil = null;
     hudState.qrModalOpen = false;
     hudState.briefingGameId = gameId;
@@ -612,6 +614,7 @@ async function bootstrap(): Promise<void> {
     audio.playUiVote();
     hudState.mode = 'hub';
     hudState.qrModalOpen = false;
+    hudState.hubVotes = {};
     hudState.hubCountdownSec = null;
     hudState.hubCountdownGameId = null;
     hudState.briefingReadyMap = {};
@@ -692,14 +695,24 @@ async function bootstrap(): Promise<void> {
       transport.sendCtrlToPeer(playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'fumble' });
       return;
     }
-    hudState.hubVotes[playerId] = gameId;
     audio.unlock();
-    audio.playUiVote();
-    transport.sendCtrlToPeer(playerId, {
-      type: 'HAPTIC',
-      v: PROTOCOL_VERSION,
-      pattern: 'calibrated',
-    });
+    if (hudState.hubVotes[playerId] === gameId) {
+      delete hudState.hubVotes[playerId];
+      audio.playUiHover();
+      transport.sendCtrlToPeer(playerId, {
+        type: 'HAPTIC',
+        v: PROTOCOL_VERSION,
+        pattern: 'hold',
+      });
+    } else {
+      hudState.hubVotes[playerId] = gameId;
+      audio.playUiVote();
+      transport.sendCtrlToPeer(playerId, {
+        type: 'HAPTIC',
+        v: PROTOCOL_VERSION,
+        pattern: 'calibrated',
+      });
+    }
     recomputeVotesAndCountdown();
     broadcastHubState(true);
   };
