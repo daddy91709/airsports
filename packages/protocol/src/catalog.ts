@@ -288,7 +288,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'baseball',
     name: 'Baseball',
     emoji: '⚾',
-    playable: false,
+    playable: true,
     tagline: 'Home run derby',
     accentHex: '#fb923c',
     bgFrom: '#f97316',

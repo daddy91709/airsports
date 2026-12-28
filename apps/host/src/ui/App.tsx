@@ -1,5 +1,6 @@
 import type {
   ArcherySnapshot,
+  BaseballSnapshot,
   BasketballSnapshot,
   BowlingCallout,
   BowlingSnapshot,
@@ -18,6 +19,7 @@ import {
 } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { ArcheryHud } from './ArcheryHud.js';
+import { BaseballHud } from './BaseballHud.js';
 import { BasketballHud } from './BasketballHud.js';
 import { ChambaraHud } from './ChambaraHud.js';
 import { DartsHud } from './DartsHud.js';
@@ -35,6 +37,7 @@ export interface HostHudState {
   archerySnapshot: ArcherySnapshot | null;
   basketballSnapshot: BasketballSnapshot | null;
   chambaraSnapshot: ChambaraSnapshot | null;
+  baseballSnapshot: BaseballSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -208,6 +211,25 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onStartMatch={actions.onStartFromBriefing}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
+      />
+    );
+  }
+
+  if (state.activeGameId === 'baseball' && state.baseballSnapshot) {
+    return (
+      <BaseballHud
+        snapshot={state.baseballSnapshot}
+        roomCode={state.roomCode}
+        connectedPlayers={state.connectedPlayers}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+        onQuickSwing={actions.onQuickThrow}
       />
     );
   }

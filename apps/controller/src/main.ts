@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION,
   THEME_COLOR_CATALOG,
   type ArcheryReleasePayload,
+  type BaseballSwingPayload,
   type BasketballShotPayload,
   type BowlReleasePayload,
   type ChambaraActionPayload,
@@ -25,6 +26,7 @@ import {
   normalizeRoomCode,
 } from '@airsports/protocol';
 import {
+  BaseballBatEngine,
   ChambaraDuelEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
@@ -180,6 +182,7 @@ const golfEngine = new HoldToPuttEngine();
 const archeryEngine = new HoldToDrawEngine();
 const basketballEngine = new HoldToShootEngine();
 const chambaraEngine = new ChambaraDuelEngine();
+const baseballEngine = new BaseballBatEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -477,6 +480,8 @@ const transport = new ControllerTransport({
           basketballEngine.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'chambara') {
           chambaraEngine.reset();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'baseball') {
+          baseballEngine.reset();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -849,6 +854,16 @@ function attachMotionListener(): void {
           swingProgress: 0,
           spinHint: 0,
         });
+      }
+      updateDynamicHud();
+      return;
+    }
+
+    if (state.hub.activeGameId === 'baseball') {
+      const bo = baseballEngine.processRawSample(sample);
+      if (bo.swing && state.canThrow) {
+        haptics.trigger('release');
+        transport.sendCtrl({ type: 'BASEBALL_SWING', v: PROTOCOL_VERSION, swing: bo.swing });
       }
       updateDynamicHud();
       return;
@@ -1251,6 +1266,31 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'baseball') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `${state.frame || 1}/5`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      const waitingOther = Boolean(state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'DERBY DONE!';
+        padHint.textContent = `Score: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()} AT BAT`;
+        padHint.textContent = 'Watch the stadium — you are on deck!';
+      } else {
+        padBig.textContent = state.roll === 2 ? '🔥 GOLDEN BALL! SWING!' : '⚾ SWING BAT!';
+        padHint.textContent = state.inputMode === 'imu' ? 'Swing phone like a bat when the ring turns GREEN!' : 'Tap or Swipe when the ring turns GREEN!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2406,6 +2446,58 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'baseball') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Pitch</div><div id="stat-frame" class="v">${state.frame || 1}/5</div></div>
+          <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="baseball-pad" class="pointer-pad" role="button" aria-label="Baseball Bat Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">⚾</div>
+          <div id="pad-big" class="pad-big" style="font-size:22px;">⚾ SWING BAT!</div>
+          <div id="pad-hint" class="pad-hint">Tap or Swipe when the ring turns GREEN!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr;">
+          <button id="bb-bat-mode" class="btn secondary small">${state.inputMode === 'imu' ? 'Switch to Touch Swing' : 'Switch to IMU Bat'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('bb-bat-mode')?.addEventListener('click', async () => {
+      haptics.unlock();
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        baseballEngine.reset();
+      }
+      render();
+    });
+    document.getElementById('baseball-pad')?.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      haptics.unlock();
+      if (state.turnPhase === 'game_over') {
+        transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+        return;
+      }
+      if (!state.canThrow) return;
+      haptics.trigger('release');
+      transport.sendCtrl({
+        type: 'BASEBALL_SWING',
+        v: PROTOCOL_VERSION,
+        swing: { power: 0.94, elevation: 0.25, source: 'touch', clientTimestampMs: performance.now() },
+      });
+    });
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'chambara') {
     root.innerHTML = `
       <div class="screen">
@@ -3054,6 +3146,18 @@ function bindExitButton(): void {
         slashDir: action?.slashDir ?? 'right',
         power: action?.power ?? 0.9,
         guardAngle: action?.guardAngle,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateBaseballSwing: (swing?: Partial<BaseballSwingPayload>) => {
+    transport.sendCtrl({
+      type: 'BASEBALL_SWING',
+      v: PROTOCOL_VERSION,
+      swing: {
+        power: swing?.power ?? 0.94,
+        elevation: swing?.elevation ?? 0.25,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },

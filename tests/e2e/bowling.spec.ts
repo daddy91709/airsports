@@ -1439,3 +1439,85 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
   await ctrl1Context.close();
   await hostContext.close();
 });
+
+test('Baseball: Starlight Snack Stadium Home Run Derby, sweet-spot HR, briefing, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Marco');
+  await ctrl1Page.click('[data-char-id="burger"]');
+  await ctrl1Page.click('[data-theme-color="amber"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('baseball');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-baseball-briefing.png') });
+
+  await ctrl1Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#baseball-pad');
+  await hostPage.waitForTimeout(350);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-baseball-stadium.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-baseball.png') });
+
+  // Wait for pitch to enter home-plate sweet spot, then smash a Home Run!
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string; ballPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    return bs.phase === 'pitching' && bs.ballPos.z >= -1.8 && bs.ballPos.z <= 0.6;
+  }, undefined, { timeout: 8000 });
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateBaseballSwing: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBaseballSwing({ power: 0.96, elevation: 0.25 });
+  });
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    return (bs.phase === 'ball_flight' || bs.phase === 'result') && Boolean(bs.lastCallout);
+  }, undefined, { timeout: 6000 });
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-baseball-hit.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Baseball Stadium telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await hostContext.close();
+});

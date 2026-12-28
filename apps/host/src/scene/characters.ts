@@ -29,7 +29,9 @@ export type CharacterReaction =
   | 'chambara_guard'
   | 'chambara_slash'
   | 'chambara_stun'
-  | 'chambara_fall';
+  | 'chambara_fall'
+  | 'baseball_ready'
+  | 'baseball_swing';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1373,6 +1375,36 @@ export class CharacterPoseSolver {
         rArmFlare = 0.7;
         lLegPitch = 0.55;
         rLegPitch = -0.45;
+        break;
+      }
+
+      case 'baseball_ready': {
+        const waggle = Math.sin(clk * 5.2) * 0.1;
+        bodyY = spec.legLength - 0.05;
+        pitch = 0.08;
+        yaw = p.baseYaw - 0.55;
+        rArmPitch = 1.95 + waggle;
+        rArmFlare = -0.25;
+        rElbowBend = 0.85;
+        lArmPitch = 1.7 + waggle;
+        lArmFlare = -0.35;
+        lElbowBend = 0.75;
+        lKneeBend = 0.25;
+        rKneeBend = 0.25;
+        break;
+      }
+
+      case 'baseball_swing': {
+        const f = Math.min(1, t / 0.24);
+        bodyY = spec.legLength - 0.03;
+        pitch = 0.12;
+        yaw = p.baseYaw - 0.55 + f * 1.45;
+        rArmPitch = 1.65 - f * 0.35;
+        rArmFlare = 0.45 * f;
+        rElbowBend = 0.22;
+        lArmPitch = 1.55;
+        lArmFlare = -0.15;
+        lElbowBend = 0.3;
         break;
       }
 

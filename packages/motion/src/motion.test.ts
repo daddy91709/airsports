@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BaseballBatEngine,
   ChambaraDuelEngine,
   ComplementaryOrientationFilter,
   HoldToBowlEngine,
@@ -643,5 +644,30 @@ describe('ChambaraDuelEngine', () => {
     expect(slash.action?.kind).toBe('slash');
     expect(slash.action?.slashDir).toBe('down');
     expect(slash.action?.power).toBeGreaterThan(0.5);
+  });
+});
+
+describe('BaseballBatEngine', () => {
+  it('detects crisp horizontal bat swings and respects cooldown', () => {
+    const engine = new BaseballBatEngine();
+    const out = engine.processRawSample({
+      timestampMs: 500,
+      accelIncludingGravity: { x: 4, y: 10, z: 3 },
+      rotationRateDegPerSec: { alpha: 260, beta: 30, gamma: 20 },
+      orientationDeg: { alpha: 0, beta: 30, gamma: 0 },
+      holdButton: false,
+    });
+    expect(out.swing).not.toBeNull();
+    expect(out.swing!.power).toBeGreaterThan(0.6);
+
+    // Cooldown rejects immediate duplicate sample
+    const dup = engine.processRawSample({
+      timestampMs: 650,
+      accelIncludingGravity: { x: 4, y: 10, z: 3 },
+      rotationRateDegPerSec: { alpha: 280, beta: 20, gamma: 10 },
+      orientationDeg: { alpha: 0, beta: 30, gamma: 0 },
+      holdButton: false,
+    });
+    expect(dup.swing).toBeNull();
   });
 });

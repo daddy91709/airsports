@@ -116,6 +116,15 @@ export interface ChambaraActionPayload {
   clientTimestampMs: number;
 }
 
+export interface BaseballSwingPayload {
+  /** Normalized bat swing power (0.35..1.0). */
+  power: number;
+  /** Launch elevation bias (-1..+1). */
+  elevation: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -206,6 +215,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       action: ChambaraActionPayload;
+    }
+  | {
+      type: 'BASEBALL_SWING';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      swing: BaseballSwingPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -477,6 +492,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'ARCHERY_RELEASE',
   'BASKETBALL_SHOT',
   'CHAMBARA_ACTION',
+  'BASEBALL_SWING',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

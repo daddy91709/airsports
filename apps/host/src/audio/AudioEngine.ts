@@ -822,6 +822,37 @@ export class AudioEngine {
     drum.stop(now + 0.4);
   }
 
+  public playBatCrack(isHomeRun: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(isHomeRun ? 620 : 420, now);
+    o.frequency.exponentialRampToValueAtTime(95, now + 0.09);
+    g.gain.setValueAtTime(isHomeRun ? 0.34 : 0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.12);
+    if (isHomeRun) {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+        const osc = this.ctx!.createOscillator();
+        const gn = this.ctx!.createGain();
+        osc.type = 'triangle';
+        const t0 = now + 0.08 + i * 0.065;
+        osc.frequency.setValueAtTime(f, t0);
+        gn.gain.setValueAtTime(0.1, t0);
+        gn.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.38);
+        osc.connect(gn);
+        gn.connect(this.ctx!.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.4);
+      });
+    }
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();
