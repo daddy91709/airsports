@@ -43,14 +43,13 @@ interface SmoothSwordState {
   guardRoll: number;
   guardBlend: number;
   stunBlend: number;
-  parryFlash: number;
   prevTip: THREE.Vector3;
   hasPrevTip: boolean;
   hiltHistory: THREE.Vector3[];
   tipHistory: THREE.Vector3[];
 }
 
-function createSwordTrailMesh(hex: string): {
+function createSwordTrailMesh(): {
   mesh: THREE.Mesh;
   positions: Float32Array;
   colors: Float32Array;
@@ -63,13 +62,13 @@ function createSwordTrailMesh(hex: string): {
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const mat = new THREE.MeshBasicMaterial({
-    color: hex,
+    color: '#ffffff',
     vertexColors: true,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.28,
     side: THREE.DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
@@ -104,8 +103,6 @@ export class ChambaraScene {
 
   private swordMeshes: [THREE.Mesh, THREE.Mesh];
   private swordMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
-  private guardShieldMeshes: [THREE.Mesh, THREE.Mesh];
-  private guardShieldMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial];
   private trails: [ReturnType<typeof createSwordTrailMesh>, ReturnType<typeof createSwordTrailMesh>];
   private swordStates: [SmoothSwordState, SmoothSwordState];
   private crownMesh: THREE.Mesh;
@@ -152,10 +149,8 @@ export class ChambaraScene {
   private readonly tmpBaseQuat = new THREE.Quaternion();
   private readonly tmpLocalQuat = new THREE.Quaternion();
   private readonly tmpBraceOffset = new THREE.Vector3();
-  private readonly tmpColorBase = new THREE.Color();
-  private readonly tmpColorTip = new THREE.Color();
-  private readonly tmpColorWhite = new THREE.Color('#ffffff');
-  private readonly tmpColorGold = new THREE.Color('#fde047');
+  private readonly tmpColorAirTip = new THREE.Color('#e2e8f0');
+  private readonly tmpColorAirHilt = new THREE.Color('#94a3b8');
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -172,7 +167,6 @@ export class ChambaraScene {
       guardRoll: 0,
       guardBlend: 0,
       stunBlend: 0,
-      parryFlash: 0,
       prevTip: new THREE.Vector3(),
       hasPrevTip: false,
       hiltHistory: Array.from({ length: TRAIL_SAMPLES }, () => new THREE.Vector3()),
@@ -290,39 +284,8 @@ export class ChambaraScene {
       this.swordMeshes[1].geometry = g;
     });
 
-    // Translucent 3D energy guard barriers synced to katana angle (0 DC when idle!)
-    const shieldGeo = new THREE.BoxGeometry(0.24, 1.04, 0.045);
-    shieldGeo.translate(0, 0.48, 0);
-    this.guardShieldMats = [
-      new THREE.MeshBasicMaterial({
-        color: '#fde047',
-        transparent: true,
-        opacity: 0.34,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-      new THREE.MeshBasicMaterial({
-        color: '#fde047',
-        transparent: true,
-        opacity: 0.34,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    ];
-    this.guardShieldMeshes = [
-      new THREE.Mesh(shieldGeo, this.guardShieldMats[0]),
-      new THREE.Mesh(shieldGeo, this.guardShieldMats[1]),
-    ];
-    for (const sm of this.guardShieldMeshes) {
-      sm.visible = false;
-      sm.renderOrder = 4;
-      this.scene.add(sm);
-    }
-
-    // Dynamic continuous swing motion ribbons
-    this.trails = [createSwordTrailMesh('#38bdf8'), createSwordTrailMesh('#fb7185')];
+    // Subtle whitish-gray air-movement swing ribbons
+    this.trails = [createSwordTrailMesh(), createSwordTrailMesh()];
     this.scene.add(this.trails[0].mesh, this.trails[1].mesh);
 
     this.crownMesh = new THREE.Mesh(
@@ -379,7 +342,7 @@ export class ChambaraScene {
     pGeo.setAttribute('color', new THREE.BufferAttribute(this.particleColors, 3));
     this.particlesPoints = new THREE.Points(
       pGeo,
-      new THREE.PointsMaterial({ size: 0.16, vertexColors: true, transparent: true, opacity: 0.95 }),
+      new THREE.PointsMaterial({ size: 0.11, vertexColors: true, transparent: true, opacity: 0.78 }),
     );
     this.particlesPoints.visible = false;
     this.scene.add(this.particlesPoints);
@@ -421,10 +384,6 @@ export class ChambaraScene {
     const pal = palHex.map((h) => new THREE.Color(h));
 
     if (kind === 'splash') this.cheerTimer = 1.8;
-    if (kind === 'parry') {
-      this.swordStates[0].parryFlash = 0.28;
-      this.swordStates[1].parryFlash = 0.28;
-    }
     this.shakeTimer = kind === 'hit' ? 0.18 : 0.12;
 
     const wz = -duelX;
@@ -504,7 +463,6 @@ export class ChambaraScene {
     hiltWorld: THREE.Vector3,
     tipWorld: THREE.Vector3,
     dt: number,
-    themeHex: string,
     slashPulse: number,
   ): void {
     const st = this.swordStates[idx];
@@ -525,8 +483,6 @@ export class ChambaraScene {
     trail.mesh.visible = show;
     if (!show) return;
 
-    this.tmpColorBase.set(themeHex);
-    const tipWhiten = slashPulse > 0 ? 0.55 : 0.25;
     const pos = trail.positions;
     const col = trail.colors;
     const segs = TRAIL_SAMPLES - 1;
@@ -537,25 +493,22 @@ export class ChambaraScene {
       const h1 = st.hiltHistory[i + 1]!;
       const t1 = st.tipHistory[i + 1]!;
 
-      const fade0 = Math.pow(1 - i / segs, 1.5);
-      const fade1 = Math.pow(1 - (i + 1) / segs, 1.5);
+      const fade0 = Math.pow(1 - i / segs, 1.8);
+      const fade1 = Math.pow(1 - (i + 1) / segs, 1.8);
 
-      const h0r = this.tmpColorBase.r * 0.35 * fade0;
-      const h0g = this.tmpColorBase.g * 0.35 * fade0;
-      const h0b = this.tmpColorBase.b * 0.35 * fade0;
-      const h1r = this.tmpColorBase.r * 0.35 * fade1;
-      const h1g = this.tmpColorBase.g * 0.35 * fade1;
-      const h1b = this.tmpColorBase.b * 0.35 * fade1;
+      const h0r = this.tmpColorAirHilt.r * fade0;
+      const h0g = this.tmpColorAirHilt.g * fade0;
+      const h0b = this.tmpColorAirHilt.b * fade0;
+      const h1r = this.tmpColorAirHilt.r * fade1;
+      const h1g = this.tmpColorAirHilt.g * fade1;
+      const h1b = this.tmpColorAirHilt.b * fade1;
 
-      this.tmpColorTip.copy(this.tmpColorBase).lerp(this.tmpColorWhite, tipWhiten * fade0);
-      const t0r = this.tmpColorTip.r * fade0;
-      const t0g = this.tmpColorTip.g * fade0;
-      const t0b = this.tmpColorTip.b * fade0;
-
-      this.tmpColorTip.copy(this.tmpColorBase).lerp(this.tmpColorWhite, tipWhiten * fade1);
-      const t1r = this.tmpColorTip.r * fade1;
-      const t1g = this.tmpColorTip.g * fade1;
-      const t1b = this.tmpColorTip.b * fade1;
+      const t0r = this.tmpColorAirTip.r * fade0;
+      const t0g = this.tmpColorAirTip.g * fade0;
+      const t0b = this.tmpColorAirTip.b * fade0;
+      const t1r = this.tmpColorAirTip.r * fade1;
+      const t1g = this.tmpColorAirTip.g * fade1;
+      const t1b = this.tmpColorAirTip.b * fade1;
 
       pos[ptr] = h0.x; col[ptr] = h0r; ptr++;
       pos[ptr] = h0.y; col[ptr] = h0g; ptr++;
@@ -585,8 +538,8 @@ export class ChambaraScene {
     trail.mesh.geometry.attributes['color']!.needsUpdate = true;
     trail.mat.opacity =
       slashPulse > 0
-        ? Math.min(0.82, 0.25 + slashPulse * 0.65)
-        : Math.min(0.32, 0.1 + speed * 0.03);
+        ? Math.min(0.32, 0.10 + slashPulse * 0.22)
+        : Math.min(0.15, 0.04 + speed * 0.015);
   }
 
   private updateShrinkingRings(snap: ChambaraSnapshot, dt: number): void {
@@ -656,7 +609,6 @@ export class ChambaraScene {
       st.guardBlend += (targetGuard - st.guardBlend) * (1 - Math.exp(-18 * dt));
       const targetStun = f.stunTimer > 0 ? 1 : 0;
       st.stunBlend += (targetStun - st.stunBlend) * (1 - Math.exp(-14 * dt));
-      st.parryFlash = Math.max(0, st.parryFlash - dt);
 
       let reaction: CharacterReaction = 'chambara_idle';
       let reactTime = this.clock;
@@ -812,20 +764,8 @@ export class ChambaraScene {
       this.tmpLocalQuat.setFromEuler(this.tmpEuler.set(lx, ly, lz, 'YXZ'));
       sword.quaternion.copy(this.tmpBaseQuat).multiply(this.tmpLocalQuat);
 
-      // Bold emissive glow during guard (golden tint) & slash flash (white-hot tint)
-      const guardGlow = st.guardBlend * 0.48;
-      const slashGlow = slashPulse * 0.85;
-      if (slashGlow > guardGlow && slashGlow > 0.02) {
-        this.tmpColorBase.set(themeHex).lerp(this.tmpColorWhite, 0.48 * slashPulse);
-        this.swordMats[idx]!.emissive.copy(this.tmpColorBase);
-        this.swordMats[idx]!.emissiveIntensity = slashGlow;
-      } else if (guardGlow > 0.02) {
-        this.tmpColorBase.set(themeHex).lerp(this.tmpColorGold, 0.55);
-        this.swordMats[idx]!.emissive.copy(this.tmpColorBase);
-        this.swordMats[idx]!.emissiveIntensity = guardGlow;
-      } else {
-        this.swordMats[idx]!.emissiveIntensity = 0;
-      }
+      // Keep solid foam katana crisp with zero neon glow on guard or slash
+      this.swordMats[idx]!.emissiveIntensity = 0;
 
       // Attach fighter's right forearm & hand directly to the live 3D sword hilt!
       if (pose.segments[3]) {
@@ -846,37 +786,15 @@ export class ChambaraScene {
         }
       }
 
-      // Sync translucent 3D energy guard barrier (0 DC when not guarding!)
-      const shield = this.guardShieldMeshes[idx]!;
-      const shieldMat = this.guardShieldMats[idx]!;
-      shield.visible = st.guardBlend > 0.05;
-      if (shield.visible) {
-        const parryBoost = st.parryFlash > 0 ? 0.45 * (st.parryFlash / 0.28) : 0;
-        shield.position.copy(sword.position);
-        shield.quaternion.copy(sword.quaternion);
-        shield.scale.set(
-          0.75 + 0.35 * st.guardBlend + parryBoost,
-          0.7 + 0.32 * st.guardBlend,
-          1,
-        );
-        if (st.parryFlash > 0) {
-          shieldMat.color.copy(this.tmpColorGold).lerp(this.tmpColorWhite, 0.65);
-          shieldMat.opacity = 0.72;
-        } else {
-          shieldMat.color.copy(this.tmpColorGold);
-          shieldMat.opacity = (0.26 + 0.12 * Math.sin(this.clock * 10)) * st.guardBlend;
-        }
-      }
-
       const bodyMesh = this.fighterMeshes[idx]!;
       bodyMesh.position.copy(pose.bodyPos);
       bodyMesh.quaternion.copy(pose.bodyQuat);
       bodyMesh.scale.copy(pose.bodyScale);
       this.writeFighterShared(idx, pose);
 
-      // Update continuous luminous crescent swing ribbon trail!
+      // Update subtle whitish-gray air-movement swing ribbon trail!
       this.tmpTip.set(0, 0.98, 0).applyQuaternion(sword.quaternion).add(sword.position);
-      this.updateTrailRibbon(idx, sword.position, this.tmpTip, dt, themeHex, slashPulse);
+      this.updateTrailRibbon(idx, sword.position, this.tmpTip, dt, slashPulse);
     }
 
     // 3D Golden Crown on #1 Party Champion
