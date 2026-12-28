@@ -183,10 +183,9 @@ body,
 .char-stage {
   position: relative;
   height: 196px;
-  border-radius: 18px;
-  border: 2px solid color-mix(in srgb, var(--accent) 40%, rgba(148, 163, 184, 0.25));
-  background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--accent) 26%, #0f172a), #080f1f 74%);
-  overflow: hidden;
+  border: none;
+  background: transparent;
+  overflow: visible;
 }
 
 #char-preview-canvas {
@@ -204,11 +203,10 @@ body,
 .char-nav {
   height: 44px;
   width: 42px;
-  border-radius: 12px;
-  border: 1.5px solid rgba(148, 163, 184, 0.28);
-  background: #0d172c;
-  color: #f8fafc;
-  font-size: 18px;
+  border: none;
+  background: transparent;
+  color: rgba(248, 250, 252, 0.85);
+  font-size: 24px;
   font-weight: 900;
   cursor: pointer;
 }

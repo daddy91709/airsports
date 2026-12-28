@@ -1371,7 +1371,7 @@ function updateJoinPickerDom(): void {
   const charLabel = document.getElementById('selected-char-label');
   if (charLabel) {
     const c = getCharacterById(state.characterId);
-    charLabel.textContent = `${c.emoji} ${c.name}`;
+    charLabel.textContent = c.name;
   }
 
   const colorLabel = document.getElementById('selected-color-label');
@@ -2193,7 +2193,7 @@ function render(): void {
                 </div>
                 <button id="char-next-btn" type="button" class="char-nav" aria-label="Next character">▶</button>
               </div>
-              <div id="selected-char-label" class="char-name-bar">${selChar.emoji} ${escapeHtml(selChar.name)}</div>
+              <div id="selected-char-label" class="char-name-bar">${escapeHtml(selChar.name)}</div>
               <div class="char-dots">${charDotsHtml}</div>
             </div>
 
