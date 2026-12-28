@@ -93,6 +93,10 @@ export class ClayShootingScene {
 
   private clock = 0;
   private cheerTimer = 0;
+  private smoothAimX = 0;
+  private smoothAimY = 0;
+  private camPos = new THREE.Vector3(0, 1.66, 6.28);
+  private camLook = new THREE.Vector3(0, 3.55, -14.0);
   private lastDrawCalls = 0;
   private lastTriangles = 0;
   private fpsAccum = 0;
@@ -118,10 +122,10 @@ export class ClayShootingScene {
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(56, w / h, 0.1, 140);
-    // Clean behind-the-back POV right behind the shooter's shoulders
-    this.camera.position.set(0.32, 1.98, 5.75);
-    this.camera.lookAt(0, 3.8, -14.0);
+    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.1, 140);
+    // Clean panoramic behind-the-back POV decoupled from small hand jitter
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
 
     this.scene.add(new THREE.HemisphereLight('#f0f9ff', '#3f6212', 1.35));
     const sun = new THREE.DirectionalLight('#fff7ed', 1.7);
@@ -428,19 +432,29 @@ export class ClayShootingScene {
       this.heroBodyMesh.geometry = g;
     }
 
-    // Ray from exact (base + subtle tremor) reticle coordinates
-    const ray = clayAimToRay(snap.effectiveAimX, snap.effectiveAimY);
+    // Smooth visual aim interpolation (silky 60fps between phone IMU packets)
+    const aimAlpha = 1 - Math.exp(-26 * dt);
+    this.smoothAimX += (snap.effectiveAimX - this.smoothAimX) * aimAlpha;
+    this.smoothAimY += (snap.effectiveAimY - this.smoothAimY) * aimAlpha;
+    const ray = clayAimToRay(this.smoothAimX, this.smoothAimY);
 
-    // Subtle behind-the-back POV camera framing the FULL translucent hero silhouette + wide sky
-    const camX = snap.effectiveAimX * 0.28;
-    const camY = 1.62 + snap.effectiveAimY * 0.12;
-    this.camera.position.set(camX, camY, 6.28);
-    this.tmpTarget.set(
-      ray.origin.x + ray.dir.x * 16,
-      Math.max(1.85, ray.origin.y + ray.dir.y * 16),
-      ray.origin.z + ray.dir.z * 16,
-    );
-    this.camera.lookAt(this.tmpTarget);
+    // Decoupled panoramic camera with central deadzone so small hand movements NEVER shake the view
+    const dead = 0.22;
+    const softX =
+      Math.abs(this.smoothAimX) > dead
+        ? (Math.sign(this.smoothAimX) * (Math.abs(this.smoothAimX) - dead)) / (1 - dead)
+        : 0;
+    const softY =
+      Math.abs(this.smoothAimY) > dead
+        ? (Math.sign(this.smoothAimY) * (Math.abs(this.smoothAimY) - dead)) / (1 - dead)
+        : 0;
+    const camAlpha = 1 - Math.exp(-3.6 * dt);
+    this.tmpTarget.set(softX * 0.22, 1.66 + softY * 0.08, 6.28);
+    this.camPos.lerp(this.tmpTarget, camAlpha);
+    this.tmpTarget.set(softX * 2.6, 3.55 + softY * 1.35, -14.0);
+    this.camLook.lerp(this.tmpTarget, camAlpha);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
 
     // Pinpoint reticle floating cleanly at 14m along the exact shot ray
     this.reticleGroup.visible = snap.phase !== 'game_over';
