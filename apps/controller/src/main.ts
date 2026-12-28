@@ -13,6 +13,7 @@ import {
   type CtrlMessage,
   type CurlingThrowPayload,
   type DartReleasePayload,
+  type FrisbeeThrowPayload,
   type GolfPuttPayload,
   type HostMode,
   type MinigameId,
@@ -30,6 +31,7 @@ import {
   BaseballBatEngine,
   ChambaraDuelEngine,
   CurlingSlideEngine,
+  FrisbeeThrowEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -186,6 +188,7 @@ const basketballEngine = new HoldToShootEngine();
 const chambaraEngine = new ChambaraDuelEngine();
 const baseballEngine = new BaseballBatEngine();
 const curlingEngine = new CurlingSlideEngine();
+const frisbeeEngine = new FrisbeeThrowEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -487,6 +490,8 @@ const transport = new ControllerTransport({
           baseballEngine.reset();
         } else if (msg.mode === 'game' && msg.activeGameId === 'curling') {
           curlingEngine.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'frisbee') {
+          frisbeeEngine.recenter();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -908,6 +913,36 @@ function attachMotionListener(): void {
       return;
     }
 
+    if (state.hub.activeGameId === 'frisbee') {
+      const fo = frisbeeEngine.processRawSample(sample);
+      state.aimYaw = fo.aimAngleRad;
+      state.swingProgress = fo.powerPreview;
+      if (fo.throwPayload && state.canThrow) {
+        haptics.trigger('release');
+        state.holding = false;
+        transport.sendCtrl({ type: 'FRISBEE_THROW', v: PROTOCOL_VERSION, throwPayload: fo.throwPayload });
+      }
+      const nowF = performance.now();
+      if (nowF - lastImuSendMs >= 28) {
+        lastImuSendMs = nowF;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowF,
+          phase: fo.phase,
+          lateralOffset: 0,
+          aimYaw: fo.aimAngleRad,
+          pitch: 0,
+          roll: fo.tiltRad,
+          swingProgress: fo.powerPreview,
+          spinHint: 0,
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
+
     const out = motionEngine.processRawSample(sample);
     state.calibrated = out.calibrated;
     state.calProgress = out.calibrationProgress;
@@ -1305,6 +1340,31 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'frisbee') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `Hole ${state.frame || 1}/4`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      const waitingOther = Boolean(state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'COVE COMPLETE!';
+        padHint.textContent = `Score: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S THROW`;
+        padHint.textContent = 'Watch the disc glide!';
+      } else {
+        padBig.textContent = '🥏 FLICK TO GLIDE!';
+        padHint.textContent = 'Drag left/right to aim & set distance, lift to throw!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2515,6 +2575,96 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'frisbee') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Hole</div><div id="stat-frame" class="v">Hole ${state.frame || 1}/4</div></div>
+          <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="frisbee-pad" class="pointer-pad" role="button" aria-label="Frisbee Throw Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">🥏</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">🥏 FLICK TO GLIDE!</div>
+          <div id="pad-hint" class="pad-hint">Drag left/right to aim &amp; set distance, lift to throw!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <button id="fr-tilt-l" class="btn secondary small">↙ Bank L</button>
+          <button id="fr-tilt-r" class="btn secondary small">↘ Bank R</button>
+          <button id="fr-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('fr-tilt-l')?.addEventListener('click', () => frisbeeEngine.setTilt(frisbeeEngine.getTilt() - 0.18));
+    document.getElementById('fr-tilt-r')?.addEventListener('click', () => frisbeeEngine.setTilt(frisbeeEngine.getTilt() + 0.18));
+    document.getElementById('fr-mode-btn')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        frisbeeEngine.recenter();
+      }
+      render();
+    });
+    const fPad = document.getElementById('frisbee-pad');
+    if (fPad) {
+      let sx = 0;
+      let sy = 0;
+      let drag = false;
+      fPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (!state.canThrow) return;
+        fPad.setPointerCapture(ev.pointerId);
+        state.holding = true;
+        if (state.inputMode === 'touch') {
+          drag = true;
+          sx = ev.clientX;
+          sy = ev.clientY;
+          state.swingProgress = 0.65;
+        }
+      });
+      fPad.addEventListener('pointermove', (ev) => {
+        if (!drag || state.inputMode !== 'touch') return;
+        frisbeeEngine.setAimAngle(clamp(((ev.clientX - sx) / 220) * 0.5, -0.5, 0.5));
+        state.swingProgress = clamp(0.35 + Math.abs(sy - ev.clientY) / 260, 0.35, 1);
+      });
+      fPad.addEventListener('pointerup', () => {
+        state.holding = false;
+        if (drag && state.inputMode === 'touch') {
+          drag = false;
+          const pwr = clamp(state.swingProgress, 0.35, 1);
+          state.swingProgress = 0;
+          if (state.canThrow) {
+            haptics.trigger('release');
+            transport.sendCtrl({
+              type: 'FRISBEE_THROW',
+              v: PROTOCOL_VERSION,
+              throwPayload: {
+                aimAngleRad: frisbeeEngine.getAimAngle(),
+                power: pwr,
+                tiltRad: frisbeeEngine.getTilt(),
+                source: 'touch',
+                clientTimestampMs: performance.now(),
+              },
+            });
+          }
+        }
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'curling') {
     root.innerHTML = `
       <div class="screen">
@@ -3350,6 +3500,19 @@ function bindExitButton(): void {
   },
   simulateCurlingSweep: () => {
     transport.sendCtrl({ type: 'CURLING_SWEEP', v: PROTOCOL_VERSION, intensity: 0.95 });
+  },
+  simulateFrisbeeThrow: (t?: Partial<FrisbeeThrowPayload>) => {
+    transport.sendCtrl({
+      type: 'FRISBEE_THROW',
+      v: PROTOCOL_VERSION,
+      throwPayload: {
+        aimAngleRad: t?.aimAngleRad ?? 0,
+        power: t?.power ?? 0.62,
+        tiltRad: t?.tiltRad ?? 0,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
   },
 };
 

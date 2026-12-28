@@ -33,7 +33,9 @@ export type CharacterReaction =
   | 'baseball_ready'
   | 'baseball_swing'
   | 'curling_slide'
-  | 'curling_sweep';
+  | 'curling_sweep'
+  | 'frisbee_aim'
+  | 'frisbee_throw';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1439,6 +1441,32 @@ export class CharacterPoseSolver {
         lElbowBend = 0.45;
         lKneeBend = 0.24;
         rKneeBend = 0.24;
+        break;
+      }
+
+      case 'frisbee_aim': {
+        const ch = Math.max(0, Math.min(1, p.swingProgress));
+        bodyY = spec.legLength - 0.03;
+        yaw = p.baseYaw + 0.55 + ch * 0.45;
+        rArmPitch = 1.45;
+        rArmFlare = -0.45;
+        rElbowBend = 0.72 + ch * 0.25;
+        lArmPitch = 0.6;
+        lArmFlare = 0.4;
+        lKneeBend = 0.2;
+        rKneeBend = 0.2;
+        break;
+      }
+
+      case 'frisbee_throw': {
+        const f = Math.min(1, t / 0.28);
+        bodyY = spec.legLength + Math.sin(f * Math.PI) * 0.08;
+        yaw = p.baseYaw + 0.85 - f * 1.35;
+        rArmPitch = 1.55;
+        rArmFlare = 0.35 + f * 0.45;
+        rElbowBend = 0.1;
+        lArmPitch = 0.45;
+        lArmFlare = 0.6;
         break;
       }
 

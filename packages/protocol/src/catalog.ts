@@ -277,7 +277,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'frisbee',
     name: 'Frisbee',
     emoji: '🥏',
-    playable: false,
+    playable: true,
     tagline: 'Beachside disc glide',
     accentHex: '#22d3ee',
     bgFrom: '#06b6d4',

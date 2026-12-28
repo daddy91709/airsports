@@ -4,6 +4,7 @@ import {
   ChambaraDuelEngine,
   ComplementaryOrientationFilter,
   CurlingSlideEngine,
+  FrisbeeThrowEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -712,5 +713,43 @@ describe('CurlingSlideEngine', () => {
       true,
     );
     expect(sweep.sweepIntensity).toBeGreaterThan(0.6);
+  });
+});
+
+describe('FrisbeeThrowEngine', () => {
+  it('captures wrist bank tilt and emits backhand frisbee throw on flick release', () => {
+    const engine = new FrisbeeThrowEngine();
+    engine.setAimAngle(-0.1);
+    engine.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 25 },
+      holdButton: false,
+    });
+    engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 25 },
+      holdButton: true,
+    });
+    engine.processRawSample({
+      timestampMs: 160,
+      accelIncludingGravity: { x: 6, y: 12, z: 5 },
+      rotationRateDegPerSec: { alpha: 220, beta: 40, gamma: 30 },
+      orientationDeg: { alpha: 120, beta: 25, gamma: 25 },
+      holdButton: true,
+    });
+    const rel = engine.processRawSample({
+      timestampMs: 210,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 125, beta: 25, gamma: 25 },
+      holdButton: false,
+    });
+    expect(rel.throwPayload).not.toBeNull();
+    expect(rel.throwPayload!.tiltRad).toBeGreaterThan(0.2);
+    expect(rel.throwPayload!.power).toBeGreaterThan(0.6);
   });
 });

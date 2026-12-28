@@ -136,6 +136,15 @@ export interface CurlingThrowPayload {
   clientTimestampMs: number;
 }
 
+export interface FrisbeeThrowPayload {
+  aimAngleRad: number;
+  power: number;
+  /** Bank angle in radians (-0.55..+0.55) creating aerodynamic hyzer/anhyzer curve. */
+  tiltRad: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -244,6 +253,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       intensity: number;
+    }
+  | {
+      type: 'FRISBEE_THROW';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      throwPayload: FrisbeeThrowPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -518,6 +533,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'BASEBALL_SWING',
   'CURLING_THROW',
   'CURLING_SWEEP',
+  'FRISBEE_THROW',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',
