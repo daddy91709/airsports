@@ -125,6 +125,17 @@ export interface BaseballSwingPayload {
   clientTimestampMs: number;
 }
 
+export interface CurlingThrowPayload {
+  /** Aim direction down the ice sheet (-0.22..+0.22 rad). */
+  aimAngleRad: number;
+  /** Normalized slide weight (0.25..1.0; ~0.67 lands dead on the Button!). */
+  power: number;
+  /** In-turn / out-turn curl spin (-1..+1). */
+  curlSpin: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -221,6 +232,18 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       swing: BaseballSwingPayload;
+    }
+  | {
+      type: 'CURLING_THROW';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      throwPayload: CurlingThrowPayload;
+    }
+  | {
+      type: 'CURLING_SWEEP';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      intensity: number;
     }
   | {
       type: 'UI_ACTION';
@@ -493,6 +516,8 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'BASKETBALL_SHOT',
   'CHAMBARA_ACTION',
   'BASEBALL_SWING',
+  'CURLING_THROW',
+  'CURLING_SWEEP',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

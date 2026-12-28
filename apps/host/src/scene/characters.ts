@@ -31,7 +31,9 @@ export type CharacterReaction =
   | 'chambara_stun'
   | 'chambara_fall'
   | 'baseball_ready'
-  | 'baseball_swing';
+  | 'baseball_swing'
+  | 'curling_slide'
+  | 'curling_sweep';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1405,6 +1407,38 @@ export class CharacterPoseSolver {
         lArmPitch = 1.55;
         lArmFlare = -0.15;
         lElbowBend = 0.3;
+        break;
+      }
+
+      case 'curling_slide': {
+        const ch = Math.max(0, Math.min(1, p.swingProgress));
+        bodyY = spec.legLength - 0.12 - ch * 0.04;
+        pitch = 0.26;
+        rArmPitch = 0.95 + ch * 0.3;
+        rArmFlare = -0.12;
+        rElbowBend = 0.15;
+        lArmPitch = 0.35;
+        lArmFlare = 0.45;
+        lKneeBend = 0.55;
+        rKneeBend = 0.32;
+        lLegPitch = 0.42;
+        rLegPitch = -0.52;
+        break;
+      }
+
+      case 'curling_sweep': {
+        const scrub = Math.sin(clk * 26) * 0.38;
+        bodyY = spec.legLength - 0.06;
+        pitch = 0.22;
+        yaw = p.baseYaw + scrub * 0.35;
+        rArmPitch = 1.15 + scrub * 0.25;
+        lArmPitch = 1.15 - scrub * 0.25;
+        rArmFlare = -0.18 + scrub * 0.2;
+        lArmFlare = -0.18 - scrub * 0.2;
+        rElbowBend = 0.45;
+        lElbowBend = 0.45;
+        lKneeBend = 0.24;
+        rKneeBend = 0.24;
         break;
       }
 

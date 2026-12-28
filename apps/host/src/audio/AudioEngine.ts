@@ -853,6 +853,40 @@ export class AudioEngine {
     }
   }
 
+  public playStoneClack(impulse = 1): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(1180, now);
+    o.frequency.exponentialRampToValueAtTime(340, now + 0.06);
+    g.gain.setValueAtTime(Math.min(0.28, 0.1 + impulse * 0.07), now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.09);
+  }
+
+  public playIceSweep(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2400, now);
+    hp.Q.value = 1.4;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now, 0.02, 0.14);
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

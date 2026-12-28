@@ -3,6 +3,7 @@ import {
   BaseballBatEngine,
   ChambaraDuelEngine,
   ComplementaryOrientationFilter,
+  CurlingSlideEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -669,5 +670,47 @@ describe('BaseballBatEngine', () => {
       holdButton: false,
     });
     expect(dup.swing).toBeNull();
+  });
+});
+
+describe('CurlingSlideEngine', () => {
+  it('emits stone slide throw on forward push release and live sweep intensity during scrub shakes', () => {
+    const engine = new CurlingSlideEngine();
+    engine.setAimAngle(0.05);
+    engine.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 15 },
+      holdButton: true,
+    });
+    engine.processRawSample({
+      timestampMs: 120,
+      accelIncludingGravity: { x: 0, y: 12, z: 7 },
+      rotationRateDegPerSec: { alpha: 90, beta: 40, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 25, gamma: 15 },
+      holdButton: true,
+    });
+    const rel = engine.processRawSample({
+      timestampMs: 180,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 25, gamma: 15 },
+      holdButton: false,
+    });
+    expect(rel.throwPayload).not.toBeNull();
+    expect(rel.throwPayload!.power).toBeGreaterThan(0.45);
+
+    const sweep = engine.processRawSample(
+      {
+        timestampMs: 300,
+        accelIncludingGravity: { x: 9.5, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 180, beta: 10, gamma: 150 },
+        orientationDeg: { alpha: 100, beta: 20, gamma: 20 },
+        holdButton: false,
+      },
+      true,
+    );
+    expect(sweep.sweepIntensity).toBeGreaterThan(0.6);
   });
 });

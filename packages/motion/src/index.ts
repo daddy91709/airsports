@@ -11,3 +11,4 @@ export * from './archery-engine.js';
 export * from './basketball-engine.js';
 export * from './chambara-engine.js';
 export * from './baseball-engine.js';
+export * from './curling-engine.js';

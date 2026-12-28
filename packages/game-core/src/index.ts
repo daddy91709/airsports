@@ -12,3 +12,4 @@ export * from './archery-module.js';
 export * from './basketball-module.js';
 export * from './chambara-module.js';
 export * from './baseball-module.js';
+export * from './curling-module.js';

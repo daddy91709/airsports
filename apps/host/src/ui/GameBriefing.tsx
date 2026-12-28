@@ -294,6 +294,33 @@ function BaseballSwingIllustration() {
   );
 }
 
+function CurlingHouseIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <circle cx="110" cy="64" r="46" fill="#0284c7" />
+      <circle cx="110" cy="64" r="34" fill="#f8fafc" />
+      <circle cx="110" cy="64" r="22" fill="#dc2626" />
+      <circle cx="110" cy="64" r="10" fill="#ffffff" />
+      <g class="anim-ball-roll">
+        <circle cx="72" cy="94" r="11" fill="#475569" stroke="#facc15" stroke-width="3" />
+      </g>
+    </svg>
+  );
+}
+
+function CurlingSweepIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <rect x="14" y="96" width="192" height="16" rx="8" fill="#bae6fd" />
+      <g class="anim-aim-sweep">
+        <line x1="110" y1="22" x2="110" y2="90" stroke="#1e293b" stroke-width="6" stroke-linecap="round" />
+        <rect x="88" y="88" width="44" height="12" rx="4" fill="#ef4444" />
+      </g>
+      <text x="110" y="18" text-anchor="middle" font-size="11" font-weight="900" fill="#0284c7">SWEEP TO GLIDE FURTHER!</text>
+    </svg>
+  );
+}
+
 export function GameBriefing(props: GameBriefingProps) {
   const {
     gameId,
@@ -317,6 +344,7 @@ export function GameBriefing(props: GameBriefingProps) {
   const isBasketball = gameId === 'basketball';
   const isChambara = gameId === 'chambara';
   const isBaseball = gameId === 'baseball';
+  const isCurling = gameId === 'curling';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -361,10 +389,10 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 1 • Aim
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : <AimIllustration />}
+              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -379,7 +407,9 @@ export function GameBriefing(props: GameBriefingProps) {
                         ? 'Swing your phone left, right, or chop downward (or swipe on Touch Pad) to knock your rival back toward the water!'
                         : isBaseball
                           ? 'Keep your eyes on the pitcher! Wait for fastballs, curveballs, and changeups to reach the glowing ring over home plate!'
-                          : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
+                          : isCurling
+                            ? 'Line up the glowing curve toward the center Button! Twist your wrist slightly to add curling break around guards!'
+                            : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -420,13 +450,13 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 3 */}
           <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : isBaseball ? 'Step 3 • Smash' : 'Step 3 • Swing'}
+              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : isBaseball ? 'Step 3 • Smash' : isCurling ? 'Step 3 • Sweep!' : 'Step 3 • Swing'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : <SwingIllustration />}
+              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -441,7 +471,9 @@ export function GameBriefing(props: GameBriefingProps) {
                         ? 'Punish stunned rivals with huge Counter Blasts to knock them off the floating ring! Best of 3 rounds wins!'
                         : isBaseball
                           ? 'Swing across your body for towering 120m+ Home Runs! Pitch #5 is a Golden Fireball worth DOUBLE points!'
-                          : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
+                          : isCurling
+                            ? 'Slide the stone forward, then furiously shake your phone (or tap SWEEP!) to melt the ice and glide dead onto the Button!'
+                            : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>
@@ -461,7 +493,9 @@ export function GameBriefing(props: GameBriefingProps) {
                       ? '👆 Touch Mode: Swipe Left/Right/Down to Slash • Hold Guard button to Parry!'
                       : isBaseball
                         ? '👆 Touch Mode: Tap or Swipe the Bat Pad right when the pitch crosses home plate!'
-                        : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
+                        : isCurling
+                          ? '👆 Touch Mode: Pull & lift to slide stone • Rapidly tap SWEEP! while sliding!'
+                          : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
             🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)

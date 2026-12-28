@@ -11,6 +11,7 @@ import {
   type ChambaraActionPayload,
   type CharacterId,
   type CtrlMessage,
+  type CurlingThrowPayload,
   type DartReleasePayload,
   type GolfPuttPayload,
   type HostMode,
@@ -28,6 +29,7 @@ import {
 import {
   BaseballBatEngine,
   ChambaraDuelEngine,
+  CurlingSlideEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -183,6 +185,7 @@ const archeryEngine = new HoldToDrawEngine();
 const basketballEngine = new HoldToShootEngine();
 const chambaraEngine = new ChambaraDuelEngine();
 const baseballEngine = new BaseballBatEngine();
+const curlingEngine = new CurlingSlideEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -482,6 +485,8 @@ const transport = new ControllerTransport({
           chambaraEngine.reset();
         } else if (msg.mode === 'game' && msg.activeGameId === 'baseball') {
           baseballEngine.reset();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'curling') {
+          curlingEngine.recenter();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -864,6 +869,40 @@ function attachMotionListener(): void {
       if (bo.swing && state.canThrow) {
         haptics.trigger('release');
         transport.sendCtrl({ type: 'BASEBALL_SWING', v: PROTOCOL_VERSION, swing: bo.swing });
+      }
+      updateDynamicHud();
+      return;
+    }
+
+    if (state.hub.activeGameId === 'curling') {
+      const sliding = state.turnPhase === 'rolling';
+      const co = curlingEngine.processRawSample(sample, sliding);
+      state.aimYaw = co.aimAngleRad;
+      state.swingProgress = co.powerPreview;
+      if (sliding && co.sweepIntensity > 0.35 && state.canThrow) {
+        haptics.trigger('hold');
+        transport.sendCtrl({ type: 'CURLING_SWEEP', v: PROTOCOL_VERSION, intensity: co.sweepIntensity });
+      } else if (!sliding && co.throwPayload && state.canThrow) {
+        haptics.trigger('release');
+        state.holding = false;
+        transport.sendCtrl({ type: 'CURLING_THROW', v: PROTOCOL_VERSION, throwPayload: co.throwPayload });
+      }
+      const nowCur = performance.now();
+      if (nowCur - lastImuSendMs >= 28) {
+        lastImuSendMs = nowCur;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowCur,
+          phase: co.phase,
+          lateralOffset: 0,
+          aimYaw: co.aimAngleRad,
+          pitch: 0,
+          roll: 0,
+          swingProgress: co.powerPreview,
+          spinHint: co.curlSpin,
+        });
       }
       updateDynamicHud();
       return;
@@ -1266,6 +1305,36 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'curling') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `End ${state.frame || 1}/2`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `${state.roll} left`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      const waitingOther = Boolean(state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'MATCH COMPLETE!';
+        padHint.textContent = `Score: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S STONE`;
+        padHint.textContent = 'Watch the ice sheet!';
+      } else if (state.turnPhase === 'rolling') {
+        padBig.textContent = '🧹 TAP / SHAKE TO SWEEP!';
+        padHint.textContent = 'Scrub fast to melt ice and carry stone further!';
+      } else {
+        padBig.textContent = '🥌 SLIDE STONE!';
+        padHint.textContent = 'Drag to aim & set power, then lift to release!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2446,6 +2515,109 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'curling') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">End</div><div id="stat-frame" class="v">End ${state.frame || 1}/2</div></div>
+          <div class="stat"><div class="k">Stones</div><div id="stat-roll" class="v">${state.roll} left</div></div>
+          <div class="stat"><div class="k">Score</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="curling-pad" class="pointer-pad" role="button" aria-label="Curling Slide & Sweep Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">🥌</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">🥌 SLIDE STONE!</div>
+          <div id="pad-hint" class="pad-hint">Drag to aim &amp; set power, then lift to release!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <button id="cur-curl-l" class="btn secondary small">↺ Curl L</button>
+          <button id="cur-curl-r" class="btn secondary small">↻ Curl R</button>
+          <button id="cur-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('cur-curl-l')?.addEventListener('click', () => {
+      curlingEngine.setCurlSpin(curlingEngine.getCurlSpin() - 0.35);
+      transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: performance.now(), phase: 'aiming', lateralOffset: 0, aimYaw: curlingEngine.getAimAngle(), pitch: 0, roll: 0, swingProgress: 0, spinHint: curlingEngine.getCurlSpin() });
+    });
+    document.getElementById('cur-curl-r')?.addEventListener('click', () => {
+      curlingEngine.setCurlSpin(curlingEngine.getCurlSpin() + 0.35);
+      transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: performance.now(), phase: 'aiming', lateralOffset: 0, aimYaw: curlingEngine.getAimAngle(), pitch: 0, roll: 0, swingProgress: 0, spinHint: curlingEngine.getCurlSpin() });
+    });
+    document.getElementById('cur-mode-btn')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        curlingEngine.recenter();
+      }
+      render();
+    });
+    const curPad = document.getElementById('curling-pad');
+    if (curPad) {
+      let sx = 0;
+      let sy = 0;
+      let drag = false;
+      curPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (state.turnPhase === 'rolling' && state.canThrow) {
+          haptics.trigger('hold');
+          transport.sendCtrl({ type: 'CURLING_SWEEP', v: PROTOCOL_VERSION, intensity: 0.95 });
+          return;
+        }
+        if (!state.canThrow) return;
+        curPad.setPointerCapture(ev.pointerId);
+        state.holding = true;
+        if (state.inputMode === 'touch') {
+          drag = true;
+          sx = ev.clientX;
+          sy = ev.clientY;
+          state.swingProgress = 0.67;
+        }
+      });
+      curPad.addEventListener('pointermove', (ev) => {
+        if (!drag || state.inputMode !== 'touch') return;
+        const aim = clamp(((ev.clientX - sx) / 220) * 0.22, -0.22, 0.22);
+        curlingEngine.setAimAngle(aim);
+        state.swingProgress = clamp(0.35 + Math.abs(sy - ev.clientY) / 260, 0.35, 0.98);
+      });
+      curPad.addEventListener('pointerup', () => {
+        state.holding = false;
+        if (drag && state.inputMode === 'touch') {
+          drag = false;
+          const pwr = clamp(state.swingProgress, 0.35, 0.98);
+          state.swingProgress = 0;
+          if (state.canThrow && state.turnPhase === 'aiming') {
+            haptics.trigger('release');
+            transport.sendCtrl({
+              type: 'CURLING_THROW',
+              v: PROTOCOL_VERSION,
+              throwPayload: {
+                aimAngleRad: curlingEngine.getAimAngle(),
+                power: pwr,
+                curlSpin: curlingEngine.getCurlSpin(),
+                source: 'touch',
+                clientTimestampMs: performance.now(),
+              },
+            });
+          }
+        }
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'baseball') {
     root.innerHTML = `
       <div class="screen">
@@ -3162,6 +3334,22 @@ function bindExitButton(): void {
         clientTimestampMs: performance.now(),
       },
     });
+  },
+  simulateCurlingThrow: (t?: Partial<CurlingThrowPayload>) => {
+    transport.sendCtrl({
+      type: 'CURLING_THROW',
+      v: PROTOCOL_VERSION,
+      throwPayload: {
+        aimAngleRad: t?.aimAngleRad ?? 0,
+        power: t?.power ?? 0.67,
+        curlSpin: t?.curlSpin ?? 0,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateCurlingSweep: () => {
+    transport.sendCtrl({ type: 'CURLING_SWEEP', v: PROTOCOL_VERSION, intensity: 0.95 });
   },
 };
 

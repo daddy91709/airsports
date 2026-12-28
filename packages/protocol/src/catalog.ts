@@ -310,7 +310,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'curling',
     name: 'Curling',
     emoji: '🥌',
-    playable: false,
+    playable: true,
     tagline: 'Slide & sweep the ice',
     accentHex: '#7dd3fc',
     bgFrom: '#0284c7',
