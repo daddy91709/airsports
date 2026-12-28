@@ -952,6 +952,123 @@ export class AudioEngine {
     o.stop(now + 0.48);
   }
 
+  public playAirHockeyClack(heavy: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(heavy ? 640 : 480, now);
+    o.frequency.exponentialRampToValueAtTime(140, now + 0.055);
+    g.gain.setValueAtTime(heavy ? 0.28 : 0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.07);
+  }
+
+  public playGoalHorn(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    for (const freq of [196, 246.94, 293.66]) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.52);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(now);
+      o.stop(now + 0.56);
+    }
+  }
+
+  public playTennisHit(kind: 'forehand' | 'backhand' | 'lob' | 'smash'): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = kind === 'smash' ? 'sawtooth' : 'triangle';
+    o.frequency.setValueAtTime(kind === 'smash' ? 420 : kind === 'lob' ? 290 : 340, now);
+    o.frequency.exponentialRampToValueAtTime(95, now + (kind === 'smash' ? 0.11 : 0.08));
+    g.gain.setValueAtTime(kind === 'smash' ? 0.28 : 0.20, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.13);
+  }
+
+  public playTrapLaunch(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(140, now);
+    o.frequency.exponentialRampToValueAtTime(420, now + 0.08);
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.10);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.11);
+  }
+
+  public playShotgunBlast(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2200, now);
+      lp.frequency.exponentialRampToValueAtTime(260, now + 0.22);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.32, now);
+      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(now, 0, 0.28);
+    }
+    const thump = this.ctx.createOscillator();
+    const tg = this.ctx.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(155, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+    tg.gain.setValueAtTime(0.28, now);
+    tg.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    thump.connect(tg);
+    tg.connect(this.ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.18);
+  }
+
+  public playClayShatter(isGold: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const notes = isGold ? [784, 1046.5, 1318.5] : [587.33, 880];
+    notes.forEach((f, i) => {
+      if (!this.ctx) return;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = isGold ? 'triangle' : 'sine';
+      const t0 = now + i * 0.04;
+      o.frequency.setValueAtTime(f, t0);
+      o.frequency.exponentialRampToValueAtTime(f * 0.85, t0 + 0.14);
+      g.gain.setValueAtTime(isGold ? 0.12 : 0.09, t0);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.16);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(t0);
+      o.stop(t0 + 0.18);
+    });
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

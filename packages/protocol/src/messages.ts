@@ -159,6 +159,15 @@ export interface BoxingActionPayload {
   clientTimestampMs: number;
 }
 
+export interface ClayShotPayload {
+  /** Normalized reticle horizontal aim (-1..+1). */
+  aimX: number;
+  /** Normalized reticle vertical aim (-1..+1). */
+  aimY: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export type PingPongHandedness = 'right' | 'left';
 export type PingPongStrokeSide = 'forehand' | 'backhand';
 
@@ -191,6 +200,21 @@ export interface ShuffleboardSlidePayload {
 }
 
 export type PostGameChoice = 'play_again' | 'main_menu';
+
+export type TennisShotType = 'forehand' | 'backhand' | 'lob' | 'smash';
+
+export interface TennisSwingPayload {
+  /** Normalized horizontal target across opponent court (-1..+1). */
+  aimX: number;
+  /** Swing energy (0.3..1.0). */
+  power: number;
+  /** Shot archetype. */
+  shotType: TennisShotType;
+  /** Sidespin / slice hint (-1..+1). */
+  spin: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
 
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
@@ -342,6 +366,29 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       slide: ShuffleboardSlidePayload;
+    }
+  | {
+      type: 'TENNIS_SELECT_SLOT';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      slotIndex: 0 | 1 | 2 | 3;
+    }
+  | {
+      type: 'TENNIS_START_MATCH';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+    }
+  | {
+      type: 'TENNIS_SWING';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      swing: TennisSwingPayload;
+    }
+  | {
+      type: 'CLAY_SHOT';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      shot: ClayShotPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -641,6 +688,10 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'PINGPONG_STROKE',
   'PINGPONG_HANDEDNESS',
   'SHUFFLEBOARD_SLIDE',
+  'TENNIS_SELECT_SLOT',
+  'TENNIS_START_MATCH',
+  'TENNIS_SWING',
+  'CLAY_SHOT',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

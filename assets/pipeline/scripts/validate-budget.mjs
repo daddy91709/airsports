@@ -140,6 +140,12 @@ async function main() {
     ['boxing_glove.glb', 80 * 1024, 1500],
     ['pingpong_paddle.glb', 60 * 1024, 1000],
     ['shuffleboard_puck.glb', 60 * 1024, 800],
+    ['airhockey_mallet.glb', 60 * 1024, 1000],
+    ['airhockey_puck.glb', 40 * 1024, 600],
+    ['tennis_racket.glb', 80 * 1024, 1400],
+    ['clay_pigeon.glb', 40 * 1024, 500],
+    ['clay_launcher.glb', 40 * 1024, 600],
+    ['sport_shotgun.glb', 60 * 1024, 800],
   ]) {
     const fpath = path.join(ASSETS_DIR, fname);
     if (!fs.existsSync(fpath)) continue;

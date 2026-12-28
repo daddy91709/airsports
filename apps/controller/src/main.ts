@@ -11,6 +11,7 @@ import {
   type BoxingActionPayload,
   type ChambaraActionPayload,
   type CharacterId,
+  type ClayShotPayload,
   type CtrlMessage,
   type CurlingThrowPayload,
   type DartReleasePayload,
@@ -22,6 +23,7 @@ import {
   type HostMode,
   type MinigameId,
   type PostGameChoice,
+  type TennisSwingPayload,
   type ThemeColorId,
   type TransportMode,
   clamp,
@@ -33,9 +35,11 @@ import {
   normalizeRoomCode,
 } from '@airsports/protocol';
 import {
+  AirHockeyMalletEngine,
   BaseballBatEngine,
   BoxingPunchEngine,
   ChambaraDuelEngine,
+  ClayShootingEngine,
   CurlingSlideEngine,
   FrisbeeThrowEngine,
   HoldToBowlEngine,
@@ -45,6 +49,7 @@ import {
   HoldToShootEngine,
   PingPongPaddleEngine,
   PointerTracker,
+  TennisSwingEngine,
   detectMotionPlatform,
   detectRotationRateOrder,
   type RawImuSample,
@@ -210,6 +215,9 @@ const pingpongEngine = new PingPongPaddleEngine({
   rotationRateOrder,
   handedness: savedPrefs.handedness,
 });
+const airhockeyEngine = new AirHockeyMalletEngine();
+const tennisEngine = new TennisSwingEngine({ platform, rotationRateOrder });
+const clayEngine = new ClayShootingEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -538,6 +546,13 @@ const transport = new ControllerTransport({
           });
         } else if (msg.mode === 'game' && msg.activeGameId === 'shuffleboard') {
           curlingEngine.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'airhockey') {
+          airhockeyEngine.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'tennis') {
+          tennisEngine.reset();
+          pointerTracker.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'clayshooting') {
+          clayEngine.recenter();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -574,7 +589,7 @@ const transport = new ControllerTransport({
         render();
       } else if (
         state.screen === 'play' &&
-        state.hub.activeGameId === 'basketball' &&
+        (state.hub.activeGameId === 'basketball' || state.hub.activeGameId === 'tennis') &&
         (prevPhase === 'picking') !== (msg.phase === 'picking')
       ) {
         render();
@@ -712,7 +727,7 @@ function attachMotionListener(): void {
         state.inputMode === 'imu' &&
         (state.hub.mode === 'hub' ||
           (state.hub.mode === 'game' &&
-            state.hub.activeGameId === 'basketball' &&
+            (state.hub.activeGameId === 'basketball' || state.hub.activeGameId === 'tennis') &&
             state.turnPhase === 'picking'))
       ) {
         const ptr = pointerTracker.updateOrientation(latestOrientationDeg);
@@ -1097,6 +1112,79 @@ function attachMotionListener(): void {
         });
       }
       updateDynamicHud();
+      return;
+    }
+
+    if (state.hub.activeGameId === 'airhockey') {
+      const ao = airhockeyEngine.processRawSample(sample);
+      const nowAh = performance.now();
+      if (nowAh - lastImuSendMs >= 24 && state.canThrow) {
+        lastImuSendMs = nowAh;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowAh,
+          phase: 'aiming',
+          lateralOffset: ao.normX,
+          aimYaw: 0,
+          aimY: ao.normY,
+          pitch: 0,
+          roll: 0,
+          swingProgress: 0,
+          spinHint: 0,
+        });
+      }
+      return;
+    }
+
+    if (state.hub.activeGameId === 'tennis') {
+      if (state.turnPhase === 'picking') return;
+      const to = tennisEngine.processRawSample({ ...sample, holdButton: state.holding });
+      const nowTn = performance.now();
+      if (nowTn - lastImuSendMs >= 28 && state.canThrow) {
+        lastImuSendMs = nowTn;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowTn,
+          phase: to.phase,
+          lateralOffset: to.moveX,
+          aimYaw: 0,
+          pitch: 0,
+          roll: 0,
+          swingProgress: state.holding ? 1 : 0,
+          spinHint: 0,
+        });
+      }
+      if (to.swing && state.canThrow) {
+        haptics.trigger('release');
+        transport.sendCtrl({ type: 'TENNIS_SWING', v: PROTOCOL_VERSION, swing: to.swing });
+      }
+      return;
+    }
+
+    if (state.hub.activeGameId === 'clayshooting') {
+      const co = clayEngine.processRawSample(sample);
+      const nowCs = performance.now();
+      if (nowCs - lastImuSendMs >= 24) {
+        lastImuSendMs = nowCs;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowCs,
+          phase: 'aiming',
+          lateralOffset: co.normX,
+          aimYaw: 0,
+          aimY: co.normY,
+          pitch: 0,
+          roll: 0,
+          swingProgress: 0,
+          spinHint: 0,
+        });
+      }
       return;
     }
 
@@ -1549,6 +1637,56 @@ function updateDynamicHud(): void {
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
       }
     }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'clayshooting') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `R${state.frame || 1}/3`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `${state.roll} shell${state.roll === 1 ? '' : 's'}`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'airhockey') {
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = `${state.totalScore}/7`;
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      const isBr = state.callout.includes('TOURNAMENT BRACKET');
+      const isSpec = !state.canThrow && state.turnPhase !== 'game_over' && state.turnPhase !== 'resetting';
+      if (isBr) {
+        padBig.textContent = '🏆 BRACKET ON TV!';
+        padHint.textContent = state.hub.isHost ? 'Tap to start match!' : 'Watching bracket...';
+      } else if (isSpec) {
+        padBig.textContent = '🏒 WATCHING';
+        padHint.textContent = state.activePlayerName || 'Next match soon!';
+      } else {
+        padBig.textContent = '🏒 MOVE MALLET';
+        padHint.textContent = state.inputMode === 'imu' ? 'Tilt wrist to glide & strike!' : 'Drag finger to smash the puck!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'tennis') {
+    if (state.turnPhase === 'picking') {
+      updatePointerCursorDom();
+      return;
+    }
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = `${state.totalScore}/2`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `x${state.frame}`;
     const calloutEl = document.getElementById('callout-text');
     if (calloutEl) calloutEl.textContent = state.callout;
     return;
@@ -2309,9 +2447,19 @@ function render(): void {
         '3️⃣ Score 10 or the <strong>15pt Gold Hanger</strong> lip!',
       ],
       tennis: [
-        '1️⃣ Watch the ball bounce on your court',
-        '2️⃣ Swing forehand or backhand on timing',
-        '3️⃣ Place crosscourt winners!',
+        '1️⃣ Point at a grey box to pick <strong>Team &amp; Side</strong>',
+        '2️⃣ AI Bots fill empty slots (max 4 humans)',
+        '3️⃣ Swipe/swing forehand, backhand, lob &amp; smash!',
+      ],
+      airhockey: [
+        '1️⃣ Glide phone or drag pad to <strong>Steer Mallet</strong>',
+        '2️⃣ Defend your neon goal &amp; counter fast',
+        '3️⃣ First to 7 wins (3–4P = Bracket)!',
+      ],
+      clayshooting: [
+        '1️⃣ Point phone / drag to <strong>Aim Reticle</strong>',
+        '2️⃣ Subtle tremor only — <strong>zero shot spread!</strong>',
+        '3️⃣ Tap to <strong>Fire!</strong> (2 shells per pull)',
       ],
     };
     const steps = stepsByGame[gid] ?? stepsByGame.bowling;
@@ -3028,6 +3176,129 @@ function render(): void {
         }
         updateDynamicHud();
       });
+    }
+    updateDynamicHud();
+    return;
+  }
+
+  if (state.hub.activeGameId === 'clayshooting') {
+    root.innerHTML = `<div class="screen">${topbarHtml}<div class="hud-strip"><div class="stat"><div class="k">Round</div><div id="stat-frame" class="v">R${state.frame || 1}/3</div></div><div class="stat"><div class="k">Shells</div><div id="stat-roll" class="v">${state.roll} left</div></div><div class="stat"><div class="k">Score</div><div id="stat-score" class="v">${state.totalScore}</div></div></div><div id="callout-text" class="callout">${escapeHtml(state.callout)}</div><div id="clay-pad" class="pointer-pad" role="button"><div style="font-size:44px;margin-bottom:6px">🎯</div><div id="pad-big" class="pad-big" style="font-size:20px">AIM &amp; TAP TO FIRE!</div><div id="pad-hint" class="pad-hint">Drag/tilt reticle • Zero spread • Tap shoots!</div></div><div class="nudge-row" style="grid-template-columns:1fr 1fr"><button id="cs-center" class="btn secondary small">Center</button><button id="cs-mode" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button></div></div>`;
+    bindExitButton();
+    document.getElementById('cs-center')?.addEventListener('click', () => { clayEngine.recenter(); transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' }); });
+    document.getElementById('cs-mode')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') { state.inputMode = 'touch'; saveUserPreferences({ inputMode: 'touch' }); }
+      else if ((await requestMotionPermissionsIfNeeded()) === 'granted') { state.inputMode = 'imu'; saveUserPreferences({ inputMode: 'imu' }); attachMotionListener(); clayEngine.recenter(); }
+      render();
+    });
+    const cPad = document.getElementById('clay-pad');
+    if (cPad) {
+      let sx = 0, sy = 0, dr = false, mv = false;
+      const pushAim = (ev: PointerEvent) => {
+        const r = cPad.getBoundingClientRect();
+        const o = clayEngine.setManualAim(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, 1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2);
+        const now = performance.now();
+        if (now - lastImuSendMs >= 24) { lastImuSendMs = now; transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: now, phase: 'aiming', lateralOffset: o.normX, aimYaw: 0, aimY: o.normY, pitch: 0, roll: 0, swingProgress: 0, spinHint: 0 }); }
+      };
+      cPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault(); haptics.unlock(); cPad.setPointerCapture(ev.pointerId);
+        dr = true; sx = ev.clientX; sy = ev.clientY; mv = false;
+        if (state.inputMode === 'touch') pushAim(ev);
+      });
+      cPad.addEventListener('pointermove', (ev) => {
+        if (!dr || state.inputMode !== 'touch') return;
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) mv = true;
+        pushAim(ev);
+      });
+      cPad.addEventListener('pointerup', () => {
+        dr = false;
+        if (!mv || state.inputMode === 'imu') {
+          const a = clayEngine.getAim();
+          haptics.trigger('release');
+          transport.sendCtrl({ type: 'CLAY_SHOT', v: PROTOCOL_VERSION, shot: { aimX: a.normX, aimY: a.normY, source: state.inputMode === 'imu' ? 'imu' : 'touch', clientTimestampMs: performance.now() } });
+        }
+      });
+      cPad.addEventListener('pointercancel', () => { dr = false; });
+    }
+    updateDynamicHud();
+    return;
+  }
+
+  if (state.hub.activeGameId === 'airhockey') {
+    root.innerHTML = `<div class="screen">${topbarHtml}<div class="hud-strip"><div class="stat"><div class="k">Goals</div><div id="stat-score" class="v">${state.totalScore}/7</div></div></div><div id="callout-text" class="callout">${escapeHtml(state.callout)}</div><div id="airhockey-pad" class="pointer-pad" role="button"><div style="font-size:44px;margin-bottom:6px">🏒</div><div id="pad-big" class="pad-big" style="font-size:20px">🏒 MOVE MALLET</div><div id="pad-hint" class="pad-hint">Drag finger to smash the puck!</div></div><div class="nudge-row" style="grid-template-columns:1fr 1fr"><button id="ah-center" class="btn secondary small">Center</button><button id="ah-mode" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button></div></div>`;
+    bindExitButton();
+    document.getElementById('ah-center')?.addEventListener('click', () => { airhockeyEngine.recenter(); transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' }); });
+    document.getElementById('ah-mode')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') { state.inputMode = 'touch'; saveUserPreferences({ inputMode: 'touch' }); }
+      else if ((await requestMotionPermissionsIfNeeded()) === 'granted') { state.inputMode = 'imu'; saveUserPreferences({ inputMode: 'imu' }); attachMotionListener(); airhockeyEngine.recenter(); }
+      render();
+    });
+    const aPad = document.getElementById('airhockey-pad');
+    if (aPad) {
+      let drag = false;
+      const send = (ev: PointerEvent) => {
+        const r = aPad.getBoundingClientRect();
+        const o = airhockeyEngine.setManualPosition(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, 1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2);
+        const now = performance.now();
+        if (now - lastImuSendMs >= 20 && state.canThrow) { lastImuSendMs = now; transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: now, phase: 'aiming', lateralOffset: o.normX, aimYaw: 0, aimY: o.normY, pitch: 0, roll: 0, swingProgress: 0, spinHint: 0 }); }
+      };
+      aPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault(); haptics.unlock();
+        if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) { transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'START_GAME' }); return; }
+        aPad.setPointerCapture(ev.pointerId); drag = true; if (state.inputMode === 'touch') send(ev);
+      });
+      aPad.addEventListener('pointermove', (ev) => { if (drag && state.inputMode === 'touch') send(ev); });
+      aPad.addEventListener('pointerup', () => { drag = false; });
+      aPad.addEventListener('pointercancel', () => { drag = false; });
+    }
+    updateDynamicHud();
+    return;
+  }
+
+  if (state.hub.activeGameId === 'tennis') {
+    if (state.turnPhase === 'picking') {
+      root.innerHTML = `<div class="screen">${topbarHtml}<div class="callout" style="color:#d9f99d;font-weight:900">🎾 Point at a grey box &amp; tap!</div><div id="pointer-pad" class="pointer-pad" style="position:relative;overflow:hidden"><div id="hub-cursor-dot" style="position:absolute;width:18px;height:18px;border-radius:999px;background:#bef264;transform:translate(-50%,-50%);left:50%;top:50%;pointer-events:none;box-shadow:0 0 12px #bef264"></div><div class="pad-big" style="font-size:19px">PICK TEAM &amp; SIDE</div><div class="pad-hint">Drag hand • Tap to lock slot</div></div>${state.hub.isHost ? '<button id="tn-start" class="btn" style="background:#84cc16;color:#0f172a;font-weight:900">Start 2v2 Match →</button>' : ''}</div>`;
+      bindExitButton();
+      document.getElementById('tn-start')?.addEventListener('click', () => { haptics.unlock(); transport.sendCtrl({ type: 'TENNIS_START_MATCH', v: PROTOCOL_VERSION }); });
+      const pPad = document.getElementById('pointer-pad');
+      if (pPad) {
+        let sx = 0, sy = 0, mv = false, dr = false;
+        pPad.addEventListener('pointerdown', (ev) => { ev.preventDefault(); haptics.unlock(); pPad.setPointerCapture(ev.pointerId); dr = true; sx = ev.clientX; sy = ev.clientY; mv = false; if (state.inputMode === 'touch') { const r = pPad.getBoundingClientRect(); pointerTracker.setManualPosition((ev.clientX - r.left) / Math.max(1, r.width), (ev.clientY - r.top) / Math.max(1, r.height)); sendPointerPoseNow(); } });
+        pPad.addEventListener('pointermove', (ev) => { if (!dr || state.inputMode !== 'touch') return; if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) mv = true; const r = pPad.getBoundingClientRect(); pointerTracker.setManualPosition((ev.clientX - r.left) / Math.max(1, r.width), (ev.clientY - r.top) / Math.max(1, r.height)); const n = performance.now(); if (n - lastPointerSendMs >= 28) { lastPointerSendMs = n; sendPointerPoseNow(); } });
+        pPad.addEventListener('pointerup', () => { dr = false; const c = pointerTracker.getPosition(); if (!mv || state.inputMode === 'imu') { haptics.trigger('hold'); transport.sendCtrl({ type: 'HUB_CLICK', v: PROTOCOL_VERSION, x: c.x, y: c.y }); } });
+      }
+      updateDynamicHud();
+      return;
+    }
+    root.innerHTML = `<div class="screen">${topbarHtml}<div class="hud-strip"><div class="stat"><div class="k">Rally</div><div id="stat-roll" class="v">x${state.frame}</div></div><div class="stat"><div class="k">Games</div><div id="stat-score" class="v">${state.totalScore}/2</div></div></div><div id="callout-text" class="callout">${escapeHtml(state.callout)}</div><div id="tennis-pad" class="pointer-pad" role="button"><div style="font-size:44px;margin-bottom:6px">🎾</div><div id="pad-big" class="pad-big" style="font-size:20px">SWIPE TO SWING!</div><div id="pad-hint" class="pad-hint">Swipe L/R Drive • Up Lob • Tap/Down Smash</div></div><div class="nudge-row" style="grid-template-columns:1fr 1fr"><button id="tn-center" class="btn secondary small">Center</button><button id="tn-mode" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button></div></div>`;
+    bindExitButton();
+    document.getElementById('tn-center')?.addEventListener('click', () => { tennisEngine.recenter(); transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' }); });
+    document.getElementById('tn-mode')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') { state.inputMode = 'touch'; saveUserPreferences({ inputMode: 'touch' }); }
+      else if ((await requestMotionPermissionsIfNeeded()) === 'granted') { state.inputMode = 'imu'; saveUserPreferences({ inputMode: 'imu' }); attachMotionListener(); tennisEngine.recenter(); }
+      render();
+    });
+    const tPad = document.getElementById('tennis-pad');
+    if (tPad) {
+      let sx = 0, sy = 0, st = 0, dr = false;
+      tPad.addEventListener('pointerdown', (ev) => { ev.preventDefault(); haptics.unlock(); tPad.setPointerCapture(ev.pointerId); state.holding = true; dr = true; sx = ev.clientX; sy = ev.clientY; st = performance.now(); });
+      tPad.addEventListener('pointermove', (ev) => {
+        if (!dr || state.inputMode !== 'touch') return;
+        const r = tPad.getBoundingClientRect();
+        const mx = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -1, 1);
+        const n = performance.now();
+        if (n - lastImuSendMs >= 28) { lastImuSendMs = n; transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: n, phase: 'aiming', lateralOffset: mx, aimYaw: 0, pitch: 0, roll: 0, swingProgress: 0, spinHint: 0 }); }
+      });
+      tPad.addEventListener('pointerup', (ev) => {
+        state.holding = false; if (!dr) return; dr = false;
+        if (state.inputMode !== 'touch' || !state.canThrow) return;
+        const dx = ev.clientX - sx, dy = ev.clientY - sy, dist = Math.hypot(dx, dy);
+        const dur = Math.max(80, performance.now() - st);
+        const shotType = dy < -48 && Math.abs(dx) < 60 ? 'lob' : (dist < 18 || dy > 52) ? 'smash' : dx >= 0 ? 'forehand' : 'backhand';
+        const power = clamp(0.55 + (dist / dur) * 0.25, 0.5, 1);
+        haptics.trigger('release');
+        transport.sendCtrl({ type: 'TENNIS_SWING', v: PROTOCOL_VERSION, swing: { aimX: clamp(dx / 150, -0.9, 0.9), power, shotType, spin: clamp(dx / 240, -0.6, 0.6), source: 'touch', clientTimestampMs: performance.now() } });
+      });
+      tPad.addEventListener('pointercancel', () => { state.holding = false; dr = false; });
     }
     updateDynamicHud();
     return;
@@ -4663,6 +4934,72 @@ function bindExitButton(): void {
         aimAngleRad: s?.aimAngleRad ?? 0,
         power: s?.power ?? 0.69,
         source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateAirHockeyPose: (normX: number, normY: number) => {
+    transport.sendImu({
+      type: 'IMU_AIM_POSE',
+      v: PROTOCOL_VERSION,
+      seq: ++imuSeq,
+      t: performance.now(),
+      phase: 'aiming',
+      lateralOffset: normX,
+      aimYaw: 0,
+      aimY: normY,
+      pitch: 0,
+      roll: 0,
+      swingProgress: 0,
+      spinHint: 0,
+    });
+  },
+  simulateTennisSelectSlot: (slotIndex: 0 | 1 | 2 | 3) => {
+    transport.sendCtrl({ type: 'TENNIS_SELECT_SLOT', v: PROTOCOL_VERSION, slotIndex });
+  },
+  simulateTennisStartMatch: () => {
+    transport.sendCtrl({ type: 'TENNIS_START_MATCH', v: PROTOCOL_VERSION });
+  },
+  simulateTennisSwing: (swing?: Partial<TennisSwingPayload>) => {
+    transport.sendCtrl({
+      type: 'TENNIS_SWING',
+      v: PROTOCOL_VERSION,
+      swing: {
+        aimX: swing?.aimX ?? 0.15,
+        power: swing?.power ?? 0.72,
+        shotType: swing?.shotType ?? 'forehand',
+        spin: swing?.spin ?? 0.1,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateClayAim: (aimX: number, aimY: number) => {
+    clayEngine.setManualAim(aimX, aimY);
+    transport.sendImu({
+      type: 'IMU_AIM_POSE',
+      v: PROTOCOL_VERSION,
+      seq: ++imuSeq,
+      t: performance.now(),
+      phase: 'aiming',
+      lateralOffset: aimX,
+      aimYaw: 0,
+      aimY,
+      pitch: 0,
+      roll: 0,
+      swingProgress: 0,
+      spinHint: 0,
+    });
+  },
+  simulateClayShot: (shot?: Partial<ClayShotPayload>) => {
+    const cur = clayEngine.getAim();
+    transport.sendCtrl({
+      type: 'CLAY_SHOT',
+      v: PROTOCOL_VERSION,
+      shot: {
+        aimX: shot?.aimX ?? cur.normX,
+        aimY: shot?.aimY ?? cur.normY,
+        source: shot?.source ?? 'keyboard',
         clientTimestampMs: performance.now(),
       },
     });

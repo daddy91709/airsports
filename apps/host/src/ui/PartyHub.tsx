@@ -118,10 +118,35 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
     case 'tennis':
       return (
         <svg viewBox="0 0 240 120" class="w-full h-full">
-          <polygon points="50,24 190,24 224,108 16,108" fill="#15803d" stroke="#f8fafc" stroke-width="3" />
-          <line x1="32" y1="66" x2="208" y2="66" stroke="#ffffff" stroke-width="4" />
-          <line x1="120" y1="24" x2="120" y2="108" stroke="#dcfce7" stroke-width="2" />
-          <circle cx="144" cy="46" r="11" fill="#bef264" stroke="#ffffff" stroke-width="2" class="animate-bounce" />
+          <polygon points="48,22 192,22 224,108 16,108" fill="#0284c7" stroke="#f8fafc" stroke-width="3" />
+          <line x1="32" y1="65" x2="208" y2="65" stroke="#ffffff" stroke-width="4" />
+          <line x1="120" y1="22" x2="120" y2="108" stroke="#bae6fd" stroke-width="2" />
+          <circle cx="88" cy="46" r="8" fill="#a3e635" stroke="#ffffff" stroke-width="2" />
+          <circle cx="152" cy="84" r="9" fill="#bef264" stroke="#ffffff" stroke-width="2" class="animate-bounce" />
+        </svg>
+      );
+    case 'airhockey':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          <rect x="44" y="16" width="152" height="88" rx="14" fill="#0c4a6e" stroke="#22d3ee" stroke-width="4" />
+          <line x1="120" y1="16" x2="120" y2="104" stroke="#22d3ee" stroke-width="3" />
+          <circle cx="120" cy="60" r="16" fill="none" stroke="#f472b6" stroke-width="3" />
+          <circle cx="82" cy="60" r="11" fill="#38bdf8" stroke="#f8fafc" stroke-width="2.5" />
+          <circle cx="158" cy="60" r="11" fill="#fb7185" stroke="#f8fafc" stroke-width="2.5" />
+          <circle cx="120" cy="46" r="7" fill="#fde047" class="animate-ping" />
+        </svg>
+      );
+    case 'clayshooting':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          <rect x="0" y="0" width="240" height="82" fill="#38bdf8" />
+          <rect x="0" y="82" width="240" height="38" fill="#4d7c0f" />
+          <ellipse cx="90" cy="40" rx="22" ry="7" fill="#fb923c" stroke="#fef08a" stroke-width="2.5" class="animate-bounce" />
+          <ellipse cx="164" cy="30" rx="18" ry="6" fill="#facc15" stroke="#ffffff" stroke-width="2" />
+          <circle cx="120" cy="46" r="16" fill="none" stroke="#ffffff" stroke-width="2.5" />
+          <line x1="100" y1="46" x2="140" y2="46" stroke="#ffffff" stroke-width="2" />
+          <line x1="120" y1="26" x2="120" y2="66" stroke="#ffffff" stroke-width="2" />
+          <circle cx="120" cy="46" r="3" fill="#f97316" />
         </svg>
       );
     default: {

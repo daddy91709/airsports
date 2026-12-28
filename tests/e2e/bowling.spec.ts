@@ -2323,3 +2323,294 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
   for (const ctx of contexts) await ctx.close();
   await hostContext.close();
 });
+
+test('Air Hockey: Neon top-down table, overhead food players & mallets, puck strike, briefing, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrlContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrlPage = await ctrlContext.newPage();
+  ctrlPage.on('console', (msg) => { if (msg.type() === 'error') ctrlErrors.push(msg.text()); });
+  ctrlPage.on('pageerror', (err) => ctrlErrors.push(err.message));
+
+  await ctrlPage.goto(controllerUrl);
+  await ctrlPage.fill('#name-input', 'Luca');
+  await ctrlPage.click('[data-char-id="pizza"]');
+  await ctrlPage.click('[data-theme-color="sky"]');
+  await ctrlPage.click('#connect-touch-btn');
+  await ctrlPage.waitForSelector('#open-hub-btn');
+
+  await ctrlPage.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('airhockey');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(240);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-airhockey-briefing.png') });
+
+  await ctrlPage.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrlPage.waitForSelector('#airhockey-pad');
+  await hostPage.waitForTimeout(420);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-airhockey-table.png') });
+  await ctrlPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-airhockey.png') });
+
+  // Drive mallet forward into the puck from the controller
+  await ctrlPage.evaluate(() => {
+    const c = (window as unknown as Record<string, { simulateAirHockeyPose: (x: number, y: number) => void }>)['__AIRSPORTS_CONTROLLER__']!;
+    c.simulateAirHockeyPose(0, -0.4);
+  });
+  await hostPage.waitForTimeout(160);
+  await ctrlPage.evaluate(() => {
+    const c = (window as unknown as Record<string, { simulateAirHockeyPose: (x: number, y: number) => void }>)['__AIRSPORTS_CONTROLLER__']!;
+    c.simulateAirHockeyPose(0.05, 0.95);
+  });
+  await hostPage.waitForTimeout(260);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-airhockey-action.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number }; getAirHockeySnapshot: () => { players: Array<{ malletZ: number }>; puckPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!;
+    return { ...dbg.getTelemetry(), snap: dbg.getAirHockeySnapshot() };
+  });
+  console.log(`[e2e] Air Hockey telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(telemetry.snap.players[0]!.malletZ).toBeLessThan(1.3);
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await ctrlContext.close();
+  await hostContext.close();
+});
+
+test('Tennis 2v2: overhead 4-box pointer pick with bot autofill, single-camera doubles rally, briefing, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrlContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrlPage = await ctrlContext.newPage();
+  ctrlPage.on('console', (msg) => { if (msg.type() === 'error') ctrlErrors.push(msg.text()); });
+  ctrlPage.on('pageerror', (err) => ctrlErrors.push(err.message));
+
+  await ctrlPage.goto(controllerUrl);
+  await ctrlPage.fill('#name-input', 'Sara');
+  await ctrlPage.click('[data-char-id="burger"]');
+  await ctrlPage.click('[data-theme-color="emerald"]');
+  await ctrlPage.click('#connect-touch-btn');
+  await ctrlPage.waitForSelector('#open-hub-btn');
+
+  await ctrlPage.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('tennis');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(240);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-tennis-briefing.png') });
+
+  await ctrlPage.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getMode: () => string; getTennisSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getMode() === 'game' && dbg.getTennisSnapshot().phase === 'pick_slots';
+  });
+  await hostPage.waitForTimeout(420);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-tennis-pick.png') });
+
+  // Select Team A Right (slot 1), leave remaining 3 boxes for bot autofill, and start match!
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { simulateTennisSelectSlot: (idx: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTennisSelectSlot(1);
+  });
+  await hostPage.waitForFunction(() => {
+    const ts = (window as unknown as Record<string, { getTennisSnapshot: () => { pickAssignments: Array<{ name: string } | null> } }>)['__AIRSPORTS_DEBUG__']!.getTennisSnapshot();
+    return ts.pickAssignments[1]?.name === 'Sara';
+  });
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { simulateTennisStartMatch: () => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTennisStartMatch();
+  });
+  await hostPage.waitForFunction(() => {
+    const ts = (window as unknown as Record<string, { getTennisSnapshot: () => { phase: string; slots: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!.getTennisSnapshot();
+    return ts.phase === 'serve' || ts.phase === 'rally';
+  });
+  await ctrlPage.waitForSelector('#tennis-pad');
+  await hostPage.waitForTimeout(550);
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { simulateTennisSwing: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTennisSwing({ aimX: 0.25, power: 0.78, shotType: 'forehand' });
+  });
+  await hostPage.waitForTimeout(250);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-tennis-court.png') });
+  await ctrlPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-tennis.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number }; getTennisSnapshot: () => { slots: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    return { ...dbg.getTelemetry(), aiCount: dbg.getTennisSnapshot().slots.filter((s) => s.isAi).length };
+  });
+  console.log(`[e2e] Tennis 2v2 telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS, bots=${telemetry.aiCount}`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(telemetry.aiCount).toBe(3);
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await ctrlContext.close();
+  await hostContext.close();
+});
+
+test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinpoint aim & shatter, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrlContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrlPage = await ctrlContext.newPage();
+  ctrlPage.on('console', (msg) => { if (msg.type() === 'error') ctrlErrors.push(msg.text()); });
+  ctrlPage.on('pageerror', (err) => ctrlErrors.push(err.message));
+
+  await ctrlPage.goto(controllerUrl);
+  await ctrlPage.fill('#name-input', 'Elena');
+  await ctrlPage.click('[data-char-id="carrot"]');
+  await ctrlPage.click('[data-theme-color="tangerine"]');
+  await ctrlPage.click('#connect-touch-btn');
+  await ctrlPage.waitForSelector('#open-hub-btn');
+
+  await ctrlPage.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrlPage.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('clayshooting');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(240);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-clay-briefing.png') });
+
+  await ctrlPage.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getMode: () => string; getClayShootingSnapshot: () => { phase: string; clays: Array<{ alive: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const cs = dbg.getClayShootingSnapshot();
+    return dbg.getMode() === 'game' && cs.phase === 'flying' && cs.clays.some((c) => c.alive);
+  }, undefined, { timeout: 8000 });
+  await ctrlPage.waitForSelector('#clay-pad');
+
+  // Aim at the live clay position and capture the behind-the-back POV + pinpoint reticle!
+  const aim = await hostPage.evaluate(() => {
+    const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+    const c = cs.clays.find((t) => t.alive)!;
+    const dx = c.pos.x - 0;
+    const dy = c.pos.y - 1.48;
+    const dz = c.pos.z - 3.6;
+    const horiz = Math.max(0.001, Math.hypot(dx, dz));
+    const yawRight = Math.atan2(dx, -dz);
+    const pitch = Math.atan2(dy, horiz);
+    return {
+      aimX: Math.max(-1, Math.min(1, yawRight / 0.56)),
+      aimY: Math.max(-1, Math.min(1, (pitch - 0.16) / 0.34)),
+    };
+  });
+  await ctrlPage.evaluate(({ aimX, aimY }) => {
+    (window as unknown as Record<string, { simulateClayAim: (x: number, y: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateClayAim(aimX, aimY);
+  }, aim);
+  await hostPage.waitForTimeout(160);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-clay-aim.png') });
+  await ctrlPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-clay.png') });
+
+  // Re-compute exact clay coord right before firing (zero spread!) and shatter it!
+  const shotAim = await hostPage.evaluate(() => {
+    const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+    const c = cs.clays.find((t) => t.alive);
+    if (!c) return { aimX: 0, aimY: 0 };
+    const dx = c.pos.x - 0;
+    const dy = c.pos.y - 1.48;
+    const dz = c.pos.z - 3.6;
+    const horiz = Math.max(0.001, Math.hypot(dx, dz));
+    return {
+      aimX: Math.max(-1, Math.min(1, Math.atan2(dx, -dz) / 0.56)),
+      aimY: Math.max(-1, Math.min(1, (Math.atan2(dy, horiz) - 0.16) / 0.34)),
+    };
+  });
+  await ctrlPage.evaluate((sa) => {
+    (window as unknown as Record<string, { simulateClayShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateClayShot({ ...sa, source: 'keyboard' });
+  }, shotAim);
+  await hostPage.waitForFunction(() => {
+    const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+    return cs.players[0]!.totalScore >= 100;
+  }, undefined, { timeout: 6000 });
+  await hostPage.waitForTimeout(100);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-clay-shatter.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getTelemetry();
+  });
+  console.log(`[e2e] Clay Shooting telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await ctrlContext.close();
+  await hostContext.close();
+});

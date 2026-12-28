@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AirHockeyMalletEngine,
   BaseballBatEngine,
   ChambaraDuelEngine,
   ComplementaryOrientationFilter,
@@ -13,6 +14,8 @@ import {
   HoldToPuttEngine,
   HoldToShootEngine,
   PointerTracker,
+  TennisSwingEngine,
+  ClayShootingEngine,
   detectMotionPlatform,
   detectRotationRateOrder,
   generateSyntheticBowlingTrace,
@@ -1193,5 +1196,129 @@ describe('PingPongPaddleEngine', () => {
     expect(rSwing.stroke!.powerModifier).toBe(true);
     expect(rSwing.stroke!.handedness).toBe('right');
     expect(rSwing.stroke!.paddleX).toBeGreaterThan(0.3);
+  });
+});
+
+describe('AirHockeyMalletEngine', () => {
+  it('tracks clamped manual 2D positions and centers cleanly', () => {
+    const engine = new AirHockeyMalletEngine();
+    const out = engine.setManualPosition(1.4, -0.5);
+    expect(out.normX).toBe(1);
+    expect(out.normY).toBe(-0.5);
+    engine.recenter();
+    expect(engine.getPosition()).toEqual({ normX: 0, normY: 0 });
+  });
+
+  it('maps gentle wrist tilt orientation onto mallet table coordinates', () => {
+    const engine = new AirHockeyMalletEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    let pos = engine.getPosition();
+    for (let i = 1; i <= 10; i++) {
+      pos = engine.processRawSample({
+        timestampMs: i * 16,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 88, beta: 30, gamma: 0 },
+        holdButton: false,
+      });
+    }
+    expect(pos.normX).toBeGreaterThan(0.15);
+    expect(pos.normY).toBeGreaterThan(0.15);
+  });
+});
+
+describe('TennisSwingEngine', () => {
+  it('detects forehand, backhand, lob, and smash strokes with cooldown', () => {
+    const engine = new TennisSwingEngine({ platform: 'android', rotationRateOrder: 'chromium-xyz' });
+    const baseAccel = { x: 0, y: 9.81, z: 0 };
+    const baseOrient = { alpha: 100, beta: 20, gamma: 0 };
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: baseAccel,
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: baseOrient,
+      holdButton: false,
+    });
+
+    // Forehand (positive yaw rate -> gamma on w3c)
+    const fh = engine.processRawSample({
+      timestampMs: 400,
+      accelIncludingGravity: { x: 2, y: 12, z: 4 },
+      rotationRateDegPerSec: { alpha: 20, beta: 40, gamma: 210 },
+      orientationDeg: baseOrient,
+      holdButton: false,
+    });
+    expect(fh.swing?.shotType).toBe('forehand');
+
+    // Immediate sample inside cooldown ignored
+    const cooled = engine.processRawSample({
+      timestampMs: 500,
+      accelIncludingGravity: { x: 2, y: 12, z: 4 },
+      rotationRateDegPerSec: { alpha: 20, beta: 40, gamma: -220 },
+      orientationDeg: baseOrient,
+      holdButton: false,
+    });
+    expect(cooled.swing).toBeNull();
+
+    // Lob (positive pitch rate -> alpha on w3c)
+    const lob = engine.processRawSample({
+      timestampMs: 850,
+      accelIncludingGravity: { x: 0, y: 12, z: 2 },
+      rotationRateDegPerSec: { alpha: 190, beta: 10, gamma: 20 },
+      orientationDeg: baseOrient,
+      holdButton: false,
+    });
+    expect(lob.swing?.shotType).toBe('lob');
+
+    // Smash (negative pitch rate)
+    const smash = engine.processRawSample({
+      timestampMs: 1300,
+      accelIncludingGravity: { x: 0, y: 16, z: 5 },
+      rotationRateDegPerSec: { alpha: -210, beta: 10, gamma: 0 },
+      orientationDeg: baseOrient,
+      holdButton: true,
+    });
+    expect(smash.swing?.shotType).toBe('smash');
+    expect(smash.swing!.power).toBeGreaterThanOrEqual(0.8);
+  });
+});
+
+describe('ClayShootingEngine', () => {
+  it('tracks clamped manual sky aim and recenters cleanly', () => {
+    const engine = new ClayShootingEngine();
+    const out = engine.setManualAim(-1.3, 0.65);
+    expect(out.normX).toBe(-1);
+    expect(out.normY).toBe(0.65);
+    engine.recenter();
+    expect(engine.getAim()).toEqual({ normX: 0, normY: 0 });
+  });
+
+  it('tracks wrist orientation smoothly onto sky reticle coordinates', () => {
+    const engine = new ClayShootingEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    let aim = engine.getAim();
+    for (let i = 1; i <= 12; i++) {
+      aim = engine.processRawSample({
+        timestampMs: i * 16,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 84, beta: 32, gamma: 0 },
+        holdButton: false,
+      });
+    }
+    expect(aim.normX).toBeGreaterThan(0.2);
+    expect(aim.normY).toBeGreaterThan(0.2);
   });
 });

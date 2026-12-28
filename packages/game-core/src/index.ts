@@ -18,3 +18,6 @@ export * from './frisbee-module.js';
 export * from './boxing-module.js';
 export * from './pingpong-module.js';
 export * from './shuffleboard-module.js';
+export * from './airhockey-module.js';
+export * from './tennis-module.js';
+export * from './clayshooting-module.js';

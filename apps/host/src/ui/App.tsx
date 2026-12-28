@@ -1,4 +1,5 @@
 import type {
+  AirHockeySnapshot,
   ArcherySnapshot,
   BaseballSnapshot,
   BasketballSnapshot,
@@ -6,6 +7,7 @@ import type {
   BowlingSnapshot,
   BoxingSnapshot,
   ChambaraSnapshot,
+  ClayShootingSnapshot,
   CurlingSnapshot,
   DartsSnapshot,
   FrisbeeSnapshot,
@@ -13,6 +15,7 @@ import type {
   PingPongSnapshot,
   PlayerWinRecord,
   ShuffleboardSnapshot,
+  TennisSnapshot,
 } from '@airsports/game-core';
 import {
   type HostMode,
@@ -37,6 +40,9 @@ import { GameBriefing } from './GameBriefing.js';
 import { GolfHud } from './GolfHud.js';
 import { PingPongHud } from './PingPongHud.js';
 import { ShuffleboardHud } from './ShuffleboardHud.js';
+import { AirHockeyHud } from './AirHockeyHud.js';
+import { ClayShootingHud } from './ClayShootingHud.js';
+import { TennisHud, type TennisSlotScreenPos } from './TennisHud.js';
 import { type HubPointerView, PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
 
@@ -55,6 +61,9 @@ export interface HostHudState {
   boxingSnapshot: BoxingSnapshot | null;
   pingpongSnapshot: PingPongSnapshot | null;
   shuffleboardSnapshot: ShuffleboardSnapshot | null;
+  airhockeySnapshot: AirHockeySnapshot | null;
+  tennisSnapshot: TennisSnapshot | null;
+  clayshootingSnapshot: ClayShootingSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -76,6 +85,7 @@ export interface HostHudState {
   hubToast: string | null;
   hubPointers: HubPointerView[];
   basketballRackScreenPositions: BasketballRackScreenPos[];
+  tennisSlotScreenPositions: TennisSlotScreenPos[];
   leaderboard: PlayerWinRecord[];
   leaderPlayerId: string | null;
   // Pre-game briefing & vote-to-exit state
@@ -108,7 +118,10 @@ export interface HostHudActions {
   onAdvanceChambaraBracket?: () => void;
   onAdvancePingPongBracket?: () => void;
   onAdvanceBoxingBracket?: () => void;
+  onAdvanceAirHockeyBracket?: () => void;
   onSelectBasketballMoneyRack?: (rackIndex: number) => void;
+  onSelectTennisSlot?: (slotIndex: 0 | 1 | 2 | 3) => void;
+  onStartTennisMatch?: () => void;
 }
 
 function getCalloutStyle(callout: BowlingCallout): { theme: CalloutTheme; sub?: string } {
@@ -244,6 +257,12 @@ function isCurrentGameFinished(state: HostHudState): boolean {
       return Boolean(state.pingpongSnapshot?.isGameFinished);
     case 'shuffleboard':
       return Boolean(state.shuffleboardSnapshot?.isGameFinished);
+    case 'airhockey':
+      return Boolean(state.airhockeySnapshot?.isGameFinished);
+    case 'tennis':
+      return Boolean(state.tennisSnapshot?.isGameFinished);
+    case 'clayshooting':
+      return Boolean(state.clayshootingSnapshot?.isGameFinished);
     default:
       return Boolean(state.snapshot?.isGameFinished);
   }
@@ -276,6 +295,66 @@ function PostGameVoteBanner({ state }: { state: HostHudState }) {
 }
 
 function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
+  if (state.activeGameId === 'clayshooting' && state.clayshootingSnapshot) {
+    return (
+      <ClayShootingHud
+        snapshot={state.clayshootingSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
+  if (state.activeGameId === 'airhockey' && state.airhockeySnapshot) {
+    return (
+      <AirHockeyHud
+        snapshot={state.airhockeySnapshot}
+        roomCode={state.roomCode}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+        onAdvanceBracket={actions.onAdvanceAirHockeyBracket}
+      />
+    );
+  }
+
+  if (state.activeGameId === 'tennis' && state.tennisSnapshot) {
+    return (
+      <TennisHud
+        snapshot={state.tennisSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        partyHostId={state.partyHostId}
+        leaderPlayerId={state.leaderPlayerId}
+        pointers={state.hubPointers}
+        slotScreenPositions={state.tennisSlotScreenPositions}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onSelectSlot={(idx) => actions.onSelectTennisSlot?.(idx)}
+        onStartMatch={() => actions.onStartTennisMatch?.()}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
+
   if (state.activeGameId === 'shuffleboard' && state.shuffleboardSnapshot) {
     return (
       <ShuffleboardHud

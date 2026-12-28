@@ -15,3 +15,6 @@ export * from './curling-engine.js';
 export * from './frisbee-engine.js';
 export * from './boxing-engine.js';
 export * from './pingpong-engine.js';
+export * from './airhockey-engine.js';
+export * from './tennis-engine.js';
+export * from './clayshooting-engine.js';

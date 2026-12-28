@@ -473,6 +473,9 @@ export function GameBriefing(props: GameBriefingProps) {
   const isBoxing = gameId === 'boxing';
   const isPingPong = gameId === 'pingpong';
   const isShuffle = gameId === 'shuffleboard';
+  const isAirHockey = gameId === 'airhockey';
+  const isTennis = gameId === 'tennis';
+  const isClay = gameId === 'clayshooting';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -520,7 +523,7 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongTableIllustration /> : isShuffle ? <ShuffleboardDeckIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isAirHockey ? 'Steer Your Mallet!' : isTennis ? 'Pick Team & Position!' : isClay ? 'Track the Flying Clays!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -543,9 +546,15 @@ export function GameBriefing(props: GameBriefingProps) {
                                 ? 'Punch forward for fast jabs, hook sideways, or flick upward for massive uppercuts (or tap/swipe the Ring Pad)!'
                                 : isPingPong
                                   ? 'Swing your phone like a table tennis paddle when the green return halo lights up to send spin shots & smashes!'
-                                  : isShuffle
-                                    ? 'Slide your weighted puck down the maple cruise deck into the 7, 8, 10, or 15pt Gold Hanger lip — knock rivals off!'
-                                    : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
+                                  : isAirHockey
+                                    ? 'Slide your phone or drag your finger across the pad to steer your glowing mallet smoothly across your half of the neon table!'
+                                    : isTennis
+                                      ? 'From the overhead court view, point your gloved hand at one of the 4 grey boxes to pick your team & side (AI Bots fill empty slots)!'
+                                      : isClay
+                                        ? 'Track the orange and gold clays launched from 3 animated trap houses using a crisp pinpoint reticle with subtle tremor!'
+                                        : isShuffle
+                                        ? 'Slide your weighted puck down the maple cruise deck into the 7, 8, 10, or 15pt Gold Hanger lip — knock rivals off!'
+                                        : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -608,7 +617,7 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongPaddleIllustration /> : isShuffle ? <ShuffleboardSlideIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : isPingPong ? 'Spin Shots & Smashes!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -631,9 +640,13 @@ export function GameBriefing(props: GameBriefingProps) {
                                 ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO! 3–4P = Elimination Tournament!'
                                 : isPingPong
                                   ? 'First to 11! Pick Right/Left hand on your phone, move your paddle freely for forehand & backhand, and HOLD + SWING on the green halo for Spin & Smashes! 3–4P = Elimination Tournament!'
-                                  : isShuffle
-                                    ? 'Glide smoothly onto the 7, 8, or 10 zone — stop right on the far gold lip for a 15pt Hanger, or bump rival pucks off the edge!'
-                                    : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
+                                  : isAirHockey
+                                    ? 'Bank shots off the neon side rails and blast past your rival to reach 7 goals! 3–4P = Elimination Tournament!'
+                                    : isTennis
+                                      ? 'Classic 0-15-30-40-DEUCE-AD-GAME scoring! Swipe Up for Lob, Down/Tap for Smash, or Left/Right for crisp volleys (max 4P)!'
+                                      : isShuffle
+                                        ? 'Glide smoothly onto the 7, 8, or 10 zone — stop right on the far gold lip for a 15pt Hanger, or bump rival pucks off the edge!'
+                                        : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>
@@ -661,7 +674,11 @@ export function GameBriefing(props: GameBriefingProps) {
                               ? '👆 Touch Mode: Tap/Swipe pad to Jab, Hook & Uppercut • Hold Guard button to block!'
                               : isPingPong
                                 ? '👆 Touch Mode: Tap or Swipe Left/Right to place forehand & smash winners!'
-                                : isShuffle
+                                : isAirHockey
+                                  ? '👆 Touch Mode: Drag directly across the neon pad to block & strike the puck!'
+                                  : isTennis
+                                    ? '👆 Touch Mode: Point & tap a grey box • Swipe L/R = Shot, UP = Lob, DOWN = Smash!'
+                                    : isShuffle
                                   ? '👆 Touch Mode: Drag left/right to aim & set slide weight, lift to glide!'
                                   : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>

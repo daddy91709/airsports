@@ -161,6 +161,8 @@ export type MinigameId =
   | 'darts'
   | 'pingpong'
   | 'tennis'
+  | 'airhockey'
+  | 'clayshooting'
   | 'archery'
   | 'golf'
   | 'boxing'
@@ -233,11 +235,33 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'tennis',
     name: 'Tennis',
     emoji: '🎾',
-    playable: false,
-    tagline: 'Smash & volley!',
+    playable: true,
+    tagline: '2v2 Doubles smash & volley!',
     accentHex: '#a3e635',
     bgFrom: '#65a30d',
     bgTo: '#166534',
+    playersLabel: '1–4 Players (2v2)',
+  },
+  {
+    id: 'airhockey',
+    name: 'Air Hockey',
+    emoji: '🏒',
+    playable: true,
+    tagline: 'Neon top-down puck duel',
+    accentHex: '#22d3ee',
+    bgFrom: '#0891b2',
+    bgTo: '#1e1b4b',
+    playersLabel: '1–4 Players',
+  },
+  {
+    id: 'clayshooting',
+    name: 'Clay Shooting',
+    emoji: '🎯',
+    playable: true,
+    tagline: 'Track & shatter flying clays!',
+    accentHex: '#f97316',
+    bgFrom: '#ea580c',
+    bgTo: '#7c2d12',
     playersLabel: '1–4 Players',
   },
   {
