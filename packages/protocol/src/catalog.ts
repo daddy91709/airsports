@@ -6,7 +6,11 @@ export type CharacterId =
   | 'carrot'
   | 'hotdog'
   | 'broccoli'
-  | 'onigiri';
+  | 'onigiri'
+  | 'fries'
+  | 'soda'
+  | 'bacon'
+  | 'tomato';
 
 export interface CharacterSpec {
   id: CharacterId;
@@ -23,6 +27,10 @@ export const CHARACTER_CATALOG: readonly CharacterSpec[] = [
   { id: 'hotdog', name: 'Hot Dog', emoji: '🌭' },
   { id: 'broccoli', name: 'Broccoli', emoji: '🥦' },
   { id: 'onigiri', name: 'Onigiri', emoji: '🍙' },
+  { id: 'fries', name: 'Fries', emoji: '🍟' },
+  { id: 'soda', name: 'Soda', emoji: '🥤' },
+  { id: 'bacon', name: 'Bacon', emoji: '🥓' },
+  { id: 'tomato', name: 'Tomato', emoji: '🍅' },
 ] as const;
 
 export type ThemeColorId =

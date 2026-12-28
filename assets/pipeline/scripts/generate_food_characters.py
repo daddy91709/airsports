@@ -46,6 +46,10 @@ CHEEK_ANCHORS = {
     "hotdog":   (0.115, 0.350, 0.086),
     "broccoli": (0.095, 0.138, 0.090),
     "onigiri":  (0.132, 0.265, 0.159),
+    "fries":    (0.118, 0.150, 0.130),
+    "soda":     (0.116, 0.210, 0.155),
+    "bacon":    (0.105, 0.280, 0.072),
+    "tomato":   (0.125, 0.180, 0.228),
 }
 
 
@@ -944,6 +948,209 @@ def build_onigiri(pb: PartBuilder):
     pb.add_rosy_cheeks("onigiri")
 
 
+def build_fries(pb: PartBuilder):
+    # Crispy fan of golden French fries tucked inside the red carton
+    fry_specs = [
+        # (x, y_center, z, height, rot_z, rot_x, hex)
+        (-0.155, 0.44, -0.02, 0.31,  0.22, -0.04, "#fbbf24"),
+        (-0.110, 0.47,  0.03, 0.34,  0.14,  0.03, "#facc15"),
+        (-0.072, 0.49, -0.04, 0.36,  0.09, -0.05, "#eab308"),
+        (-0.032, 0.51,  0.02, 0.37,  0.04,  0.02, "#facc15"),
+        ( 0.008, 0.52, -0.03, 0.38, -0.01, -0.04, "#fde047"),
+        ( 0.048, 0.50,  0.03, 0.36, -0.05,  0.03, "#fbbf24"),
+        ( 0.088, 0.48, -0.04, 0.35, -0.10, -0.05, "#eab308"),
+        ( 0.125, 0.46,  0.02, 0.33, -0.15,  0.04, "#facc15"),
+        ( 0.162, 0.43, -0.01, 0.30, -0.23, -0.02, "#fbbf24"),
+        (-0.055, 0.45,  0.05, 0.30,  0.06,  0.08, "#fde047"),
+        ( 0.060, 0.44,  0.05, 0.29, -0.07,  0.07, "#fbbf24"),
+    ]
+    for fx, fy, fz, fh, rz, rx, fcol in fry_specs:
+        pb.add_box(0.050, fh, 0.048, fcol, pos=(fx, fy, fz), rot_xyz=(rx, 0.0, rz), bevel_amount=0.009, bevel_segments=2)
+
+    # Classic red cardboard tapered sleeve with slightly taller rounded back & cute curved front lip
+    carton_corners = [(-0.145, 0.008), (0.145, 0.008), (0.205, 0.37), (-0.205, 0.37)]
+    c_pts = rounded_polygon_2d(carton_corners, [0.025, 0.025, 0.028, 0.028], arc_steps=6)
+    pb.add_extruded_poly(c_pts, 0.21, "#dc2626", pos=(0, 0.0, 0), bevel_amount=0.030, bevel_segments=3)
+
+    # Slightly taller rounded back cardboard collar cradling the fries
+    back_corners = [(-0.175, 0.28), (0.175, 0.28), (0.212, 0.44), (-0.212, 0.44)]
+    b_pts = rounded_polygon_2d(back_corners, [0.02, 0.02, 0.04, 0.04], arc_steps=5)
+    pb.add_extruded_poly(b_pts, 0.055, "#b91c1c", pos=(0, 0.0, -0.085), bevel_amount=0.015, bevel_segments=2)
+
+    # Classic yellow accent arch band hugging the front pocket
+    arch_pts = [
+        (-0.145, 0.030), (0.145, 0.030), (0.160, 0.080), (-0.160, 0.080),
+    ]
+    a_pts = rounded_polygon_2d(arch_pts, 0.015, arc_steps=4)
+    pb.add_extruded_poly(a_pts, 0.23, "#facc15", pos=(0, 0.0, 0.005), bevel_amount=0.012, bevel_segments=2)
+
+    pb.add_rosy_cheeks("fries")
+
+
+def build_soda(pb: PartBuilder):
+    # Tapered red-and-white classic paper soda cup
+    cup_profile = [
+        (0.0, 0.005),
+        (0.148, 0.008),
+        (0.156, 0.032),
+        (0.180, 0.200),
+        (0.202, 0.365),
+        (0.212, 0.455),
+        (0.195, 0.465),
+        (0.0, 0.465),
+    ]
+    pb.add_lathe(cup_profile, "#f8fafc", segments=28, shading_range=0.05)
+
+    # Bold vertical red stripes around the paper cup (leaving clean white front eye patch!)
+    num_stripes = 10
+    for i in range(num_stripes):
+        ang = (2.0 * math.pi * i) / num_stripes
+        # Leave front (+Z, ang near pi/2) stripe off or shifted so eyes sit cleanly on crisp white band
+        sx = math.sin(ang)
+        cz = math.cos(ang)
+        if cz > 0.85:
+            continue
+        # Bottom-to-top tapered stripe hugging the cup outer wall
+        tilt = math.atan2(0.212 - 0.156, 0.455 - 0.032)
+        mid_r = 0.183
+        pb.add_box(
+            0.050,
+            0.40,
+            0.022,
+            "#dc2626",
+            pos=(sx * mid_r, 0.24, cz * mid_r),
+            rot_xyz=(tilt, ang, 0.0),
+            bevel_amount=0.006,
+            bevel_segments=2,
+        )
+
+    # Crisp red bottom & rim bands
+    pb.add_cylinder(0.160, 0.154, 0.038, "#dc2626", pos=(0, 0.024, 0), segments=28, bevel_amount=0.006, bevel_segments=2)
+    pb.add_cylinder(0.216, 0.212, 0.028, "#dc2626", pos=(0, 0.432, 0), segments=28, bevel_amount=0.006, bevel_segments=2)
+
+    # Icy-white snap-on plastic lid with raised rim lip
+    pb.add_cylinder(0.228, 0.228, 0.034, "#e2e8f0", pos=(0, 0.472, 0), segments=28, bevel_amount=0.010, bevel_segments=3)
+    pb.add_cylinder(0.205, 0.214, 0.026, "#f1f5f9", pos=(0, 0.494, 0), segments=28, bevel_amount=0.008, bevel_segments=2)
+
+    # Little raised straw grommet ring
+    pb.add_cylinder(0.038, 0.044, 0.018, "#cbd5e1", pos=(0.015, 0.506, 0.015), segments=16)
+
+    # Classic bent red-and-white striped drinking straw curving playfully upward
+    straw_pts = [
+        (0.015, 0.495, 0.015),
+        (0.020, 0.575, 0.015),
+        (0.032, 0.625, 0.010),
+        (0.068, 0.660, 0.002),
+        (0.125, 0.682, -0.008),
+    ]
+    pb.add_tube(straw_pts, 0.020, "#f8fafc", ring_segments=12, cap_ends=True, shading_range=0.03)
+    # Red candy stripe sleeves on straw
+    for p0, p1 in [
+        ((0.016, 0.520, 0.015), (0.019, 0.555, 0.015)),
+        ((0.038, 0.630, 0.009), (0.064, 0.656, 0.003)),
+        ((0.088, 0.668, -0.002), (0.114, 0.678, -0.006)),
+    ]:
+        pb.add_tube([p0, p1], 0.0215, "#ef4444", ring_segments=12, cap_ends=False, shading_range=0.02)
+
+    pb.add_rosy_cheeks("soda")
+
+
+def build_bacon(pb: PartBuilder):
+    """Standing wavy sizzling bacon strip with creamy fat marbling ribbons on front & back."""
+    def wave_z(y: float) -> float:
+        return 0.048 * math.cos((y - 0.34) * 12.5)
+
+    def make_wavy_ribbon(half_w: float, half_t: float, y0: float, y1: float, steps: int, x_off: float, z_off: float, hex_color: str, bevel_amt: float = 0.012):
+        bm = bmesh.new()
+        rings = []
+        for i in range(steps + 1):
+            t = i / steps
+            y = y0 + (y1 - y0) * t
+            # Slight organic tapered waist & curly tip wobble
+            w_scale = 0.92 + 0.14 * math.sin(t * math.pi * 2.2)
+            zc = wave_z(y) + z_off
+            xc = x_off + 0.012 * math.sin(t * math.pi * 3.0)
+            w = half_w * w_scale
+            # Blender Z-up: g2b_pos(x, y, z) = (x, -z, y)
+            ring = [
+                bm.verts.new(g2b_pos(xc - w, y, zc + half_t)),
+                bm.verts.new(g2b_pos(xc + w, y, zc + half_t)),
+                bm.verts.new(g2b_pos(xc + w, y, zc - half_t)),
+                bm.verts.new(g2b_pos(xc - w, y, zc - half_t)),
+            ]
+            rings.append(ring)
+        for i in range(steps):
+            r0, r1 = rings[i], rings[i + 1]
+            for k in range(4):
+                nk = (k + 1) % 4
+                bm.faces.new([r0[k], r0[nk], r1[nk], r1[k]])
+        bm.faces.new([rings[0][3], rings[0][2], rings[0][1], rings[0][0]])
+        bm.faces.new([rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3]])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if bevel_amt > 0:
+            bmesh.ops.bevel(
+                bm,
+                geom=list(bm.edges),
+                offset=bevel_amt,
+                segments=2,
+                profile=0.5,
+                affect="EDGES",
+                clamp_overlap=True,
+            )
+        pb._stamp_part(bm, hex_color, shading_range=0.06)
+
+    # Rich crispy crimson main meat strip
+    make_wavy_ribbon(0.152, 0.036, 0.012, 0.605, 18, 0.0, 0.0, "#b91c1c", bevel_amt=0.014)
+    # Two creamy-white marbling fat ribbons hugging front & back wave contour
+    make_wavy_ribbon(0.032, 0.041, 0.025, 0.592, 18, -0.062, 0.0, "#fef3c7", bevel_amt=0.008)
+    make_wavy_ribbon(0.028, 0.041, 0.028, 0.588, 18,  0.072, 0.0, "#fde68a", bevel_amt=0.008)
+
+    pb.add_rosy_cheeks("bacon")
+
+
+def build_tomato(pb: PartBuilder):
+    # Plump smooth lathed heirloom red tomato with cute soft top/bottom dimples
+    tomato_profile = [
+        (0.0, 0.018),
+        (0.090, 0.006),
+        (0.178, 0.024),
+        (0.242, 0.088),
+        (0.266, 0.175),
+        (0.264, 0.255),
+        (0.236, 0.335),
+        (0.172, 0.398),
+        (0.090, 0.418),
+        (0.0, 0.398),
+    ]
+    pb.add_lathe(tomato_profile, "#ef4444", segments=28, shading_range=0.07)
+
+    # Star-shaped green leafy calyx crown (5 curved plush sepals)
+    for i in range(5):
+        ang = (2.0 * math.pi * i) / 5.0 + 0.18
+        lx = math.sin(ang) * 0.115
+        lz = math.cos(ang) * 0.115
+        pb.add_sphere(
+            0.056,
+            "#22c55e" if i % 2 == 0 else "#16a34a",
+            pos=(lx, 0.408, lz),
+            rot_xyz=(0.35 * math.cos(ang), ang, -0.35 * math.sin(ang)),
+            scale=(0.62, 0.24, 1.55),
+            segments=12,
+            rings=8,
+        )
+
+    # Little curved green stem popping out of the calyx center
+    stem_pts = [
+        (0.0, 0.395, 0.0),
+        (0.008, 0.455, 0.0),
+        (0.032, 0.500, -0.010),
+        (0.064, 0.520, -0.018),
+    ]
+    pb.add_tube(stem_pts, [0.024, 0.019, 0.016, 0.013], "#15803d", ring_segments=10, cap_ends=True, shading_range=0.05)
+
+    pb.add_rosy_cheeks("tomato")
+
+
 BUILDERS = {
     "pizza": build_pizza,
     "burger": build_burger,
@@ -953,6 +1160,10 @@ BUILDERS = {
     "hotdog": build_hotdog,
     "broccoli": build_broccoli,
     "onigiri": build_onigiri,
+    "fries": build_fries,
+    "soda": build_soda,
+    "bacon": build_bacon,
+    "tomato": build_tomato,
 }
 
 

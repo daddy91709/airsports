@@ -49,6 +49,7 @@ import {
   type BasketballShotPayload,
   type BowlReleasePayload,
   type ChambaraActionPayload,
+  type CharacterId,
   type ClayShotPayload,
   type DartReleasePayload,
   type GolfPuttPayload,
@@ -3696,7 +3697,7 @@ async function bootstrap(): Promise<void> {
     getLoadedCharacterGlbs: () => scene.getLoadedCharacterGlbs(),
     setShowcaseOverride: (
       opts: {
-        characterId: 'pizza' | 'burger' | 'nigiri' | 'gyoza' | 'carrot' | 'hotdog' | 'broccoli' | 'onigiri';
+        characterId: CharacterId;
         themeColor?: 'sky' | 'coral' | 'emerald' | 'amber' | 'violet' | 'tangerine' | 'mint' | 'magenta';
         reaction: CharacterReaction;
         reactionTime?: number;

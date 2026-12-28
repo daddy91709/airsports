@@ -183,6 +183,62 @@ const CHARACTER_ANCHORS: Readonly<Record<CharacterId, CharacterAnchorSpec>> = {
     legLength: 0.33,
     crownY: 0.54,
   },
+  fries: {
+    eyeY: 0.21,
+    eyeZ: 0.130,
+    eyeSpacing: 0.082,
+    cheekY: 0.15,
+    cheekX: 0.118,
+    cheekZ: 0.130,
+    shoulderY: 0.21,
+    shoulderX: 0.185,
+    hipY: 0.03,
+    hipX: 0.085,
+    legLength: 0.33,
+    crownY: 0.68,
+  },
+  soda: {
+    eyeY: 0.27,
+    eyeZ: 0.198,
+    eyeSpacing: 0.078,
+    cheekY: 0.21,
+    cheekX: 0.116,
+    cheekZ: 0.155,
+    shoulderY: 0.24,
+    shoulderX: 0.185,
+    hipY: 0.03,
+    hipX: 0.09,
+    legLength: 0.33,
+    crownY: 0.56,
+  },
+  bacon: {
+    eyeY: 0.34,
+    eyeZ: 0.088,
+    eyeSpacing: 0.072,
+    cheekY: 0.28,
+    cheekX: 0.105,
+    cheekZ: 0.072,
+    shoulderY: 0.29,
+    shoulderX: 0.148,
+    hipY: 0.04,
+    hipX: 0.078,
+    legLength: 0.34,
+    crownY: 0.61,
+  },
+  tomato: {
+    eyeY: 0.24,
+    eyeZ: 0.258,
+    eyeSpacing: 0.088,
+    cheekY: 0.18,
+    cheekX: 0.125,
+    cheekZ: 0.228,
+    shoulderY: 0.20,
+    shoulderX: 0.255,
+    hipY: 0.03,
+    hipX: 0.105,
+    legLength: 0.33,
+    crownY: 0.48,
+  },
 };
 
 export function getCharacterAnchor(id: CharacterId): CharacterAnchorSpec {
@@ -730,6 +786,77 @@ export function createFoodBodyGeometry(id: CharacterId): THREE.BufferGeometry {
       parts.push(
         makeColoredPart(new THREE.BoxGeometry(0.24, 0.20, 0.325), '#152e22', {
           pos: [0, 0.105, 0],
+        }),
+      );
+      break;
+    }
+
+    case 'fries': {
+      parts.push(
+        makeColoredPart(new THREE.BoxGeometry(0.32, 0.36, 0.22), '#dc2626', {
+          pos: [0, 0.19, 0],
+        }),
+      );
+      for (const fx of [-0.11, -0.04, 0.03, 0.10]) {
+        parts.push(
+          makeColoredPart(new THREE.BoxGeometry(0.05, 0.28, 0.05), '#facc15', {
+            pos: [fx, 0.44, 0],
+            rot: [0, 0, -fx * 1.1],
+          }),
+        );
+      }
+      break;
+    }
+
+    case 'soda': {
+      parts.push(
+        makeColoredPart(new THREE.CylinderGeometry(0.21, 0.155, 0.46, 14), '#f8fafc', {
+          pos: [0, 0.235, 0],
+        }),
+      );
+      parts.push(
+        makeColoredPart(new THREE.CylinderGeometry(0.228, 0.228, 0.038, 14), '#e2e8f0', {
+          pos: [0, 0.475, 0],
+        }),
+      );
+      parts.push(
+        makeColoredPart(new THREE.CylinderGeometry(0.02, 0.02, 0.20, 8), '#ef4444', {
+          pos: [0.03, 0.57, 0],
+          rot: [0, 0, -0.25],
+        }),
+      );
+      break;
+    }
+
+    case 'bacon': {
+      parts.push(
+        makeColoredPart(new THREE.BoxGeometry(0.30, 0.58, 0.075), '#b91c1c', {
+          pos: [0, 0.30, 0.02],
+        }),
+      );
+      parts.push(
+        makeColoredPart(new THREE.BoxGeometry(0.06, 0.54, 0.082), '#fef3c7', {
+          pos: [-0.06, 0.30, 0.02],
+        }),
+      );
+      parts.push(
+        makeColoredPart(new THREE.BoxGeometry(0.055, 0.54, 0.082), '#fde68a', {
+          pos: [0.07, 0.30, 0.02],
+        }),
+      );
+      break;
+    }
+
+    case 'tomato': {
+      parts.push(
+        makeColoredPart(new THREE.SphereGeometry(0.25, 14, 10), '#ef4444', {
+          pos: [0, 0.21, 0],
+          scale: [1.06, 0.84, 1.06],
+        }),
+      );
+      parts.push(
+        makeColoredPart(new THREE.CylinderGeometry(0.02, 0.025, 0.12, 8), '#15803d', {
+          pos: [0, 0.45, 0],
         }),
       );
       break;
