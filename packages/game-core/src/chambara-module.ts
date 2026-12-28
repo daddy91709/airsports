@@ -61,6 +61,7 @@ export interface ChambaraFighterSnapshot {
   swordYawRad: number;
   swordPitchRad: number;
   swordRollRad: number;
+  hasLivePose: boolean;
   roundsWon: number;
   hitsLanded: number;
   parries: number;
@@ -211,6 +212,7 @@ function makeFighter(cfg: ChambaraPlayerConfig, x: number, isAi: boolean): Chamb
     swordYawRad: 0,
     swordPitchRad: 0,
     swordRollRad: 0,
+    hasLivePose: false,
     roundsWon: 0,
     hitsLanded: 0,
     parries: 0,
@@ -491,9 +493,22 @@ export class ChambaraSportModule
     const f = this.fighters[idx];
 
     if (input.type === 'SWORD_POSE') {
-      if (input.yawRad !== undefined) f.swordYawRad = clamp(input.yawRad, -1.25, 1.25);
-      if (input.pitchRad !== undefined) f.swordPitchRad = clamp(input.pitchRad, -1.15, 1.25);
-      f.swordRollRad = clamp(input.rollRad, -1.55, 1.55);
+      if (input.yawRad !== undefined) f.swordYawRad = clamp(input.yawRad, -1.45, 1.45);
+      if (input.pitchRad !== undefined) f.swordPitchRad = clamp(input.pitchRad, -1.30, 1.35);
+      f.swordRollRad = clamp(input.rollRad, -1.65, 1.65);
+      f.hasLivePose = true;
+      if (f.guardAngle !== 'none') {
+        f.guardBladeAngleRad = clamp(Math.PI / 2 - f.swordRollRad, 0, Math.PI);
+        const absRoll = Math.abs(f.swordRollRad);
+        f.guardAngle =
+          absRoll >= 0.95
+            ? 'horizontal'
+            : absRoll <= 0.42
+              ? 'vertical'
+              : f.swordRollRad > 0
+                ? 'diag_right'
+                : 'diag_left';
+      }
       return;
     }
 
@@ -611,6 +626,11 @@ export class ChambaraSportModule
     const ai = this.fighters[1];
     const pl = this.fighters[0];
     if (!ai.isAi || ai.falling || ai.stunTimer > 0) return;
+
+    // Fluid continuous figure-8 AI sword feint motion
+    ai.swordYawRad = Math.sin(this.elapsedRoundSec * 2.1) * 0.34;
+    ai.swordPitchRad = Math.sin(this.elapsedRoundSec * 3.4) * 0.18;
+    ai.swordRollRad = Math.cos(this.elapsedRoundSec * 1.9) * 0.42;
 
     this.aiTimer -= dt;
     if (this.aiTimer > 0) return;

@@ -32,14 +32,50 @@ const PIER_NPCS: readonly PierNpcSpec[] = [
   { characterId: 'carrot', x: 5.3, y: 0.08, z: 1.6, yaw: -1.72, seed: 4.4 },
 ];
 
-const TOTAL_CHARS = 2 + PIER_NPCS.length; // 2 duelists + 6 cheering food spectators
+const NPC_COUNT = PIER_NPCS.length; // 6 pier spectators
 const PARTICLE_COUNT = 96;
+const TRAIL_SAMPLES = 8;
+
+interface SmoothSwordState {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  guardBlend: number;
+  stunBlend: number;
+  prevTip: THREE.Vector3;
+  hasPrevTip: boolean;
+  hiltHistory: THREE.Vector3[];
+  tipHistory: THREE.Vector3[];
+}
+
+function createSwordTrailMesh(hex: string): {
+  mesh: THREE.Mesh;
+  positions: Float32Array;
+  mat: THREE.MeshBasicMaterial;
+} {
+  const segs = TRAIL_SAMPLES - 1;
+  const positions = new Float32Array(segs * 6 * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.MeshBasicMaterial({
+    color: hex,
+    transparent: true,
+    opacity: 0.38,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 3;
+  return { mesh, positions, mat };
+}
 
 /**
  * Stylized 3D Chambara Swordplay scene set in the "Sunset Pagoda Floating Arena".
- * - Duel axis along World Z (`worldZ = -f.x`): P1 faces -Z toward Torii/Pagoda, P2 faces +Z toward Sakura Pavilion.
- * - Behind-the-player 3rd-person camera (1P) and side-by-side Split-Screen (local 2P human duel).
- * - Live 3D phone-tip foam katana tracking + Hold-to-Guard + shrinking concentric arena rings (< 28 DC per pass).
+ * - Directly-behind translucent own-fighter POV (1P & local 2P Split-Screen) giving max focus to the solid 3D katana!
+ * - True continuous 1:1 free-motion 3D sword orientation & hilt placement + live arm-to-hilt tracking + swing ribbon trail.
+ * - Dynamic concentric shrinking rings + Crimson Torii & South Sakura Pavilion (< 34 DC per pass).
  */
 export class ChambaraScene {
   private scene: THREE.Scene;
@@ -49,18 +85,28 @@ export class ChambaraScene {
   private envBuild: ReturnType<typeof buildChambaraEnvironment>;
   private toriiMesh: THREE.Mesh;
 
-  private foodMat: THREE.MeshStandardMaterial;
+  // Separate per-fighter materials so each split-screen half makes ONLY its own fighter translucent!
+  private fighterBodyMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+  private fighterLimbMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+  private fighterEyeMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   private fighterMeshes: [THREE.Mesh, THREE.Mesh];
+  private fighterLimbs: [THREE.InstancedMesh, THREE.InstancedMesh];
+  private fighterExtremities: [THREE.InstancedMesh, THREE.InstancedMesh];
+  private fighterEyes: [THREE.InstancedMesh, THREE.InstancedMesh];
   private fighterCharIds: [CharacterId, CharacterId] = ['pizza', 'onigiri'];
+
   private swordMeshes: [THREE.Mesh, THREE.Mesh];
   private swordMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+  private trails: [ReturnType<typeof createSwordTrailMesh>, ReturnType<typeof createSwordTrailMesh>];
+  private swordStates: [SmoothSwordState, SmoothSwordState];
   private crownMesh: THREE.Mesh;
   private leaderPlayerId: string | null = null;
 
+  private npcFoodMat: THREE.MeshStandardMaterial;
   private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private sharedLimbs: THREE.InstancedMesh;
-  private sharedExtremities: THREE.InstancedMesh;
-  private sharedEyes: THREE.InstancedMesh;
+  private npcLimbs: THREE.InstancedMesh;
+  private npcExtremities: THREE.InstancedMesh;
+  private npcEyes: THREE.InstancedMesh;
   private poseSolver = new CharacterPoseSolver();
   private fighterPoses: [CharacterFrameOutput, CharacterFrameOutput];
   private npcPoses: CharacterFrameOutput[];
@@ -79,8 +125,8 @@ export class ChambaraScene {
   private midRingY = 0;
   private camP1Look = new THREE.Vector3(0, 0.86, -1.2);
   private camP2Look = new THREE.Vector3(0, 0.86, 1.2);
-  private camP1Target = new THREE.Vector3(0.42, 1.62, 3.45);
-  private camP2Target = new THREE.Vector3(-0.38, 1.58, -3.45);
+  private camP1Target = new THREE.Vector3(0.08, 1.24, 2.6);
+  private camP2Target = new THREE.Vector3(-0.08, 1.24, -2.6);
 
   private lastDrawCalls = 0;
   private lastTriangles = 0;
@@ -90,6 +136,8 @@ export class ChambaraScene {
 
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpTip = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler();
   private readonly tmpBaseQuat = new THREE.Quaternion();
@@ -103,14 +151,27 @@ export class ChambaraScene {
     this.fighterPoses = [this.poseSolver.createOutput(), this.poseSolver.createOutput()];
     this.npcPoses = PIER_NPCS.map(() => this.poseSolver.createOutput());
 
+    const makeSwordState = (): SmoothSwordState => ({
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      guardBlend: 0,
+      stunBlend: 0,
+      prevTip: new THREE.Vector3(),
+      hasPrevTip: false,
+      hiltHistory: Array.from({ length: TRAIL_SAMPLES }, () => new THREE.Vector3()),
+      tipHistory: Array.from({ length: TRAIL_SAMPLES }, () => new THREE.Vector3()),
+    });
+    this.swordStates = [makeSwordState(), makeSwordState()];
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#fb923c');
     this.scene.fog = new THREE.Fog('#fdba74', 20, 56);
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.cameraP1 = new THREE.PerspectiveCamera(52, w / h, 0.1, 100);
-    this.cameraP2 = new THREE.PerspectiveCamera(52, w / h, 0.1, 100);
+    this.cameraP1 = new THREE.PerspectiveCamera(56, w / h, 0.1, 100);
+    this.cameraP2 = new THREE.PerspectiveCamera(56, w / h, 0.1, 100);
     this.cameraOrbit = new THREE.PerspectiveCamera(46, w / h, 0.1, 100);
     this.cameraP1.position.copy(this.camP1Target);
     this.cameraP1.lookAt(this.camP1Look);
@@ -145,24 +206,65 @@ export class ChambaraScene {
       this.toriiMesh.geometry = g;
     });
 
-    // 3. Duelist bodies & Blender foam katanas (`chambara_sword.glb`)
-    this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    this.fighterMeshes = [
-      new THREE.Mesh(charCache.getGeometry('pizza'), this.foodMat),
-      new THREE.Mesh(charCache.getGeometry('onigiri'), this.foodMat),
-    ];
-    this.scene.add(this.fighterMeshes[0], this.fighterMeshes[1]);
+    // 3. Per-fighter independent materials & instanced limb/eye meshes (for ghost translucency!)
+    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 12);
+    const unitSphere = new THREE.SphereGeometry(1, 12, 10);
+    const eyeGeo = createSharedEyeballGeometry();
 
-    this.swordMats = [
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', vertexColors: true, roughness: 0.34, metalness: 0.12 }),
-      new THREE.MeshStandardMaterial({ color: '#fb7185', vertexColors: true, roughness: 0.34, metalness: 0.12 }),
+    this.fighterBodyMats = [
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 }),
     ];
-    const fallbackSwordGeo = new THREE.CylinderGeometry(0.038, 0.042, 0.85, 10);
-    fallbackSwordGeo.translate(0, 0.42, 0);
+    this.fighterLimbMats = [
+      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 }),
+      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 }),
+    ];
+    this.fighterEyeMats = [
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
+    ];
+
+    this.fighterMeshes = [
+      new THREE.Mesh(charCache.getGeometry('pizza'), this.fighterBodyMats[0]),
+      new THREE.Mesh(charCache.getGeometry('onigiri'), this.fighterBodyMats[1]),
+    ];
+    this.fighterLimbs = [
+      new THREE.InstancedMesh(unitCyl, this.fighterLimbMats[0], 8),
+      new THREE.InstancedMesh(unitCyl, this.fighterLimbMats[1], 8),
+    ];
+    this.fighterExtremities = [
+      new THREE.InstancedMesh(unitSphere, this.fighterLimbMats[0], 4),
+      new THREE.InstancedMesh(unitSphere, this.fighterLimbMats[1], 4),
+    ];
+    this.fighterEyes = [
+      new THREE.InstancedMesh(eyeGeo, this.fighterEyeMats[0], 2),
+      new THREE.InstancedMesh(eyeGeo, this.fighterEyeMats[1], 2),
+    ];
+    for (let i = 0; i < 2; i++) {
+      this.fighterLimbs[i]!.frustumCulled = false;
+      this.fighterExtremities[i]!.frustumCulled = false;
+      this.fighterEyes[i]!.frustumCulled = false;
+      this.scene.add(
+        this.fighterMeshes[i]!,
+        this.fighterLimbs[i]!,
+        this.fighterExtremities[i]!,
+        this.fighterEyes[i]!,
+      );
+    }
+
+    // Solid foam katanas (`chambara_sword.glb`) — ALWAYS 100% opaque with renderOrder=2!
+    this.swordMats = [
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', vertexColors: true, roughness: 0.3, metalness: 0.16 }),
+      new THREE.MeshStandardMaterial({ color: '#fb7185', vertexColors: true, roughness: 0.3, metalness: 0.16 }),
+    ];
+    const fallbackSwordGeo = new THREE.CylinderGeometry(0.038, 0.042, 0.92, 10);
+    fallbackSwordGeo.translate(0, 0.46, 0);
     this.swordMeshes = [
       new THREE.Mesh(fallbackSwordGeo, this.swordMats[0]),
       new THREE.Mesh(fallbackSwordGeo, this.swordMats[1]),
     ];
+    this.swordMeshes[0].renderOrder = 2;
+    this.swordMeshes[1].renderOrder = 2;
     this.scene.add(this.swordMeshes[0], this.swordMeshes[1]);
 
     void loadSingleGlbGeometry('/assets/chambara_sword.glb').then((g) => {
@@ -172,6 +274,10 @@ export class ChambaraScene {
       this.swordMeshes[1].geometry = g;
     });
 
+    // Dynamic continuous swing motion ribbons
+    this.trails = [createSwordTrailMesh('#38bdf8'), createSwordTrailMesh('#fb7185')];
+    this.scene.add(this.trails[0].mesh, this.trails[1].mesh);
+
     this.crownMesh = new THREE.Mesh(
       createGoldenCrownGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.68 }),
@@ -179,7 +285,8 @@ export class ChambaraScene {
     this.crownMesh.visible = false;
     this.scene.add(this.crownMesh);
 
-    // 4. Cheering Pier Food NPCs
+    // 4. Cheering Pier Food NPCs (remain fully batched & opaque!)
+    this.npcFoodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
     const byChar = new Map<CharacterId, number[]>();
     PIER_NPCS.forEach((n, idx) => {
       const arr = byChar.get(n.characterId) ?? [];
@@ -187,7 +294,7 @@ export class ChambaraScene {
       byChar.set(n.characterId, arr);
     });
     for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(charCache.getGeometry(cid), this.foodMat, slots.length);
+      const im = new THREE.InstancedMesh(charCache.getGeometry(cid), this.npcFoodMat, slots.length);
       im.frustumCulled = false;
       this.scene.add(im);
       this.npcBodyGroups.set(cid, { mesh: im, slots });
@@ -199,20 +306,20 @@ export class ChambaraScene {
       if (g) g.mesh.geometry = geo;
     });
 
-    const limbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.sharedLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 12), limbMat, TOTAL_CHARS * 8);
-    this.sharedLimbs.frustumCulled = false;
-    this.scene.add(this.sharedLimbs);
-    this.sharedExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), limbMat, TOTAL_CHARS * 4);
-    this.sharedExtremities.frustumCulled = false;
-    this.scene.add(this.sharedExtremities);
-    this.sharedEyes = new THREE.InstancedMesh(
-      createSharedEyeballGeometry(),
+    const npcLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
+    this.npcLimbs = new THREE.InstancedMesh(unitCyl, npcLimbMat, NPC_COUNT * 8);
+    this.npcLimbs.frustumCulled = false;
+    this.scene.add(this.npcLimbs);
+    this.npcExtremities = new THREE.InstancedMesh(unitSphere, npcLimbMat, NPC_COUNT * 4);
+    this.npcExtremities.frustumCulled = false;
+    this.scene.add(this.npcExtremities);
+    this.npcEyes = new THREE.InstancedMesh(
+      eyeGeo,
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
-      TOTAL_CHARS * 2,
+      NPC_COUNT * 2,
     );
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedEyes);
+    this.npcEyes.frustumCulled = false;
+    this.scene.add(this.npcEyes);
 
     // 5. Clash sparks & water splash particle system
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -235,7 +342,28 @@ export class ChambaraScene {
     this.leaderPlayerId = id;
   }
 
-  /** `duelX` maps cleanly onto World Z (`worldZ = -duelX`). */
+  /** Makes the camera's own fighter semi-transparent ghost so the solid 3D sword & rival stay crystal clear! */
+  private setFighterGhostMode(idx: 0 | 1, translucent: boolean, crownTargetIdx: number | null): void {
+    const opacity = translucent ? 0.24 : 1.0;
+    const depthWrite = !translucent;
+    const order = translucent ? 5 : 0;
+
+    for (const mat of [this.fighterBodyMats[idx], this.fighterLimbMats[idx], this.fighterEyeMats[idx]]) {
+      mat.transparent = translucent;
+      mat.opacity = opacity;
+      mat.depthWrite = depthWrite;
+      mat.needsUpdate = true;
+    }
+    this.fighterMeshes[idx].renderOrder = order;
+    this.fighterLimbs[idx].renderOrder = order;
+    this.fighterExtremities[idx].renderOrder = order;
+    this.fighterEyes[idx].renderOrder = order;
+
+    if (crownTargetIdx === idx) {
+      this.crownMesh.visible = !translucent;
+    }
+  }
+
   public triggerBurst(duelX: number, y: number, kind: 'hit' | 'parry' | 'splash'): void {
     const palHex =
       kind === 'splash'
@@ -280,30 +408,93 @@ export class ChambaraScene {
     this.cameraOrbit.updateProjectionMatrix();
   }
 
-  private writeShared(slot: number, pose: CharacterFrameOutput): void {
+  private writeFighterShared(idx: 0 | 1, pose: CharacterFrameOutput): void {
+    for (let i = 0; i < 8; i++) {
+      const s = pose.segments[i]!;
+      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
+      this.fighterLimbs[idx].setMatrixAt(i, this.tmpMat);
+    }
+    for (let i = 0; i < 4; i++) {
+      const e = pose.extremities[i]!;
+      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
+      this.fighterExtremities[idx].setMatrixAt(i, this.tmpMat);
+    }
+    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
+    this.fighterEyes[idx].setMatrixAt(0, this.tmpMat);
+    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
+    this.fighterEyes[idx].setMatrixAt(1, this.tmpMat);
+    this.fighterLimbs[idx].instanceMatrix.needsUpdate = true;
+    this.fighterExtremities[idx].instanceMatrix.needsUpdate = true;
+    this.fighterEyes[idx].instanceMatrix.needsUpdate = true;
+  }
+
+  private writeNpcShared(slot: number, pose: CharacterFrameOutput): void {
     const lb = slot * 8;
     for (let i = 0; i < 8; i++) {
       const s = pose.segments[i]!;
       composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.sharedLimbs.setMatrixAt(lb + i, this.tmpMat);
+      this.npcLimbs.setMatrixAt(lb + i, this.tmpMat);
     }
     const eb = slot * 4;
     for (let i = 0; i < 4; i++) {
       const e = pose.extremities[i]!;
       this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.sharedExtremities.setMatrixAt(eb + i, this.tmpMat);
+      this.npcExtremities.setMatrixAt(eb + i, this.tmpMat);
     }
     const yb = slot * 2;
     this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.sharedEyes.setMatrixAt(yb, this.tmpMat);
+    this.npcEyes.setMatrixAt(yb, this.tmpMat);
     this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    this.npcEyes.setMatrixAt(yb + 1, this.tmpMat);
+  }
+
+  private updateTrailRibbon(
+    idx: 0 | 1,
+    hiltWorld: THREE.Vector3,
+    tipWorld: THREE.Vector3,
+    dt: number,
+    themeHex: string,
+  ): void {
+    const st = this.swordStates[idx];
+    const trail = this.trails[idx];
+    trail.mat.color.set(themeHex);
+
+    const speed = st.hasPrevTip ? tipWorld.distanceTo(st.prevTip) / Math.max(0.008, dt) : 0;
+    st.prevTip.copy(tipWorld);
+    st.hasPrevTip = true;
+
+    for (let i = TRAIL_SAMPLES - 1; i > 0; i--) {
+      st.hiltHistory[i]!.copy(st.hiltHistory[i - 1]!);
+      st.tipHistory[i]!.copy(st.tipHistory[i - 1]!);
+    }
+    st.hiltHistory[0]!.copy(hiltWorld);
+    st.tipHistory[0]!.copy(tipWorld);
+
+    const show = speed > 1.8;
+    trail.mesh.visible = show;
+    if (!show) return;
+
+    const pos = trail.positions;
+    let ptr = 0;
+    for (let i = 0; i < TRAIL_SAMPLES - 1; i++) {
+      const h0 = st.hiltHistory[i]!;
+      const t0 = st.tipHistory[i]!;
+      const h1 = st.hiltHistory[i + 1]!;
+      const t1 = st.tipHistory[i + 1]!;
+      pos[ptr++] = h0.x; pos[ptr++] = h0.y; pos[ptr++] = h0.z;
+      pos[ptr++] = t0.x; pos[ptr++] = t0.y; pos[ptr++] = t0.z;
+      pos[ptr++] = t1.x; pos[ptr++] = t1.y; pos[ptr++] = t1.z;
+      pos[ptr++] = h0.x; pos[ptr++] = h0.y; pos[ptr++] = h0.z;
+      pos[ptr++] = t1.x; pos[ptr++] = t1.y; pos[ptr++] = t1.z;
+      pos[ptr++] = h1.x; pos[ptr++] = h1.y; pos[ptr++] = h1.z;
+    }
+    trail.mesh.geometry.attributes['position']!.needsUpdate = true;
+    trail.mat.opacity = Math.min(0.46, 0.14 + speed * 0.04);
   }
 
   private updateShrinkingRings(snap: ChambaraSnapshot, dt: number): void {
     const warnPulse = snap.ringWarning ? 0.45 + 0.45 * Math.sin(this.clock * 14) : 0;
 
-    // Outer ring (drops at stage >= 1)
     const targetOuterY = snap.ringStage >= 1 ? -1.55 : 0;
     this.outerRingY += (targetOuterY - this.outerRingY) * Math.min(1, dt * 4.2);
     this.envBuild.outerRingMesh.position.y = this.outerRingY;
@@ -315,7 +506,6 @@ export class ChambaraScene {
       this.envBuild.outerRingMat.emissiveIntensity = 0;
     }
 
-    // Mid ring (drops at stage >= 2)
     const targetMidY = snap.ringStage >= 2 ? -1.55 : 0;
     this.midRingY += (targetMidY - this.midRingY) * Math.min(1, dt * 4.2);
     this.envBuild.midRingMesh.position.y = this.midRingY;
@@ -327,7 +517,6 @@ export class ChambaraScene {
       this.envBuild.midRingMat.emissiveIntensity = 0;
     }
 
-    // Inner ring tightens smoothly during final 5 seconds (1.85 -> 1.55)
     const innerScale =
       snap.currentRingRadius < CHAMBARA_CONSTANTS.RING_STAGE_2_RADIUS
         ? snap.currentRingRadius / CHAMBARA_CONSTANTS.RING_STAGE_2_RADIUS
@@ -344,9 +533,11 @@ export class ChambaraScene {
 
     let crownTargetIdx: number | null = null;
     const isDuelPlaying = snap.phase === 'fighting' || snap.phase === 'round_over';
+    const smoothLerp = 1 - Math.exp(-28 * dt);
 
-    for (let idx = 0; idx < 2; idx++) {
+    for (let idx = 0 as 0 | 1; idx < 2; idx = (idx + 1) as 0 | 1) {
       const f = snap.fighters[idx]!;
+      const st = this.swordStates[idx]!;
       if (f.characterId !== this.fighterCharIds[idx]) {
         this.fighterCharIds[idx] = f.characterId;
         this.fighterMeshes[idx]!.geometry = this.charCache.getGeometry(f.characterId);
@@ -358,6 +549,15 @@ export class ChambaraScene {
         crownTargetIdx = idx;
       }
 
+      // Smoothly interpolate continuous 3D sword coordinates (zero stepped snapping!)
+      st.yaw += (f.swordYawRad - st.yaw) * smoothLerp;
+      st.pitch += (f.swordPitchRad - st.pitch) * smoothLerp;
+      st.roll += (f.swordRollRad - st.roll) * smoothLerp;
+      const targetGuard = f.guardAngle !== 'none' ? 1 : 0;
+      st.guardBlend += (targetGuard - st.guardBlend) * (1 - Math.exp(-18 * dt));
+      const targetStun = f.stunTimer > 0 ? 1 : 0;
+      st.stunBlend += (targetStun - st.stunBlend) * (1 - Math.exp(-14 * dt));
+
       let reaction: CharacterReaction = 'chambara_idle';
       let reactTime = this.clock;
       if (f.falling) {
@@ -366,14 +566,10 @@ export class ChambaraScene {
         reaction = 'strike';
       } else if (f.stunTimer > 0) {
         reaction = 'chambara_stun';
-      } else if (f.slashTimer > 0) {
-        reaction = 'chambara_slash';
-        reactTime = CHAMBARA_CONSTANTS.SLASH_DURATION_S - f.slashTimer;
       } else if (f.guardAngle !== 'none') {
         reaction = 'chambara_guard';
       }
 
-      // World Z duel axis: Fighter 0 at +1.08 facing -Z (PI), Fighter 1 at -1.08 facing +Z (0)
       const worldZ = -f.x;
       const faceYaw = idx === 0 ? Math.PI : 0;
       const pose = this.fighterPoses[idx]!;
@@ -392,68 +588,86 @@ export class ChambaraScene {
         },
         pose,
       );
+
+      // Compute continuous 3D hilt position directly from live phone orientation
+      this.tmpBaseQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), faceYaw);
+      let localHiltX = Math.sin(st.yaw) * 0.44 * (1 - st.guardBlend * 0.55);
+      let localHiltY = 0.72 + Math.sin(st.pitch) * 0.34 + st.guardBlend * 0.12;
+      let localHiltZ = 0.54 + Math.cos(st.yaw) * 0.12 - st.guardBlend * 0.16;
+
+      let slashPulse = 0;
+      if (f.slashTimer > 0) {
+        const u = 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S;
+        slashPulse = Math.sin(u * Math.PI);
+        localHiltZ += slashPulse * 0.22; // fluid lunge extension along slash!
+      }
+
+      this.tmpVec.set(localHiltX, localHiltY, localHiltZ).applyQuaternion(this.tmpBaseQuat);
+      const sword = this.swordMeshes[idx]!;
+      sword.position.set(this.tmpVec.x, 0.05 + f.fallY + this.tmpVec.y, worldZ + this.tmpVec.z);
+
+      // Continuous 3D blade orientation (NO preset locked angles when waving or guarding!)
+      let lx = 0.38 - st.pitch * 0.92;
+      let ly = -st.yaw * 0.95;
+      let lz = -st.roll * 0.98;
+
+      // Guard smoothly pulls blade closer to torso along continuous live wrist roll
+      lx = lx * (1 - st.guardBlend) + 0.22 * st.guardBlend;
+      lz = lz * (1 - st.guardBlend) + (-st.roll) * st.guardBlend;
+
+      // Only add kinetic arc swing if using discrete keyboard keys without live phone stream
+      if (f.slashTimer > 0 && !f.hasLivePose) {
+        const u = 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S;
+        if (f.slashDir === 'down') {
+          lx += -0.65 + u * 2.1;
+        } else if (f.slashDir === 'up') {
+          lx += 1.45 - u * 2.1;
+        } else if (f.slashDir === 'diag_dl' || f.slashDir === 'diag_dr') {
+          const s = f.slashDir === 'diag_dr' ? 1 : -1;
+          lx += -0.25 + u * 1.5;
+          ly += s * (-0.55 + u * 1.1);
+          lz += s * 0.55;
+        } else if (f.slashDir === 'left' || f.slashDir === 'right') {
+          const s = f.slashDir === 'left' ? -1 : 1;
+          lx += 0.65;
+          ly += s * (-0.95 + u * 1.9);
+          lz += s * 0.95;
+        }
+      }
+
+      // Off-balance stun stagger blends smoothly into open vulnerable droop
+      lx -= st.stunBlend * 0.72;
+      lz += st.stunBlend * (0.85 + Math.sin(this.clock * 14) * 0.22);
+
+      this.tmpLocalQuat.setFromEuler(this.tmpEuler.set(lx, ly, lz, 'YXZ'));
+      sword.quaternion.copy(this.tmpBaseQuat).multiply(this.tmpLocalQuat);
+
+      // Subtle glowing aura during guard & live slash flash
+      const emissiveAmt = Math.max(st.guardBlend * 0.38, slashPulse * 0.55);
+      if (emissiveAmt > 0.02) {
+        this.swordMats[idx]!.emissive.set(themeHex);
+        this.swordMats[idx]!.emissiveIntensity = emissiveAmt;
+      } else {
+        this.swordMats[idx]!.emissiveIntensity = 0;
+      }
+
+      // Attach fighter's right forearm & hand directly to the live 3D sword hilt!
+      if (pose.segments[3]) {
+        pose.segments[3].end.copy(sword.position);
+      }
+      if (pose.extremities[1]) {
+        pose.extremities[1].pos.copy(sword.position);
+      }
+
       const bodyMesh = this.fighterMeshes[idx]!;
       bodyMesh.position.copy(pose.bodyPos);
       bodyMesh.quaternion.copy(pose.bodyQuat);
       bodyMesh.scale.copy(pose.bodyScale);
-      this.writeShared(idx, pose);
+      this.writeFighterShared(idx, pose);
 
-      // Attach foam katana in fighter's local coordinate space (rotates cleanly with live 3D phone orientation!)
-      const sword = this.swordMeshes[idx]!;
-      sword.position.copy(pose.rightHandWorld);
-      this.tmpBaseQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), faceYaw);
-
-      let lx = 0.55; // leaned slightly forward toward rival
-      let ly = 0;
-      let lz = -0.15;
-
-      if (f.guardAngle !== 'none') {
-        // Guard holds katana horizontally/vertically/diagonally directly across torso
-        lx = 0.25;
-        lz = f.guardBladeAngleRad - Math.PI / 2;
-        sword.position.y += 0.08;
-        this.swordMats[idx]!.emissive.set(themeHex);
-        this.swordMats[idx]!.emissiveIntensity = 0.35;
-      } else {
-        this.swordMats[idx]!.emissiveIntensity = 0;
-        if (f.slashTimer > 0) {
-          const u = 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S;
-          const forwardZ = idx === 0 ? -1 : 1;
-          if (f.slashDir === 'down') {
-            lx = -0.45 + u * 2.35;
-            lz = 0;
-          } else if (f.slashDir === 'up') {
-            lx = 1.95 - u * 2.4;
-            lz = 0;
-          } else if (f.slashDir === 'thrust') {
-            lx = 1.52;
-            lz = 0;
-            sword.position.z += forwardZ * Math.sin(u * Math.PI) * 0.38;
-          } else if (f.slashDir === 'diag_dl' || f.slashDir === 'diag_dr') {
-            const side = f.slashDir === 'diag_dr' ? 1 : -1;
-            lx = 0.15 + u * 1.85;
-            ly = side * (-0.55 + u * 1.1);
-            lz = side * 0.65;
-          } else {
-            const side = f.slashDir === 'left' ? -1 : 1;
-            lx = 1.18;
-            ly = side * (-1.1 + u * 2.2);
-            lz = side * 1.15;
-          }
-        } else if (f.stunTimer > 0) {
-          // Off-balance vulnerability stagger: blade swings wide & droops open!
-          lx = -0.55;
-          lz = 0.85 + Math.sin(this.clock * 14) * 0.25;
-        } else {
-          // LIVE 3D PHONE-TIP DIRECTION TRACKING!
-          lx = 0.45 + f.swordPitchRad * 0.95;
-          ly = -f.swordYawRad * 0.85;
-          lz = -f.swordRollRad * 0.85;
-        }
-      }
-
-      this.tmpLocalQuat.setFromEuler(this.tmpEuler.set(lx, ly, lz, 'YXZ'));
-      sword.quaternion.copy(this.tmpBaseQuat).multiply(this.tmpLocalQuat);
+      // Update continuous swing ribbon trail!
+      this.tmpTip.set(0, 0.98, 0).applyQuaternion(sword.quaternion).add(sword.position);
+      this.updateTrailRibbon(idx, sword.position, this.tmpTip, dt, themeHex);
     }
 
     // 3D Golden Crown on #1 Party Champion
@@ -490,7 +704,7 @@ export class ChambaraScene {
         },
         pose,
       );
-      this.writeShared(2 + idx, pose);
+      this.writeNpcShared(idx, pose);
     });
     for (const grp of this.npcBodyGroups.values()) {
       for (let i = 0; i < grp.slots.length; i++) {
@@ -500,9 +714,9 @@ export class ChambaraScene {
       }
       grp.mesh.instanceMatrix.needsUpdate = true;
     }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExtremities.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.npcLimbs.instanceMatrix.needsUpdate = true;
+    this.npcExtremities.instanceMatrix.needsUpdate = true;
+    this.npcEyes.instanceMatrix.needsUpdate = true;
 
     // Spark / splash particles
     if (this.particlesActive) {
@@ -532,8 +746,8 @@ export class ChambaraScene {
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    const shakeX = this.shakeTimer > 0 ? Math.sin(this.clock * 65) * 0.12 * (this.shakeTimer / 0.18) : 0;
-    const shakeY = this.shakeTimer > 0 ? Math.cos(this.clock * 55) * 0.08 * (this.shakeTimer / 0.18) : 0;
+    const shakeX = this.shakeTimer > 0 ? Math.sin(this.clock * 65) * 0.1 * (this.shakeTimer / 0.18) : 0;
+    const shakeY = this.shakeTimer > 0 ? Math.cos(this.clock * 55) * 0.07 * (this.shakeTimer / 0.18) : 0;
 
     const wz0 = -snap.fighters[0].x;
     const wz1 = -snap.fighters[1].x;
@@ -543,12 +757,13 @@ export class ChambaraScene {
       (snap.phase === 'game_over' && Boolean(snap.tournament));
     const isSplitScreen = !isBracket && !snap.fighters[0].isAi && !snap.fighters[1].isAi;
 
-    const lr = Math.min(1, dt * 6.5);
+    const lr = Math.min(1, dt * 7.5);
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, w, h);
 
     if (isBracket) {
-      // Scenic orbiting camera around Sunset Pagoda floating ring behind tournament bracket!
+      this.setFighterGhostMode(0, false, crownTargetIdx);
+      this.setFighterGhostMode(1, false, crownTargetIdx);
       const ang = this.clock * 0.22;
       this.cameraOrbit.aspect = w / h;
       this.cameraOrbit.updateProjectionMatrix();
@@ -556,7 +771,6 @@ export class ChambaraScene {
       this.cameraOrbit.lookAt(0, 0.85, 0);
       this.renderer.render(this.scene, this.cameraOrbit);
     } else if (isSplitScreen) {
-      // Local 2P Split-Screen: Left = behind P1, Right = behind P2!
       const halfW = Math.floor(w / 2);
       const rightW = w - halfW;
       this.cameraP1.aspect = halfW / h;
@@ -564,20 +778,27 @@ export class ChambaraScene {
       this.cameraP2.aspect = rightW / h;
       this.cameraP2.updateProjectionMatrix();
 
-      this.camP1Target.set(0.66 + shakeX, 1.66 + shakeY, wz0 + 2.48);
-      this.camP2Target.set(-0.66 - shakeX, 1.66 + shakeY, wz1 - 2.48);
+      // Directly behind own translucent fighter -> maximum sword & rival focus!
+      this.camP1Target.set(0.08 + shakeX, 1.24 + shakeY, wz0 + 1.52);
+      this.camP2Target.set(-0.08 - shakeX, 1.24 + shakeY, wz1 - 1.52);
       this.cameraP1.position.lerp(this.camP1Target, lr);
       this.cameraP2.position.lerp(this.camP2Target, lr);
-      this.camP1Look.lerp(this.tmpPos.set(-0.08, 0.84, wz1 - 0.55), lr);
+      this.camP1Look.lerp(this.tmpPos.set(0, 0.86, wz1 - 0.35), lr);
       this.cameraP1.lookAt(this.camP1Look);
-      this.camP2Look.lerp(this.tmpPos.set(0.08, 0.84, wz0 + 0.55), lr);
+      this.camP2Look.lerp(this.tmpPos.set(0, 0.86, wz0 + 0.35), lr);
       this.cameraP2.lookAt(this.camP2Look);
 
       this.renderer.setScissorTest(true);
+      // Left half: P1 translucent, P2 solid
+      this.setFighterGhostMode(0, true, crownTargetIdx);
+      this.setFighterGhostMode(1, false, crownTargetIdx);
       this.renderer.setViewport(0, 0, halfW, h);
       this.renderer.setScissor(0, 0, halfW, h);
       this.renderer.render(this.scene, this.cameraP1);
 
+      // Right half: P2 translucent, P1 solid
+      this.setFighterGhostMode(0, false, crownTargetIdx);
+      this.setFighterGhostMode(1, true, crownTargetIdx);
       this.renderer.setViewport(halfW, 0, rightW, h);
       this.renderer.setScissor(halfW, 0, rightW, h);
       this.renderer.render(this.scene, this.cameraP2);
@@ -585,12 +806,14 @@ export class ChambaraScene {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, w, h);
     } else {
-      // 1P vs AI: Full-screen behind Fighter 0 looking toward rival & crimson Torii!
+      // 1P vs AI: Directly behind translucent Fighter 0 -> maximum sword & rival focus!
+      this.setFighterGhostMode(0, true, crownTargetIdx);
+      this.setFighterGhostMode(1, false, crownTargetIdx);
       this.cameraP1.aspect = w / h;
       this.cameraP1.updateProjectionMatrix();
-      this.camP1Target.set(0.68 + shakeX, 1.68 + shakeY, wz0 + 2.52);
+      this.camP1Target.set(0.08 + shakeX, 1.24 + shakeY, wz0 + 1.54);
       this.cameraP1.position.lerp(this.camP1Target, lr);
-      this.camP1Look.lerp(this.tmpPos.set(-0.08, 0.86, wz1 - 0.55), lr);
+      this.camP1Look.lerp(this.tmpPos.set(0, 0.86, wz1 - 0.35), lr);
       this.cameraP1.lookAt(this.camP1Look);
       this.renderer.render(this.scene, this.cameraP1);
     }

@@ -29,11 +29,29 @@ describe('ChambaraSportModule', () => {
       ],
     });
 
-    // P2 raises vertical guard -> P1 swings right -> P1 gets parried & stunned for 1.0s!
+    // P2 raises vertical guard -> continuous SWORD_POSE updates blade angle smoothly without re-pressing!
     game.applyInput({
       type: 'CHAMBARA_ACTION',
       playerId: 'p2',
       action: { kind: 'guard', guardAngle: 'vertical', source: 'touch', clientTimestampMs: 10 },
+    });
+    game.applyInput({
+      type: 'SWORD_POSE',
+      playerId: 'p2',
+      yawRad: 0.25,
+      pitchRad: -0.1,
+      rollRad: 0.65,
+    });
+    expect(game.getSnapshot().fighters[1].hasLivePose).toBe(true);
+    expect(game.getSnapshot().fighters[1].guardAngle).toBe('diag_right');
+    expect(game.getSnapshot().fighters[1].guardBladeAngleRad).toBeCloseTo(Math.PI / 2 - 0.65, 2);
+    // Return upright for vertical parry test below
+    game.applyInput({
+      type: 'SWORD_POSE',
+      playerId: 'p2',
+      yawRad: 0,
+      pitchRad: 0,
+      rollRad: 0,
     });
     game.applyInput({
       type: 'CHAMBARA_ACTION',

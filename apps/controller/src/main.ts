@@ -863,7 +863,7 @@ function attachMotionListener(): void {
         transport.sendCtrl({ type: 'CHAMBARA_ACTION', v: PROTOCOL_VERSION, action: cout.action });
       }
       const nowC = performance.now();
-      if (nowC - lastImuSendMs >= 30) {
+      if (nowC - lastImuSendMs >= 16) {
         lastImuSendMs = nowC;
         transport.sendImu({
           type: 'IMU_AIM_POSE',
@@ -1576,8 +1576,10 @@ function updateDynamicHud(): void {
     if (sVal) sVal.textContent = `${state.totalScore}/2`;
     const bladeBar = document.getElementById('ch-sword-dot');
     if (bladeBar) {
-      bladeBar.style.left = `${50 + clamp(state.aimYaw / 1.0, -1, 1) * 42}%`;
-      bladeBar.style.transform = `translate(-50%, -50%) rotate(${Math.round(chambaraEngine.getSwordPose().rollRad * 57)}deg)`;
+      const sp = chambaraEngine.getSwordPose();
+      bladeBar.style.left = `${50 + clamp(state.aimYaw / 1.2, -1, 1) * 42}%`;
+      bladeBar.style.top = `${50 - clamp(sp.pitchRad / 1.1, -1, 1) * 32}%`;
+      bladeBar.style.transform = `translate(-50%, -50%) rotate(${Math.round(sp.rollRad * 57)}deg)`;
     }
     const pad = document.getElementById('chambara-pad');
     const padBig = document.getElementById('pad-big');
@@ -3427,7 +3429,11 @@ function render(): void {
     if (cPad) {
       let sx = 0;
       let sy = 0;
+      let lx = 0;
+      let ly = 0;
+      let lastSlashMs = 0;
       let down = false;
+      const bladeEl = document.getElementById('ch-sword-dot');
       cPad.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         haptics.unlock();
@@ -3444,10 +3450,66 @@ function render(): void {
           state.holding = true;
         } else {
           down = true;
-          sx = ev.clientX;
-          sy = ev.clientY;
+          sx = lx = ev.clientX;
+          sy = ly = ev.clientY;
         }
         updateDynamicHud();
+      });
+      cPad.addEventListener('pointermove', (ev) => {
+        if (!down || state.inputMode !== 'touch') return;
+        const rect = cPad.getBoundingClientRect();
+        const nx = clamp(((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -1, 1);
+        const ny = clamp(1 - ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2, -1, 1);
+        const dxStep = ev.clientX - lx;
+        const dyStep = ev.clientY - ly;
+        lx = ev.clientX;
+        ly = ev.clientY;
+        const roll = clamp(nx * 1.15, -1.5, 1.5);
+        state.aimYaw = nx * 1.2;
+        if (bladeEl) {
+          bladeEl.style.left = `${50 + nx * 42}%`;
+          bladeEl.style.top = `${50 - ny * 32}%`;
+          bladeEl.style.transform = `translate(-50%, -50%) rotate(${Math.round(roll * 57)}deg)`;
+        }
+        const now = performance.now();
+        if (now - lastImuSendMs >= 16) {
+          lastImuSendMs = now;
+          transport.sendImu({
+            type: 'IMU_AIM_POSE',
+            v: PROTOCOL_VERSION,
+            seq: ++imuSeq,
+            t: now,
+            phase: 'aiming',
+            lateralOffset: 0,
+            aimYaw: nx * 1.25,
+            pitch: ny * 1.05,
+            roll,
+            swingProgress: 0,
+            spinHint: 0,
+          });
+        }
+        // Trigger fluid slash mid-drag when flicking swiftly!
+        const stepDist = Math.hypot(dxStep, dyStep);
+        if (stepDist > 28 && now - lastSlashMs >= 260) {
+          lastSlashMs = now;
+          const absX = Math.abs(dxStep);
+          const absY = Math.abs(dyStep);
+          const dir: ChambaraActionPayload['slashDir'] =
+            absX > 12 && absY > 12 && absX / absY > 0.45 && absX / absY < 2.2
+              ? dxStep >= 0 ? 'diag_dr' : 'diag_dl'
+              : absY >= absX
+                ? dyStep > 0 ? 'down' : 'up'
+                : dxStep > 0 ? 'right' : 'left';
+          haptics.trigger('release');
+          sendChambara({
+            kind: 'slash',
+            slashDir: dir,
+            slashAngleRad: Number(Math.atan2(absY, dxStep).toFixed(3)),
+            power: clamp(0.65 + stepDist / 120, 0.65, 1.0),
+            source: 'touch',
+            clientTimestampMs: now,
+          });
+        }
       });
       cPad.addEventListener('pointerup', (ev) => {
         if (state.inputMode === 'imu') {

@@ -80,20 +80,23 @@ export class ChambaraDuelEngine {
 
   private classifyGuard(rollRad: number): { angle: ChambaraGuardAngle; bladeAngleRad: number } {
     const absRoll = Math.abs(rollRad);
+    // Continuous 1:1 guard blade angle from live wrist roll (no snapping to fixed notches!)
+    const bladeAngleRad = clamp(Math.PI / 2 - rollRad, 0, Math.PI);
     if (absRoll >= 0.95) {
-      return { angle: 'horizontal', bladeAngleRad: 0 };
+      return { angle: 'horizontal', bladeAngleRad };
     }
     if (absRoll <= 0.42) {
-      return { angle: 'vertical', bladeAngleRad: Math.PI / 2 };
+      return { angle: 'vertical', bladeAngleRad };
     }
     if (rollRad > 0.42) {
-      return { angle: 'diag_right', bladeAngleRad: Math.PI / 4 };
+      return { angle: 'diag_right', bladeAngleRad };
     }
-    return { angle: 'diag_left', bladeAngleRad: (3 * Math.PI) / 4 };
+    return { angle: 'diag_left', bladeAngleRad };
   }
 
   public processRawSample(sample: RawImuSample): ChambaraMotionOutput {
     let action: ChambaraActionPayload | null = null;
+    const { alpha, beta, gamma } = sample.rotationRateDegPerSec;
 
     if (sample.orientationDeg) {
       const h = computeTipHeadingRad(
@@ -103,12 +106,18 @@ export class ChambaraDuelEngine {
       if (h !== null) {
         this.lastHeadingRad = h;
         if (this.refHeadingRad === null) this.refHeadingRad = h;
-        this.swordYawRad = clamp(-wrapAngle(h - this.refHeadingRad), -1.25, 1.25);
+        const baseYaw = -wrapAngle(h - this.refHeadingRad);
+        const leadYaw = clamp(-alpha * 0.0012, -0.25, 0.25);
+        this.swordYawRad = clamp(baseYaw + leadYaw, -1.45, 1.45);
       }
       this.lastBetaDeg = sample.orientationDeg.beta;
       if (this.refBetaDeg === null) this.refBetaDeg = sample.orientationDeg.beta;
-      this.swordPitchRad = clamp((sample.orientationDeg.beta - this.refBetaDeg) * DEG_TO_RAD, -1.15, 1.25);
-      this.swordRollRad = clamp((sample.orientationDeg.gamma || 0) * DEG_TO_RAD, -1.55, 1.55);
+      const basePitch = (sample.orientationDeg.beta - this.refBetaDeg) * DEG_TO_RAD;
+      const leadPitch = clamp(beta * 0.0012, -0.25, 0.25);
+      this.swordPitchRad = clamp(basePitch + leadPitch, -1.30, 1.35);
+      const baseRoll = (sample.orientationDeg.gamma || 0) * DEG_TO_RAD;
+      const leadRoll = clamp(gamma * 0.0012, -0.25, 0.25);
+      this.swordRollRad = clamp(baseRoll + leadRoll, -1.65, 1.65);
     }
 
     // 1. Guard stance while holding thumb
@@ -157,7 +166,6 @@ export class ChambaraDuelEngine {
     }
 
     // 2. Detect crisp 3D sword slash from gyroscope / forward thrust acceleration
-    const { alpha, beta, gamma } = sample.rotationRateDegPerSec;
     const gyroMag = Math.hypot(alpha, beta, gamma);
     const dynAccel = Math.abs(
       Math.hypot(

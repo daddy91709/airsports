@@ -638,7 +638,7 @@ describe('ChambaraDuelEngine', () => {
     expect(gVert.action?.kind).toBe('guard');
     expect(gVert.action?.guardAngle).toBe('vertical');
 
-    // Hold tilted at ~40deg -> diagonal guard
+    // Hold tilted at ~40deg -> diagonal guard with continuous blade angle
     const gDiag = engine.processRawSample({
       timestampMs: 130,
       accelIncludingGravity: { x: 5, y: 8, z: 0 },
@@ -647,6 +647,8 @@ describe('ChambaraDuelEngine', () => {
       holdButton: true,
     });
     expect(gDiag.action?.guardAngle).toBe('diag_right');
+    expect(gDiag.guardBladeAngleRad).toBeLessThan(gVert.guardBladeAngleRad);
+    expect(gDiag.guardBladeAngleRad).toBeCloseTo(Math.PI / 2 - (40 * Math.PI) / 180, 1);
 
     // Tilt sideways while holding -> horizontal guard
     const gHoriz = engine.processRawSample({
