@@ -1335,21 +1335,40 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
   await hostPage.waitForTimeout(260);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-briefing.png') });
 
-  // Ready up -> Sunset Rooftop Court aiming view
+  // Ready up -> Overhead top-down court view to pick the Golden Money Ball Rack with pointer hand!
   await ctrl1Page.click('#briefing-ready-btn');
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#bb-pick-pad');
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    return bs.phase === 'pick_money_rack';
+  });
+  await hostPage.waitForTimeout(700);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-pick-rack.png') });
+
+  // Place Golden Money Ball Rack at Spot 1 (Left Corner = index 0) -> behind-player translucent POV!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateBasketballSelectRack: (idx: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballSelectRack(0);
+  });
   await ctrl1Page.waitForSelector('#bball-pad');
-  await hostPage.waitForTimeout(550);
+  await hostPage.waitForTimeout(650);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-aiming.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-basketball.png') });
 
-  // Swish #1 (+1 pt)
+  // Grab Golden Money Ball from rolling cart & verify pickup animation!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateBasketballGrab: (h: boolean) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballGrab(true);
+  });
+  await hostPage.waitForTimeout(180);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-grab.png') });
+
+  // Shoot Golden Money Ball (+2 pts!)
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateBasketballShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballShot({ aimAngleRad: 0, power: 0.72 });
   });
   await hostPage.waitForFunction(() => {
     const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
-    return bs.phase === 'result' && bs.players[0]!.totalScore === 1;
+    return bs.phase === 'result' && bs.players[0]!.totalScore === 2;
   }, { timeout: 8000 });
   await hostPage.waitForTimeout(200);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-swish.png') });

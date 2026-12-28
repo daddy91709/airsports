@@ -1,17 +1,27 @@
-import type { BasketballSnapshot } from '@airsports/game-core';
+import { BASKETBALL_SPOTS, type BasketballSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { HubPointerView } from './PartyHub.js';
+
+export interface BasketballRackScreenPos {
+  index: number;
+  x: number;
+  y: number;
+}
 
 interface BasketballHudProps {
   snapshot: BasketballSnapshot;
   roomCode: string;
   connectedPlayers: PlayerSummary[];
+  leaderPlayerId: string | null;
+  pointers: HubPointerView[];
+  rackScreenPositions: BasketballRackScreenPos[];
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
-  shotPower: number;
   exitVoteCount: number;
   exitVoteTotal: number;
+  onSelectMoneyRack: (rackIndex: number) => void;
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
@@ -23,12 +33,15 @@ export function BasketballHud(props: BasketballHudProps) {
     snapshot,
     roomCode,
     connectedPlayers,
+    leaderPlayerId,
+    pointers,
+    rackScreenPositions,
     muted,
     showTelemetry,
     telemetry,
-    shotPower,
     exitVoteCount,
     exitVoteTotal,
+    onSelectMoneyRack,
     onReturnToHub,
     onToggleMute,
     onResetGame,
@@ -39,8 +52,11 @@ export function BasketballHud(props: BasketballHudProps) {
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
   const onlineCount = connectedPlayers.filter((p) => p.connected).length;
-  const pct = Math.round(Math.max(shotPower, snapshot.powerPreview) * 100);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.makes - a.makes);
+  const isPicking = snapshot.phase === 'pick_money_rack';
+  const activePointers = isPicking
+    ? pointers.filter((p) => p.visible && p.playerId === snapshot.activePlayerId)
+    : [];
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
@@ -51,17 +67,19 @@ export function BasketballHud(props: BasketballHudProps) {
               🏀 BASKETBALL
             </span>
             <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-orange-400/40 text-orange-100 text-xs font-bold">
-              Spot {snapshot.spotIndex + 1}/5 • {snapshot.spotName}
+              {isPicking ? 'Choose Money Rack' : `Spot ${snapshot.spotIndex + 1}/5 • ${snapshot.spotName}`}
             </span>
-            <span
-              class={`px-3 py-1 rounded-full border text-xs font-black ${
-                snapshot.isMoneyBall
-                  ? 'bg-amber-400 text-slate-950 border-yellow-200 animate-pulse'
-                  : 'bg-slate-950/75 text-slate-200 border-white/15'
-              }`}
-            >
-              {snapshot.isMoneyBall ? '💰 MONEY BALL (+2)' : `Ball ${snapshot.ballInRack}/3`}
-            </span>
+            {!isPicking && (
+              <span
+                class={`px-3 py-1 rounded-full border text-xs font-black ${
+                  snapshot.isMoneyBall
+                    ? 'bg-amber-400 text-slate-950 border-yellow-200 animate-pulse'
+                    : 'bg-slate-950/75 text-slate-200 border-white/15'
+                }`}
+              >
+                {snapshot.isMoneyBall ? '💰 MONEY BALL (+2)' : `Ball ${snapshot.ballInRack}/3`}
+              </span>
+            )}
             {roomCode && (
               <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
                 ROOM {roomCode} • {onlineCount}/{Math.max(1, snapshot.players.length)}
@@ -92,8 +110,17 @@ export function BasketballHud(props: BasketballHudProps) {
           <div class="grid grid-cols-[1.4fr_repeat(5,1fr)_0.8fr] text-[11px] font-black text-slate-300 bg-slate-900/80 px-3 py-1 border-b border-white/10">
             <div>SHOOTER</div>
             {['LC', 'LW', 'KEY', 'RW', 'RC'].map((lbl, idx) => (
-              <div key={lbl} class={`text-center ${idx === snapshot.spotIndex ? 'text-amber-300' : ''}`}>
-                {lbl}
+              <div
+                key={lbl}
+                class={`text-center ${
+                  idx === snapshot.moneyRackIndex
+                    ? 'text-yellow-300'
+                    : idx === snapshot.spotIndex && !isPicking
+                      ? 'text-amber-300'
+                      : ''
+                }`}
+              >
+                {idx === snapshot.moneyRackIndex ? `💰${lbl}` : lbl}
               </div>
             ))}
             <div class="text-right text-amber-300">PTS</div>
@@ -101,6 +128,7 @@ export function BasketballHud(props: BasketballHudProps) {
           {snapshot.players.map((p, idx) => {
             const pc = getCharacterById(p.characterId);
             const isAct = idx === snapshot.activePlayerIndex && !snapshot.isGameFinished;
+            const isLeader = Boolean(leaderPlayerId && p.playerId === leaderPlayerId);
             return (
               <div
                 key={p.playerId}
@@ -110,7 +138,7 @@ export function BasketballHud(props: BasketballHudProps) {
               >
                 <div class="flex items-center gap-1.5 truncate">
                   <span>{pc.emoji}</span>
-                  <span class="truncate">{p.name}</span>
+                  <span class="truncate">{isLeader ? `👑 ${p.name}` : p.name}</span>
                 </div>
                 {p.rackScores.map((s, ri) => (
                   <div key={ri} class="text-center font-mono text-[11px]">
@@ -123,6 +151,87 @@ export function BasketballHud(props: BasketballHudProps) {
           })}
         </div>
       </div>
+
+      {/* Overhead Money Ball Rack Picker Banner + Floating Clickable Rack Pins + Gloved Pointer Hand */}
+      {isPicking && (
+        <>
+          <div class="self-center mt-2 mb-auto px-6 py-2 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 border-2 border-white shadow-[0_6px_28px_rgba(245,158,11,0.55)] text-slate-950 font-black text-base sm:text-lg tracking-wide">
+            💰 CHOOSE YOUR MONEY BALL RACK! • Point hand at a cart &amp; click!
+          </div>
+
+          <div class="fixed inset-0 pointer-events-none z-20">
+            {rackScreenPositions.map((rp) => {
+              const spot = BASKETBALL_SPOTS[rp.index];
+              const hovered = snapshot.hoveredRackIndex === rp.index;
+              return (
+                <button
+                  key={rp.index}
+                  data-money-rack={rp.index}
+                  onClick={() => onSelectMoneyRack(rp.index)}
+                  class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full px-3.5 py-1.5 rounded-full border-2 font-black text-xs whitespace-nowrap shadow-xl transition-transform cursor-pointer ${
+                    hovered
+                      ? 'scale-115 bg-yellow-300 border-white text-slate-950 shadow-[0_0_26px_rgba(253,224,71,0.9)]'
+                      : 'bg-slate-950/88 hover:bg-amber-400 hover:text-slate-950 border-amber-300/80 text-amber-200'
+                  }`}
+                  style={{
+                    left: `${Math.max(8, Math.min(92, rp.x * 100))}%`,
+                    top: `${Math.max(24, Math.min(84, rp.y * 100 - 4))}%`,
+                  }}
+                >
+                  💰 #{rp.index + 1} {spot?.name ?? ''}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Live Gloved Pointing Hand ("Manina") */}
+          <div class="pointer-events-none fixed inset-0 z-40 overflow-hidden">
+            {activePointers.map((ptr) => {
+              const themeSpec = getThemeColorById(ptr.themeColor);
+              const charSpec = getCharacterById(ptr.characterId);
+              return (
+                <div
+                  key={ptr.playerId}
+                  data-bb-hand={ptr.playerId}
+                  class="absolute will-change-transform"
+                  style={{
+                    left: `${ptr.x * 100}%`,
+                    top: `${ptr.y * 100}%`,
+                    transform: `translate(-24%, -10%) rotate(${ptr.tiltRad}rad)`,
+                    transition: 'left 45ms linear, top 45ms linear, transform 60ms linear',
+                  }}
+                >
+                  <div class="relative w-12 h-14 drop-shadow-[0_6px_12px_rgba(15,23,42,0.4)]">
+                    <svg viewBox="0 0 64 76" class="w-full h-full">
+                      <path
+                        d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
+                        fill="#ffffff"
+                        stroke={themeSpec.hex}
+                        stroke-width="4.5"
+                        stroke-linejoin="round"
+                      />
+                      <path
+                        d="M27 32v10M35 33v9M43 37v7"
+                        stroke={themeSpec.hex}
+                        stroke-width="2.5"
+                        stroke-linecap="round"
+                        opacity="0.55"
+                      />
+                    </svg>
+                    <div
+                      class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black flex items-center gap-0.5 shadow-md whitespace-nowrap border border-white"
+                      style={{ backgroundColor: themeSpec.hex }}
+                    >
+                      <span>P{ptr.slot}</span>
+                      <span class="text-[11px] leading-none">{charSpec.emoji}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       {/* Callout Toast */}
       {snapshot.lastCallout && snapshot.phase === 'result' && (
@@ -157,34 +266,35 @@ export function BasketballHud(props: BasketballHudProps) {
         </div>
       )}
 
-      {/* Bottom Shooter Dock */}
+      {/* Bottom Shooter Dock (no locked arc gauge!) */}
       <div class="flex items-end justify-between gap-3">
         <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/82 backdrop-blur-md border border-white/15">
           <span class="text-2xl">{activeChar.emoji}</span>
           <div>
             <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">
-              {snapshot.isMoneyBall ? 'Money Ball (+2)' : `Ball ${snapshot.ballInRack}/3`}
+              {isPicking
+                ? 'Select Money Rack'
+                : snapshot.phase === 'grabbing' || snapshot.phase === 'holding'
+                  ? 'Ball in Hands!'
+                  : snapshot.isMoneyBall
+                    ? 'Money Ball (+2)'
+                    : `Ball ${snapshot.ballInRack}/3`}
             </div>
             <div class="text-sm font-black" style={{ color: activeColor.hex }}>
               {active?.name ?? 'Player'}
             </div>
           </div>
-          <div class="w-28">
-            <div class="text-[10px] font-black text-slate-400 mb-0.5">ARC {pct}%</div>
-            <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                class="h-full bg-gradient-to-r from-orange-400 via-yellow-300 to-emerald-400 transition-all"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
-          <button onClick={onQuickShoot} class="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer">
-            Shoot (Space)
-          </button>
+          {!isPicking && (
+            <button onClick={onQuickShoot} class="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer">
+              Shoot (Space)
+            </button>
+          )}
         </div>
 
         <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          Controls: A/D Aim • Hold SPACE Shoot • F Stats
+          {isPicking
+            ? 'Point hand & Click (or Keys 1–5) to place Golden Money Rack!'
+            : 'Hold pad to grab ball • Swing upward & release! • F Stats'}
         </span>
       </div>
     </div>

@@ -117,7 +117,9 @@ interface AppState {
   canThrow: boolean;
   activePlayerId: string;
   activePlayerName: string;
-  turnPhase: 'lobby' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
+  turnPhase: 'lobby' | 'picking' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
+  moneyRackIndex: number | null;
+  isMoneyBall: boolean;
   callout: string;
   errorText: string;
   lateralOffsetM: number;
@@ -189,7 +191,7 @@ const motionEngine = new HoldToBowlEngine({ platform, rotationRateOrder });
 const dartEngine = new HoldToDartEngine();
 const golfEngine = new HoldToPuttEngine();
 const archeryEngine = new HoldToDrawEngine();
-const basketballEngine = new HoldToShootEngine();
+const basketballEngine = new HoldToShootEngine({ platform, rotationRateOrder });
 const chambaraEngine = new ChambaraDuelEngine({ platform, rotationRateOrder });
 const baseballEngine = new BaseballBatEngine();
 const curlingEngine = new CurlingSlideEngine();
@@ -226,6 +228,8 @@ const state: AppState = {
   activePlayerId: '',
   activePlayerName: '',
   turnPhase: 'aiming',
+  moneyRackIndex: null,
+  isMoneyBall: false,
   callout: '',
   errorText: '',
   lateralOffsetM: 0,
@@ -514,6 +518,7 @@ const transport = new ControllerTransport({
         updateDynamicHud();
       }
     } else if (msg.type === 'TURN_STATE') {
+      const prevPhase = state.turnPhase;
       state.frame = msg.frame;
       state.roll = msg.roll;
       state.totalScore = msg.totalScore;
@@ -521,8 +526,18 @@ const transport = new ControllerTransport({
       state.activePlayerId = msg.activePlayerId;
       state.activePlayerName = msg.activePlayerName;
       state.turnPhase = msg.phase;
+      state.moneyRackIndex = msg.moneyRackIndex ?? null;
+      state.isMoneyBall = Boolean(msg.isMoneyBall);
       state.callout = msg.lastCallout ?? '';
-      updateDynamicHud();
+      if (
+        state.screen === 'play' &&
+        state.hub.activeGameId === 'basketball' &&
+        (prevPhase === 'picking') !== (msg.phase === 'picking')
+      ) {
+        render();
+      } else {
+        updateDynamicHud();
+      }
     } else if (msg.type === 'HAPTIC') {
       haptics.trigger(msg.pattern);
     }
@@ -649,7 +664,14 @@ function attachMotionListener(): void {
       };
       receivedAnySensorEvent = true;
 
-      if (state.screen === 'play' && state.hub.mode === 'hub' && state.inputMode === 'imu') {
+      if (
+        state.screen === 'play' &&
+        state.inputMode === 'imu' &&
+        (state.hub.mode === 'hub' ||
+          (state.hub.mode === 'game' &&
+            state.hub.activeGameId === 'basketball' &&
+            state.turnPhase === 'picking'))
+      ) {
         const ptr = pointerTracker.updateOrientation(latestOrientationDeg);
         const now = performance.now();
         if (now - lastPointerSendMs >= 30) {
@@ -819,14 +841,20 @@ function attachMotionListener(): void {
     }
 
     if (state.hub.activeGameId === 'basketball') {
+      if (state.turnPhase === 'picking') return;
       const bout = basketballEngine.processRawSample(sample);
       state.aimYaw = bout.aimAngleRad;
       state.swingProgress = bout.powerPreview;
-      if (bout.fumbled) {
-        haptics.trigger('fumble');
-        state.callout = 'Flick upward to shoot!';
+      if (bout.grabbed && state.canThrow) {
+        haptics.trigger('hold');
+        transport.sendCtrl({ type: 'BASKETBALL_GRAB', v: PROTOCOL_VERSION, holding: true });
       }
-      if (bout.shot) {
+      if ((bout.dropped || bout.fumbled) && state.canThrow) {
+        haptics.trigger('fumble');
+        transport.sendCtrl({ type: 'BASKETBALL_GRAB', v: PROTOCOL_VERSION, holding: false });
+        state.callout = 'Swing upward & release to shoot!';
+      }
+      if (bout.shot && state.canThrow) {
         haptics.trigger('release');
         state.holding = false;
         transport.sendCtrl({
@@ -1280,23 +1308,23 @@ function updateDynamicHud(): void {
       banner.classList.toggle('countdown', hasCountdown);
       if (hasCountdown) {
         const g = getMinigameById(state.hub.countdownGameId);
-        big.textContent = `${g.emoji} Starting ${g.name} in ${state.hub.countdownSec}s!`;
+        big.textContent = `Starting ${g.name} in ${state.hub.countdownSec}s!`;
         sub.textContent = 'Change your vote to cancel countdown';
       } else {
         const hovered = state.hub.hoveredGameId ? getMinigameById(state.hub.hoveredGameId) : null;
         const myVote = state.hub.myVote ? getMinigameById(state.hub.myVote) : null;
         big.textContent = hovered
-          ? `Pointing at: ${hovered.emoji} ${hovered.name}`
+          ? `Pointing at: ${hovered.name}`
           : 'Point at a game & tap Click!';
         sub.textContent = `Votes: ${state.hub.votedCount}/${state.hub.totalPlayers}${
-          myVote ? ` • Your vote: ${myVote.emoji} ${myVote.name}` : ''
+          myVote ? ` • Your vote: ${myVote.name}` : ''
         } • Page ${state.hub.page + 1}/${state.hub.totalPages}`;
       }
     }
     const hostLaunchBtn = document.getElementById('host-launch-btn');
     if (hostLaunchBtn) {
       const target = getMinigameById(getHostLaunchTargetGame());
-      hostLaunchBtn.innerHTML = `<span>👑 HOST LAUNCH: ${target.emoji} ${escapeHtml(target.name.toUpperCase())}</span><small>Override votes &amp; start immediately</small>`;
+      hostLaunchBtn.innerHTML = `<span>👑 HOST LAUNCH: ${escapeHtml(target.name.toUpperCase())}</span><small>Override votes &amp; start immediately</small>`;
     }
     updatePointerCursorDom();
     return;
@@ -1631,16 +1659,18 @@ function updateDynamicHud(): void {
   }
 
   if (state.hub.activeGameId === 'basketball') {
+    if (state.turnPhase === 'picking') {
+      updatePointerCursorDom();
+      const calloutEl = document.getElementById('callout-text');
+      if (calloutEl) calloutEl.textContent = 'Point at a rolling cart on TV & place your Money Rack!';
+      return;
+    }
     const fVal = document.getElementById('stat-frame');
     if (fVal) fVal.textContent = `Spot ${state.frame}/5`;
     const rVal = document.getElementById('stat-roll');
-    if (rVal) rVal.textContent = state.roll === 3 ? '💰 Money' : `Ball ${state.roll || 1}/3`;
+    if (rVal) rVal.textContent = state.isMoneyBall ? '💰 Money' : `Ball ${state.roll || 1}/3`;
     const sVal = document.getElementById('stat-score');
     if (sVal) sVal.textContent = String(state.totalScore);
-    const aimDot = document.getElementById('aim-dot');
-    if (aimDot) aimDot.style.left = `${50 + clamp(state.aimYaw / 0.42, -1, 1) * 44}%`;
-    const pFill = document.getElementById('swing-fill');
-    if (pFill) pFill.style.width = `${Math.round(state.swingProgress * 100)}%`;
     const pad = document.getElementById('bball-pad');
     const padBig = document.getElementById('pad-big');
     const padHint = document.getElementById('pad-hint');
@@ -1658,15 +1688,15 @@ function updateDynamicHud(): void {
         padHint.textContent = 'Watch the court — your shots are next!';
       } else if (state.holding) {
         pad.style.opacity = '1';
-        padBig.textContent = 'FLICK UP TO SHOOT!';
-        padHint.textContent = 'Release at the top of your arc!';
+        padBig.textContent = state.isMoneyBall ? '💰 SWING & RELEASE (+2)!' : 'SWING UP & RELEASE!';
+        padHint.textContent = 'Live swing sets direction & power!';
       } else {
         pad.style.opacity = '1';
-        padBig.textContent = state.roll === 3 ? '💰 MONEY BALL (+2)' : 'HOLD & FLICK TO SHOOT';
+        padBig.textContent = state.isMoneyBall ? '💰 HOLD TO GRAB GOLDEN BALL' : 'HOLD TO GRAB BALL';
         padHint.textContent =
           state.inputMode === 'imu'
-            ? 'Aim at rim • Hold & flick upward like a jump shot!'
-            : 'Drag left/right to aim • Pull back & lift to shoot!';
+            ? 'Hold to pick up ball • Swing toward hoop & release!'
+            : 'Hold to grab • Swipe upward toward hoop & lift!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2104,9 +2134,9 @@ function render(): void {
         '3️⃣ Lift thumb steady to <strong>Loose Arrow!</strong>',
       ],
       basketball: [
-        '1️⃣ Square up toward the <strong>Rooftop Hoop</strong>',
-        '2️⃣ Hold pad &amp; flick upward to <strong>Shoot</strong>',
-        '3️⃣ Sink the <strong>Golden Money Ball</strong> for +2!',
+        '1️⃣ Point gloved hand to place your <strong>Money Rack!</strong>',
+        '2️⃣ Hold pad to <strong>Grab Ball</strong> from the cart',
+        '3️⃣ Swing upward &amp; release — live motion steers the shot!',
       ],
       baseball: [
         '1️⃣ Watch the pitcher &amp; <strong>Home Plate Ring</strong>',
@@ -2229,13 +2259,13 @@ function render(): void {
         </div>
 
         <div style="display:flex;gap:8px;">
-          <button id="quick-vote-bowling-btn" class="btn secondary small" style="flex:1;">🎳 Quick Vote Bowling</button>
+          <button id="quick-vote-bowling-btn" class="btn secondary small" style="flex:1;">Quick Vote Bowling</button>
         </div>
 
         ${
           state.hub.isHost
             ? `<button id="host-launch-btn" class="host-launch-btn">
-                <span>👑 HOST LAUNCH: ${targetGame.emoji} ${escapeHtml(targetGame.name.toUpperCase())}</span>
+                <span>👑 HOST LAUNCH: ${escapeHtml(targetGame.name.toUpperCase())}</span>
                 <small>Override votes &amp; start immediately</small>
               </button>`
             : ''
@@ -3580,26 +3610,120 @@ function render(): void {
   }
 
   if (state.hub.activeGameId === 'basketball') {
+    if (state.turnPhase === 'picking') {
+      root.innerHTML = `
+        <div class="screen">
+          ${topbarHtml}
+          <div id="callout-text" class="callout">Point at a rolling cart on TV &amp; place your Money Rack!</div>
+          <div id="bb-pick-pad" class="pointer-pad" role="button" aria-label="Money Rack Pointer Pad">
+            <div id="hub-cursor-dot" style="position:absolute;left:50%;top:50%;width:18px;height:18px;border-radius:999px;background:#fde047;border:2px solid #fff;box-shadow:0 0 14px #facc15;transform:translate(-50%,-50%);pointer-events:none;"></div>
+            <div style="font-size:44px;line-height:1;margin-bottom:8px;">💰</div>
+            <div class="pad-big" style="font-size:20px;">POINT &amp; PLACE MONEY RACK</div>
+            <div class="pad-hint">Drag here (or point phone) to steer the gloved hand on TV!</div>
+          </div>
+          <button id="bb-confirm-rack-btn" class="btn" style="background:linear-gradient(90deg,#f59e0b,#facc15);color:#0f172a;font-weight:900;">
+            💰 PLACE MONEY RACK HERE!
+          </button>
+          <div class="nudge-row" style="grid-template-columns:repeat(5,1fr);gap:6px;">
+            <button data-bb-rack="0" class="btn secondary small">1 LC</button>
+            <button data-bb-rack="1" class="btn secondary small">2 LW</button>
+            <button data-bb-rack="2" class="btn secondary small">3 KEY</button>
+            <button data-bb-rack="3" class="btn secondary small">4 RW</button>
+            <button data-bb-rack="4" class="btn secondary small">5 RC</button>
+          </div>
+          <div class="nudge-row" style="grid-template-columns:1fr 1fr;">
+            <button id="bb-recenter-btn" class="btn secondary small">Recenter Hand</button>
+            <button id="bb-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch Pointer' : 'IMU Pointer'}</button>
+          </div>
+        </div>
+      `;
+      bindExitButton();
+      const sendRackClick = () => {
+        const ptr = pointerTracker.getPosition();
+        haptics.trigger('calibrated');
+        transport.sendCtrl({ type: 'HUB_CLICK', v: PROTOCOL_VERSION, x: ptr.x, y: ptr.y });
+      };
+      document.getElementById('bb-confirm-rack-btn')?.addEventListener('click', () => {
+        haptics.unlock();
+        sendRackClick();
+      });
+      document.querySelectorAll<HTMLButtonElement>('[data-bb-rack]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          haptics.unlock();
+          haptics.trigger('calibrated');
+          const rackIndex = Number(btn.dataset['bbRack'] ?? '0');
+          transport.sendCtrl({ type: 'BASKETBALL_SELECT_RACK', v: PROTOCOL_VERSION, rackIndex });
+        });
+      });
+      document.getElementById('bb-recenter-btn')?.addEventListener('click', () => {
+        haptics.unlock();
+        pointerTracker.recenter();
+        sendPointerPoseNow();
+      });
+      document.getElementById('bb-mode-btn')?.addEventListener('click', async () => {
+        haptics.unlock();
+        if (state.inputMode === 'imu') {
+          state.inputMode = 'touch';
+          saveUserPreferences({ inputMode: 'touch' });
+        } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+          state.inputMode = 'imu';
+          saveUserPreferences({ inputMode: 'imu' });
+          attachMotionListener();
+          pointerTracker.recenter();
+        }
+        render();
+      });
+      const pickPad = document.getElementById('bb-pick-pad');
+      if (pickPad) {
+        let moved = false;
+        let downX = 0;
+        let downY = 0;
+        pickPad.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          haptics.unlock();
+          pickPad.setPointerCapture(ev.pointerId);
+          moved = false;
+          downX = ev.clientX;
+          downY = ev.clientY;
+        });
+        pickPad.addEventListener('pointermove', (ev) => {
+          if (ev.buttons === 0 && ev.pointerType === 'mouse') return;
+          if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) moved = true;
+          const r = pickPad.getBoundingClientRect();
+          pointerTracker.setManualPosition(
+            (ev.clientX - r.left) / Math.max(1, r.width),
+            (ev.clientY - r.top) / Math.max(1, r.height),
+          );
+          const now = performance.now();
+          if (now - lastPointerSendMs >= 28) {
+            lastPointerSendMs = now;
+            sendPointerPoseNow();
+          }
+        });
+        pickPad.addEventListener('pointerup', () => {
+          if (!moved) sendRackClick();
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
+
     root.innerHTML = `
       <div class="screen">
         ${topbarHtml}
         <div class="hud-strip">
           <div class="stat"><div class="k">Spot</div><div id="stat-frame" class="v">Spot ${state.frame}/5</div></div>
-          <div class="stat"><div class="k">Ball</div><div id="stat-roll" class="v">${state.roll === 3 ? '💰 Money' : `Ball ${state.roll}/3`}</div></div>
+          <div class="stat"><div class="k">Ball</div><div id="stat-roll" class="v">${state.isMoneyBall ? '💰 Money' : `Ball ${state.roll}/3`}</div></div>
           <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}</div></div>
         </div>
-        <div class="meters">
-          <div class="meter-row"><span>AIM</span><div class="bar"><div id="aim-dot" class="aim-dot" style="left:50%"></div></div></div>
-          <div class="meter-row"><span>POWER</span><div class="bar"><div id="swing-fill" class="bar-fill" style="width:0%"></div></div></div>
-        </div>
         <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
-        <div id="bball-pad" class="pointer-pad" role="button" aria-label="Basketball Shoot Pad">
-          <div style="font-size:48px;line-height:1;margin-bottom:8px;">🏀</div>
-          <div id="pad-big" class="pad-big" style="font-size:21px;">HOLD &amp; FLICK TO SHOOT</div>
-          <div id="pad-hint" class="pad-hint">Drag left/right to aim • Pull back &amp; lift to shoot!</div>
+        <div id="bball-pad" class="pointer-pad" role="button" aria-label="Basketball Grab and Shoot Pad">
+          <div style="font-size:52px;line-height:1;margin-bottom:8px;">${state.isMoneyBall ? '💰' : '🏀'}</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">HOLD TO GRAB BALL</div>
+          <div id="pad-hint" class="pad-hint">Hold to pick up ball • Swing toward hoop &amp; release!</div>
         </div>
         <div class="nudge-row" style="grid-template-columns:1fr 1fr;">
-          <button id="bb-center-btn" class="btn secondary small">Center Aim</button>
+          <button id="bb-center-btn" class="btn secondary small">Recenter</button>
           <button id="bb-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch Pad' : 'IMU Shot'}</button>
         </div>
       </div>
@@ -3633,6 +3757,7 @@ function render(): void {
       let dragging = false;
       let startX = 0;
       let startY = 0;
+      let startT = 0;
       bPad.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         haptics.unlock();
@@ -3648,7 +3773,8 @@ function render(): void {
           dragging = true;
           startX = ev.clientX;
           startY = ev.clientY;
-          state.swingProgress = 0.72;
+          startT = performance.now();
+          transport.sendCtrl({ type: 'BASKETBALL_GRAB', v: PROTOCOL_VERSION, holding: true });
         }
         updateDynamicHud();
       });
@@ -3656,31 +3782,45 @@ function render(): void {
         if (!dragging || state.inputMode !== 'touch') return;
         const dx = ev.clientX - startX;
         const dy = startY - ev.clientY;
-        const nextAim = clamp(-(dx / 220) * 0.35, -0.35, 0.35);
+        const nextAim = clamp(-(dx / 240) * 0.38, -0.38, 0.38);
+        const livePow = clamp(Math.max(0, dy) / 260, 0.12, 1.0);
         basketballEngine.setAimAngle(nextAim);
         state.aimYaw = nextAim;
-        state.swingProgress = clamp(0.42 + Math.abs(dy) / 280, 0.42, 0.96);
+        state.swingProgress = livePow;
         const now = performance.now();
-        if (now - lastImuSendMs >= 28) {
+        if (now - lastImuSendMs >= 24) {
           lastImuSendMs = now;
-          transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: now, phase: 'downswing', lateralOffset: 0, aimYaw: nextAim, pitch: 0, roll: 0, swingProgress: state.swingProgress, spinHint: 0 });
+          transport.sendImu({ type: 'IMU_AIM_POSE', v: PROTOCOL_VERSION, seq: ++imuSeq, t: now, phase: 'downswing', lateralOffset: 0, aimYaw: nextAim, pitch: 0, roll: 0, swingProgress: livePow, spinHint: 0 });
         }
         updateDynamicHud();
       });
-      bPad.addEventListener('pointerup', () => {
+      bPad.addEventListener('pointerup', (ev) => {
         state.holding = false;
         if (dragging && state.inputMode === 'touch') {
           dragging = false;
-          const pwr = clamp(state.swingProgress, 0.45, 0.96);
+          const dx = ev.clientX - startX;
+          const dy = startY - ev.clientY;
+          const dtSec = Math.max(0.08, (performance.now() - startT) / 1000);
           state.swingProgress = 0;
-          if (state.canThrow) {
+          if (!state.canThrow) {
+            updateDynamicHud();
+            return;
+          }
+          if (dy < 35) {
+            haptics.trigger('fumble');
+            state.callout = 'Swipe UP toward the hoop to shoot!';
+            transport.sendCtrl({ type: 'BASKETBALL_GRAB', v: PROTOCOL_VERSION, holding: false });
+          } else {
+            const aimAngleRad = clamp(-(dx / 240) * 0.38, -0.38, 0.38);
+            const speedPx = dy / dtSec;
+            const power = clamp(0.4 + (speedPx / 1200) * 0.52, 0.4, 1.0);
             haptics.trigger('release');
             transport.sendCtrl({
               type: 'BASKETBALL_SHOT',
               v: PROTOCOL_VERSION,
               shot: {
-                aimAngleRad: basketballEngine.getAimAngle(),
-                power: pwr,
+                aimAngleRad: Number(aimAngleRad.toFixed(4)),
+                power: Number(power.toFixed(3)),
                 arc: 0.7,
                 source: 'touch',
                 clientTimestampMs: performance.now(),
@@ -3692,6 +3832,9 @@ function render(): void {
       });
       bPad.addEventListener('pointercancel', () => {
         state.holding = false;
+        if (dragging && state.inputMode === 'touch') {
+          transport.sendCtrl({ type: 'BASKETBALL_GRAB', v: PROTOCOL_VERSION, holding: false });
+        }
         dragging = false;
         state.swingProgress = 0;
         updateDynamicHud();
@@ -4087,6 +4230,12 @@ function bindExitButton(): void {
         clientTimestampMs: performance.now(),
       },
     });
+  },
+  simulateBasketballSelectRack: (rackIndex: number) => {
+    transport.sendCtrl({ type: 'BASKETBALL_SELECT_RACK', v: PROTOCOL_VERSION, rackIndex });
+  },
+  simulateBasketballGrab: (holding: boolean) => {
+    transport.sendCtrl({ type: 'BASKETBALL_GRAB', v: PROTOCOL_VERSION, holding });
   },
   simulateBasketballShot: (shot?: Partial<BasketballShotPayload>) => {
     transport.sendCtrl({

@@ -263,6 +263,18 @@ export type CtrlMessage =
       shot: BasketballShotPayload;
     }
   | {
+      type: 'BASKETBALL_SELECT_RACK';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      rackIndex: number;
+    }
+  | {
+      type: 'BASKETBALL_GRAB';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      holding: boolean;
+    }
+  | {
       type: 'CHAMBARA_ACTION';
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
@@ -391,7 +403,7 @@ export type CtrlMessage =
       frame: number;
       roll: number;
       canThrow: boolean;
-      phase: 'lobby' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
+      phase: 'lobby' | 'picking' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
       totalScore: number;
       lastCallout?: string;
       round?: number;
@@ -403,6 +415,8 @@ export type CtrlMessage =
       par?: number;
       strokes?: number;
       distanceToCupM?: number;
+      moneyRackIndex?: number;
+      isMoneyBall?: boolean;
     }
   | {
       type: 'HAPTIC';
@@ -579,6 +593,8 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'GOLF_PUTT',
   'ARCHERY_RELEASE',
   'BASKETBALL_SHOT',
+  'BASKETBALL_SELECT_RACK',
+  'BASKETBALL_GRAB',
   'CHAMBARA_ACTION',
   'BASEBALL_SWING',
   'CURLING_THROW',

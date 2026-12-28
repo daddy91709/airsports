@@ -565,40 +565,97 @@ describe('HoldToDrawEngine', () => {
 });
 
 describe('HoldToShootEngine', () => {
-  it('locks aim on hold and emits jump shot payload on upward flick release', () => {
-    const engine = new HoldToShootEngine();
-    engine.processRawSample({
+  it('grabs on press, tracks live unlocked swing direction, emits shot across iOS/Android, and drops stale pauses', () => {
+    const ios = new HoldToShootEngine({ platform: 'ios', rotationRateOrder: 'w3c' });
+    const android = new HoldToShootEngine({ platform: 'android', rotationRateOrder: 'chromium-xyz' });
+
+    ios.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    android.processRawSample({
       timestampMs: 0,
       accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
       orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
       holdButton: false,
     });
-    engine.nudgeAim(0.06);
-    engine.processRawSample({
+
+    // Hold pressed -> emits grabbed signal!
+    const gIos = ios.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: true,
+    });
+    const gAnd = android.processRawSample({
       timestampMs: 50,
       accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
       orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
       holdButton: true,
     });
-    engine.processRawSample({
+    expect(gIos.grabbed).toBe(true);
+    expect(gAnd.grabbed).toBe(true);
+
+    // Move phone heading during hold (NO aim locking!) + swing upward
+    ios.processRawSample({
       timestampMs: 110,
-      accelIncludingGravity: { x: 0, y: 15, z: 5 },
-      rotationRateDegPerSec: { alpha: 180, beta: 40, gamma: 0 },
-      orientationDeg: { alpha: 130, beta: 40, gamma: 0 },
+      accelIncludingGravity: { x: 0, y: -15, z: -5 },
+      rotationRateDegPerSec: { alpha: 120, beta: 160, gamma: 20 },
+      orientationDeg: { alpha: 112, beta: 40, gamma: 0 },
       holdButton: true,
     });
-    const out = engine.processRawSample({
-      timestampMs: 150,
-      accelIncludingGravity: { x: 0, y: 11, z: 2 },
-      rotationRateDegPerSec: { alpha: 60, beta: 10, gamma: 0 },
-      orientationDeg: { alpha: 135, beta: 50, gamma: 0 },
+    android.processRawSample({
+      timestampMs: 110,
+      accelIncludingGravity: { x: 0, y: 15, z: 5 },
+      // Chromium Android: alpha=X(pitch), beta=Y(roll), gamma=Z(yaw)
+      rotationRateDegPerSec: { alpha: 160, beta: 20, gamma: 120 },
+      orientationDeg: { alpha: 112, beta: 40, gamma: 0 },
+      holdButton: true,
+    });
+    const outIos = ios.processRawSample({
+      timestampMs: 160,
+      accelIncludingGravity: { x: 0, y: -11, z: -2 },
+      rotationRateDegPerSec: { alpha: 40, beta: 50, gamma: 10 },
+      orientationDeg: { alpha: 112, beta: 48, gamma: 0 },
       holdButton: false,
     });
-    expect(out.shot).not.toBeNull();
-    expect(out.shot!.aimAngleRad).toBeCloseTo(0.06, 2);
-    expect(out.shot!.power).toBeGreaterThan(0.5);
+    const outAnd = android.processRawSample({
+      timestampMs: 160,
+      accelIncludingGravity: { x: 0, y: 11, z: 2 },
+      rotationRateDegPerSec: { alpha: 50, beta: 10, gamma: 40 },
+      orientationDeg: { alpha: 112, beta: 48, gamma: 0 },
+      holdButton: false,
+    });
+    expect(outIos.shot).not.toBeNull();
+    expect(outAnd.shot).not.toBeNull();
+    expect(outIos.shot!.aimAngleRad).toBeLessThan(-0.15);
+    expect(outIos.shot!.aimAngleRad).toBeCloseTo(outAnd.shot!.aimAngleRad, 3);
+    expect(outIos.shot!.power).toBeCloseTo(outAnd.shot!.power, 3);
+
+    // Stale hold & release -> dropped/fumbled harmlessly
+    ios.processRawSample({
+      timestampMs: 400,
+      accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: true,
+    });
+    const stale = ios.processRawSample({
+      timestampMs: 900,
+      accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    expect(stale.shot).toBeNull();
+    expect(stale.dropped).toBe(true);
+    expect(stale.fumbled).toBe(true);
   });
 });
 

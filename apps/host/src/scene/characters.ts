@@ -23,6 +23,8 @@ export type CharacterReaction =
   | 'golf_swing'
   | 'archery_aim'
   | 'archery_shoot'
+  | 'basketball_ready'
+  | 'basketball_grab'
   | 'basketball_aim'
   | 'basketball_shoot'
   | 'chambara_idle'
@@ -1280,6 +1282,38 @@ export class CharacterPoseSolver {
         rElbowBend = 1.25;
         lLegPitch = 0.05;
         rLegPitch = -0.05;
+        break;
+      }
+
+      case 'basketball_ready': {
+        const bounce = Math.sin(clk * 3.8) * 0.02;
+        bodyY = spec.legLength - 0.02 + bounce;
+        pitch = 0.04;
+        lArmPitch = 0.35;
+        rArmPitch = 0.35;
+        lArmFlare = 0.22;
+        rArmFlare = 0.22;
+        lElbowBend = 0.42;
+        rElbowBend = 0.42;
+        lKneeBend = 0.16;
+        rKneeBend = 0.16;
+        break;
+      }
+
+      case 'basketball_grab': {
+        const u = Math.max(0, Math.min(1, t / 0.28));
+        const reach = Math.sin(u * Math.PI);
+        bodyY = spec.legLength - reach * 0.12;
+        pitch = reach * 0.28;
+        yaw = p.baseYaw - reach * 0.82;
+        lArmPitch = u < 0.45 ? 1.15 - reach * 0.2 : 1.15 + ((u - 0.45) / 0.55) * 0.7;
+        rArmPitch = u < 0.45 ? 1.1 - reach * 0.28 : 1.1 + ((u - 0.45) / 0.55) * 0.75;
+        lArmFlare = -0.18;
+        rArmFlare = -0.05;
+        lElbowBend = 0.35 + u * 0.2;
+        rElbowBend = 0.28 + u * 0.26;
+        lKneeBend = 0.18 + reach * 0.26;
+        rKneeBend = 0.18 + reach * 0.26;
         break;
       }
 

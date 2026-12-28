@@ -237,7 +237,6 @@ export function PartyHub(props: PartyHubProps) {
       <div class="relative z-10 flex justify-center px-4 min-h-[44px] items-center">
         {countdownSec !== null && countdownGameId ? (
           <div class="px-6 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 border-2 border-white shadow-[0_6px_28px_rgba(245,158,11,0.5)] text-slate-950 font-black text-base sm:text-lg tracking-wide flex items-center gap-2.5 animate-pulse">
-            <span>{getMinigameById(countdownGameId).emoji}</span>
             <span>
               Launching {getMinigameById(countdownGameId).name} in {Math.max(1, Math.ceil(countdownSec))}...
             </span>
@@ -345,7 +344,7 @@ export function PartyHub(props: PartyHubProps) {
                 <div class="bg-white/95 px-3 py-1.5 flex items-center justify-between border-t border-white">
                   <div class="min-w-0">
                     <div class="text-sm font-black text-slate-900 leading-tight truncate">
-                      {spec.emoji} {spec.name}
+                      {spec.name}
                     </div>
                     <div class="text-[10px] font-bold text-slate-500 truncate">
                       {spec.tagline}
@@ -491,7 +490,7 @@ export function PartyHub(props: PartyHubProps) {
                       {!rec.connected
                         ? 'Reconnecting...'
                         : voteSpec
-                          ? `Voted: ${voteSpec.emoji} ${voteSpec.name}`
+                          ? `Voted: ${voteSpec.name}`
                           : 'Point & vote...'}
                     </div>
                   </div>

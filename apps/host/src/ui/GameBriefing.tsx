@@ -219,11 +219,39 @@ function ArcheryDrawIllustration() {
 function BasketballAimIllustration() {
   return (
     <svg viewBox="0 0 220 132" class="w-full h-36">
-      <rect x="148" y="18" width="50" height="34" rx="4" fill="#f8fafc" stroke="#0f172a" stroke-width="3" />
-      <rect x="163" y="31" width="20" height="16" fill="none" stroke="#f97316" stroke-width="2.5" />
-      <line x1="150" y1="54" x2="176" y2="54" stroke="#ea580c" stroke-width="4.5" stroke-linecap="round" />
-      <path d="M 48 102 Q 112 6 164 52" fill="none" stroke="#fde047" stroke-width="3" stroke-dasharray="6 5" />
-      <circle cx="48" cy="102" r="11" fill="#f97316" stroke="#7c2d12" stroke-width="2" />
+      <rect x="34" y="12" width="152" height="108" rx="10" fill="#0d9488" stroke="#f8fafc" stroke-width="3" />
+      <rect x="86" y="12" width="48" height="42" fill="#f97316" stroke="#f8fafc" stroke-width="2" />
+      <path d="M 52 38 Q 110 106 168 38" fill="none" stroke="#f8fafc" stroke-width="2.5" />
+      <circle cx="54" cy="40" r="8" fill="#facc15" stroke="#ffffff" stroke-width="2.5" />
+      <circle cx="72" cy="74" r="6" fill="#f97316" stroke="#ffffff" stroke-width="1.5" />
+      <circle cx="110" cy="88" r="6" fill="#f97316" stroke="#ffffff" stroke-width="1.5" />
+      <circle cx="148" cy="74" r="6" fill="#f97316" stroke="#ffffff" stroke-width="1.5" />
+      <circle cx="166" cy="40" r="6" fill="#f97316" stroke="#ffffff" stroke-width="1.5" />
+      <g class="anim-aim-sweep">
+        <polygon points="54,48 48,66 60,66" fill="#fde047" stroke="#0f172a" stroke-width="1.5" />
+        <text x="54" y="28" text-anchor="middle" font-size="10" font-weight="900" fill="#fde047">x2</text>
+      </g>
+    </svg>
+  );
+}
+
+function BasketballGrabIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <rect x="34" y="72" width="58" height="10" rx="4" fill="#334155" />
+      <line x1="42" y1="82" x2="42" y2="108" stroke="#1e293b" stroke-width="4" />
+      <line x1="84" y1="82" x2="84" y2="108" stroke="#1e293b" stroke-width="4" />
+      <circle cx="42" cy="110" r="5" fill="#0f172a" />
+      <circle cx="84" cy="110" r="5" fill="#0f172a" />
+      <circle cx="48" cy="64" r="9" fill="#f97316" stroke="#7c2d12" stroke-width="1.5" />
+      <circle cx="66" cy="64" r="9" fill="#f97316" stroke="#7c2d12" stroke-width="1.5" />
+      <g class="anim-arm-swing">
+        <circle cx="84" cy="48" r="10" fill="#facc15" stroke="#a16207" stroke-width="2" />
+      </g>
+      <rect x="134" y="28" width="44" height="76" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="3" />
+      <circle cx="156" cy="66" r="14" fill="#f59e0b" opacity="0.3" />
+      <circle cx="156" cy="66" r="8" fill="#fbbf24" />
+      <text x="156" y="120" text-anchor="middle" font-size="10" font-weight="900" fill="#92400e">HOLD</text>
     </svg>
   );
 }
@@ -486,13 +514,13 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 1 */}
           <div class="rounded-3xl bg-white/95 border-2 border-sky-300 shadow-[0_16px_45px_rgba(14,165,233,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-sky-100 text-sky-700 font-black text-[11px] uppercase tracking-widest mb-2">
-              Step 1 • Aim
+              {isBasketball ? 'Step 1 • Money Rack' : 'Step 1 • Aim'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
               {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongTableIllustration /> : isShuffle ? <ShuffleboardDeckIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -502,7 +530,7 @@ export function GameBriefing(props: GameBriefingProps) {
                   : isArchery
                     ? 'Point your phone at the Olympic rings and check the live wind banner & fluttering orchard flags to lead your shot!'
                     : isBasketball
-                      ? 'Point your phone toward the rooftop hoop to line up the shooting arc across 5 three-point racks!'
+                      ? 'From the top-down court view, point your gloved hand at any of the 5 rolling carts to turn all 3 balls into Golden Money Balls (+2 each)!'
                       : isChambara
                         ? 'Point your phone tip to steer your 3D katana! Swing freely along any angle (including diagonals!) to knock your rival back.'
                         : isBaseball
@@ -524,12 +552,12 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 2 */}
           <div class="rounded-3xl bg-white/95 border-2 border-amber-300 shadow-[0_16px_45px_rgba(245,158,11,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              {isBoxing ? 'Step 2 • Defend' : isPingPong ? 'Step 2 • Timing' : 'Step 2 • Lock'}
+              {isBoxing ? 'Step 2 • Defend' : isPingPong ? 'Step 2 • Timing' : isBasketball ? 'Step 2 • Grab' : 'Step 2 • Lock'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-amber-50 to-slate-100 border border-slate-200 p-2">
-              {isChambara ? <ChambaraGuardIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isBoxing ? <BoxingGuardIllustration /> : isPingPong ? <PingPongTableIllustration /> : <HoldLockIllustration />}
+              {isBasketball ? <BasketballGrabIllustration /> : isChambara ? <ChambaraGuardIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isBoxing ? <BoxingGuardIllustration /> : isPingPong ? <PingPongTableIllustration /> : <HoldLockIllustration />}
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isChambara ? 'Hold to Guard & Parry' : isBaseball ? 'Green Ring = Timing!' : isBoxing ? 'Guard & Weave!' : isPingPong ? 'Watch the Green Halo!' : 'Press & Hold Thumb'}</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isBasketball ? 'Hold to Grab Ball' : isChambara ? 'Hold to Guard & Parry' : isBaseball ? 'Green Ring = Timing!' : isBoxing ? 'Guard & Weave!' : isPingPong ? 'Watch the Green Halo!' : 'Press & Hold Thumb'}</h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isGolf ? (
                 <>
@@ -538,6 +566,10 @@ export function GameBriefing(props: GameBriefingProps) {
               ) : isArchery ? (
                 <>
                   Press &amp; hold to <strong>pull back the bowstring</strong> to full power (~1s). You can still fine-tune aim while drawing!
+                </>
+              ) : isBasketball ? (
+                <>
+                  Press &amp; hold the pad to <strong>pick up a ball from the cart</strong> beside you. No locked arc — your motion steers the shot!
                 </>
               ) : isChambara ? (
                 <>
@@ -586,7 +618,7 @@ export function GameBriefing(props: GameBriefingProps) {
                   : isArchery
                     ? 'Lift your thumb near full draw to loose your arrow across 4 rounds from 12m to 24m!'
                     : isBasketball
-                      ? 'Flick upward cleanly to shoot! Every rack finishes with a gleaming Golden Money Ball worth 2 points!'
+                      ? 'Swing upward smoothly toward the hoop and release! Your live swing drives both direction and power. Golden Money Balls count +2!'
                       : isChambara
                         ? 'Watch out — the concentric arena rings shrink over time! Local 2P uses split-screen; 3–4P runs a Best-of-3 elimination tournament!'
                         : isBaseball
@@ -616,7 +648,7 @@ export function GameBriefing(props: GameBriefingProps) {
                 : isArchery
                   ? '👆 Touch Mode: Drag to aim • Hold pad to draw & lift to loose'
                   : isBasketball
-                    ? '👆 Touch Mode: Drag to aim • Flick UP to shoot (Golden ball = +2!)'
+                    ? '👆 Touch Mode: Point & tap a cart • Hold & swipe UP toward hoop to shoot (Golden = +2!)'
                     : isChambara
                       ? '👆 Touch Mode: Swipe any angle (incl. diagonal) to Slash • Hold Guard to Parry!'
                       : isBaseball

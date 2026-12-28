@@ -13,8 +13,9 @@ export const BASKETBALL_CONSTANTS = {
   BACKBOARD_Z: -4.62,
   BALL_RADIUS: 0.12,
   RELEASE_Y: 1.48,
-  BALLS_PER_RACK: 3, // Ball 3 is the Golden Money Ball (2 pts!)
+  BALLS_PER_RACK: 3, // Last ball on regular racks is golden; ALL 3 balls on chosen Money Rack are golden (2 pts each!)
   IDEAL_POWER: 0.72,
+  GRAB_DURATION_S: 0.28,
   FLIGHT_DURATION_S: 0.86,
   RESULT_PAUSE_S: 0.95,
 } as const;
@@ -117,6 +118,7 @@ export interface BasketballPlayerSnapshot {
   name: string;
   characterId: CharacterId;
   themeColor: ThemeColorId;
+  moneyRackIndex: number | null; // 0..4 chosen from overhead court picker!
   rackScores: Array<number | null>; // length 5
   totalScore: number;
   streak: number;
@@ -124,7 +126,14 @@ export interface BasketballPlayerSnapshot {
   attempts: number;
 }
 
-export type BasketballPhase = 'aiming' | 'flying' | 'result' | 'game_over';
+export type BasketballPhase =
+  | 'pick_money_rack'
+  | 'ready'
+  | 'grabbing'
+  | 'holding'
+  | 'flying'
+  | 'result'
+  | 'game_over';
 
 export interface BasketballSnapshot {
   phase: BasketballPhase;
@@ -133,6 +142,10 @@ export interface BasketballSnapshot {
   spotPos: { x: number; z: number };
   ballInRack: number; // 1..3
   isMoneyBall: boolean;
+  moneyRackIndex: number | null;
+  hoveredRackIndex: number | null;
+  grabProgress: number; // 0..1 pickup animation progress
+  rackBallsRemaining: [number, number, number, number, number];
   activePlayerIndex: number;
   activePlayerId: string;
   players: BasketballPlayerSnapshot[];
@@ -146,11 +159,17 @@ export interface BasketballSnapshot {
 }
 
 export type BasketballInput =
+  | { type: 'HOVER_RACK'; rackIndex: number | null }
+  | { type: 'SELECT_MONEY_RACK'; rackIndex: number }
+  | { type: 'GRAB_BALL' }
+  | { type: 'DROP_BALL' }
   | { type: 'AIM_UPDATE'; aimAngleRad: number; powerPreview?: number }
   | { type: 'BASKETBALL_SHOT'; shot: BasketballShotPayload }
   | { type: 'RESET_GAME'; players?: BasketballPlayerConfig[] };
 
 export type BasketballEvent =
+  | { type: 'MONEY_RACK_SELECTED'; playerId: string; rackIndex: number }
+  | { type: 'BALL_GRABBED'; playerId: string; isMoneyBall: boolean }
   | { type: 'BALL_SHOT'; playerId: string; isMoneyBall: boolean }
   | { type: 'BASKET_SCORED'; playerId: string; outcome: ShotOutcome }
   | { type: 'SHOT_MISSED'; playerId: string; outcome: ShotOutcome }
@@ -169,8 +188,11 @@ export class BasketballSportModule
   private activePlayerIndex = 0;
   private spotIndex = 0;
   private ballInRack = 1;
-  private phase: BasketballPhase = 'aiming';
+  private phase: BasketballPhase = 'pick_money_rack';
   private phaseTimer = 0;
+  private hoveredRackIndex: number | null = null;
+  private grabProgress = 0;
+  private rackBallsRemaining: [number, number, number, number, number] = [3, 3, 3, 3, 3];
 
   private aimAngleRad = 0;
   private powerPreview = 0;
@@ -196,6 +218,7 @@ export class BasketballSportModule
       name: p.name,
       characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
       themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+      moneyRackIndex: null,
       rackScores: [null, null, null, null, null],
       totalScore: 0,
       streak: 0,
@@ -205,8 +228,11 @@ export class BasketballSportModule
     this.activePlayerIndex = 0;
     this.spotIndex = 0;
     this.ballInRack = 1;
-    this.phase = 'aiming';
+    this.phase = 'pick_money_rack';
     this.phaseTimer = 0;
+    this.hoveredRackIndex = null;
+    this.grabProgress = 0;
+    this.rackBallsRemaining = [3, 3, 3, 3, 3];
     this.aimAngleRad = 0;
     this.powerPreview = 0;
     this.pendingOutcome = null;
@@ -227,6 +253,14 @@ export class BasketballSportModule
     if (meta.themeColor) p.themeColor = meta.themeColor;
   }
 
+  private isCurrentBallMoney(): boolean {
+    const active = this.players[this.activePlayerIndex];
+    if (active?.moneyRackIndex !== null && active?.moneyRackIndex !== undefined && this.spotIndex === active.moneyRackIndex) {
+      return true;
+    }
+    return this.ballInRack === BASKETBALL_CONSTANTS.BALLS_PER_RACK;
+  }
+
   private parkBallAtSpot(): void {
     const s = BASKETBALL_SPOTS[this.spotIndex]!;
     this.ballPos = { x: s.x, y: BASKETBALL_CONSTANTS.RELEASE_Y, z: s.z };
@@ -238,8 +272,60 @@ export class BasketballSportModule
       this.reset(input.players ? { players: input.players } : undefined);
       return;
     }
+    if (input.type === 'HOVER_RACK') {
+      if (this.phase !== 'pick_money_rack') return;
+      this.hoveredRackIndex =
+        input.rackIndex === null
+          ? null
+          : clamp(Math.round(input.rackIndex), 0, BASKETBALL_SPOTS.length - 1);
+      return;
+    }
+    if (input.type === 'SELECT_MONEY_RACK') {
+      if (this.phase !== 'pick_money_rack') return;
+      const active = this.players[this.activePlayerIndex];
+      if (!active) return;
+      const idx = clamp(Math.round(input.rackIndex), 0, BASKETBALL_SPOTS.length - 1);
+      active.moneyRackIndex = idx;
+      this.hoveredRackIndex = null;
+      this.phase = 'ready';
+      this.phaseTimer = 0;
+      this.grabProgress = 0;
+      this.lastCallout = `MONEY RACK: ${BASKETBALL_SPOTS[idx]!.name.toUpperCase()}!`;
+      this.events.push({ type: 'MONEY_RACK_SELECTED', playerId: active.playerId, rackIndex: idx });
+      return;
+    }
+    if (input.type === 'GRAB_BALL') {
+      if (this.phase !== 'ready') return;
+      const active = this.players[this.activePlayerIndex];
+      if (!active) return;
+      this.rackBallsRemaining[this.spotIndex] = Math.max(
+        0,
+        this.rackBallsRemaining[this.spotIndex]! - 1,
+      );
+      this.phase = 'grabbing';
+      this.phaseTimer = 0;
+      this.grabProgress = 0;
+      this.events.push({
+        type: 'BALL_GRABBED',
+        playerId: active.playerId,
+        isMoneyBall: this.isCurrentBallMoney(),
+      });
+      return;
+    }
+    if (input.type === 'DROP_BALL') {
+      if (this.phase !== 'grabbing' && this.phase !== 'holding') return;
+      this.rackBallsRemaining[this.spotIndex] = Math.min(
+        BASKETBALL_CONSTANTS.BALLS_PER_RACK,
+        this.rackBallsRemaining[this.spotIndex]! + 1,
+      );
+      this.powerPreview = 0;
+      this.grabProgress = 0;
+      this.phase = 'ready';
+      this.phaseTimer = 0;
+      return;
+    }
     if (input.type === 'AIM_UPDATE') {
-      if (this.phase !== 'aiming') return;
+      if (this.phase !== 'ready' && this.phase !== 'grabbing' && this.phase !== 'holding') return;
       this.aimAngleRad = clamp(input.aimAngleRad, -0.42, 0.42);
       if (input.powerPreview !== undefined) {
         this.powerPreview = clamp(input.powerPreview, 0, 1);
@@ -247,14 +333,22 @@ export class BasketballSportModule
       return;
     }
     if (input.type === 'BASKETBALL_SHOT') {
-      if (this.phase !== 'aiming') return;
+      if (this.phase !== 'ready' && this.phase !== 'grabbing' && this.phase !== 'holding') return;
       const active = this.players[this.activePlayerIndex];
       if (!active) return;
 
-      const isMoney = this.ballInRack === BASKETBALL_CONSTANTS.BALLS_PER_RACK;
+      if (this.phase === 'ready') {
+        this.rackBallsRemaining[this.spotIndex] = Math.max(
+          0,
+          this.rackBallsRemaining[this.spotIndex]! - 1,
+        );
+      }
+
+      const isMoney = this.isCurrentBallMoney();
       this.pendingOutcome = evaluateBasketballShot(input.shot, isMoney);
       this.parkBallAtSpot();
       this.powerPreview = 0;
+      this.grabProgress = 0;
       this.phase = 'flying';
       this.phaseTimer = 0;
       this.events.push({ type: 'BALL_SHOT', playerId: active.playerId, isMoneyBall: isMoney });
@@ -264,6 +358,17 @@ export class BasketballSportModule
   public step(dtSeconds: number): void {
     const dt = Math.min(0.05, Math.max(0, dtSeconds));
     if (dt <= 0) return;
+
+    if (this.phase === 'grabbing') {
+      this.phaseTimer += dt;
+      this.grabProgress = clamp(this.phaseTimer / BASKETBALL_CONSTANTS.GRAB_DURATION_S, 0, 1);
+      if (this.phaseTimer >= BASKETBALL_CONSTANTS.GRAB_DURATION_S) {
+        this.grabProgress = 1;
+        this.phase = 'holding';
+        this.phaseTimer = 0;
+      }
+      return;
+    }
 
     if (this.phase === 'flying') {
       this.phaseTimer += dt;
@@ -322,9 +427,10 @@ export class BasketballSportModule
 
   private advanceAfterShot(): void {
     this.phaseTimer = 0;
+    this.grabProgress = 0;
     if (this.ballInRack < BASKETBALL_CONSTANTS.BALLS_PER_RACK) {
       this.ballInRack++;
-      this.phase = 'aiming';
+      this.phase = 'ready';
       this.parkBallAtSpot();
       return;
     }
@@ -332,7 +438,7 @@ export class BasketballSportModule
     this.ballInRack = 1;
     if (this.spotIndex + 1 < BASKETBALL_SPOTS.length) {
       this.spotIndex++;
-      this.phase = 'aiming';
+      this.phase = 'ready';
       this.parkBallAtSpot();
       return;
     }
@@ -340,7 +446,9 @@ export class BasketballSportModule
     this.spotIndex = 0;
     if (this.activePlayerIndex + 1 < this.players.length) {
       this.activePlayerIndex++;
-      this.phase = 'aiming';
+      this.rackBallsRemaining = [3, 3, 3, 3, 3];
+      this.hoveredRackIndex = null;
+      this.phase = 'pick_money_rack';
       this.parkBallAtSpot();
       return;
     }
@@ -364,7 +472,11 @@ export class BasketballSportModule
       spotName: spot.name,
       spotPos: { x: spot.x, z: spot.z },
       ballInRack: this.ballInRack,
-      isMoneyBall: this.ballInRack === BASKETBALL_CONSTANTS.BALLS_PER_RACK,
+      isMoneyBall: this.isCurrentBallMoney(),
+      moneyRackIndex: active?.moneyRackIndex ?? null,
+      hoveredRackIndex: this.hoveredRackIndex,
+      grabProgress: this.grabProgress,
+      rackBallsRemaining: [...this.rackBallsRemaining] as [number, number, number, number, number],
       activePlayerIndex: this.activePlayerIndex,
       activePlayerId: active?.playerId ?? '',
       players: this.players.map((p) => ({ ...p, rackScores: [...p.rackScores] })),

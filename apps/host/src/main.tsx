@@ -291,6 +291,7 @@ async function bootstrap(): Promise<void> {
     hubCountdownGameId: null,
     hubToast: null,
     hubPointers: [],
+    basketballRackScreenPositions: [],
     leaderboard: [],
     leaderPlayerId: null,
     briefingGameId: initialGameId,
@@ -961,11 +962,13 @@ async function bootstrap(): Promise<void> {
         ? 'lobby'
         : bSnap.phase === 'game_over'
           ? 'game_over'
-          : bSnap.phase === 'aiming'
-            ? 'aiming'
-            : bSnap.phase === 'flying'
-              ? 'rolling'
-              : 'resetting';
+          : bSnap.phase === 'pick_money_rack'
+            ? 'picking'
+            : bSnap.phase === 'ready' || bSnap.phase === 'grabbing' || bSnap.phase === 'holding'
+              ? 'aiming'
+              : bSnap.phase === 'flying'
+                ? 'rolling'
+                : 'resetting';
     transport.sendCtrlToPeer(playerId, {
       type: 'TURN_STATE',
       v: PROTOCOL_VERSION,
@@ -974,10 +977,18 @@ async function bootstrap(): Promise<void> {
       activePlayerName: active.name,
       frame: bSnap.spotIndex + 1,
       roll: bSnap.ballInRack,
-      canThrow: hudState.mode === 'game' && bSnap.phase === 'aiming' && isMyTurn,
+      canThrow:
+        hudState.mode === 'game' &&
+        (bSnap.phase === 'pick_money_rack' ||
+          bSnap.phase === 'ready' ||
+          bSnap.phase === 'grabbing' ||
+          bSnap.phase === 'holding') &&
+        isMyTurn,
       phase: mappedPhase,
       totalScore: myScore?.totalScore ?? 0,
       lastCallout: bSnap.lastCallout ?? undefined,
+      moneyRackIndex: bSnap.moneyRackIndex ?? undefined,
+      isMoneyBall: bSnap.isMoneyBall,
     });
   };
 
@@ -1725,6 +1736,41 @@ async function bootstrap(): Promise<void> {
       pushTurnStateToPeer(playerId, snap);
     },
     onPointerPose: (playerId, pose) => {
+      // Allow active player to steer the gloved pointer hand during Basketball Money Rack pick!
+      if (
+        hudState.mode === 'game' &&
+        hudState.activeGameId === 'basketball' &&
+        basketballGame.getSnapshot().phase === 'pick_money_rack' &&
+        isActiveController(playerId)
+      ) {
+        const px = clamp(pose.x, 0.02, 0.98);
+        const py = clamp(pose.y, 0.02, 0.98);
+        const prev = basketballGame.getSnapshot().hoveredRackIndex;
+        const racks = basketballScene.getRackScreenPositions();
+        let bestIdx: number | null = null;
+        let bestDist = 0.14;
+        for (const r of racks) {
+          const d = Math.hypot(r.x - px, r.y - py);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = r.index;
+          }
+        }
+        pointerMap.set(playerId, {
+          x: px,
+          y: py,
+          tiltRad: pose.tiltRad,
+          visible: pose.visible,
+          hoveredGameId: null,
+          hoveredTarget: null,
+        });
+        syncPointersView();
+        basketballGame.applyInput({ type: 'HOVER_RACK', rackIndex: bestIdx });
+        if (bestIdx !== null && bestIdx !== prev) audio.playUiHover();
+        hudDirty = true;
+        return;
+      }
+
       if (hudState.mode !== 'hub') return;
       const prev = pointerMap.get(playerId);
       const hit = hitTestHubPoint(pose.x, pose.y);
@@ -1832,6 +1878,31 @@ async function bootstrap(): Promise<void> {
         pushTurnStateToPeer(playerId, game.getSnapshot());
         hudDirty = true;
       } else if (msg.type === 'HUB_CLICK') {
+        if (
+          hudState.mode === 'game' &&
+          hudState.activeGameId === 'basketball' &&
+          basketballGame.getSnapshot().phase === 'pick_money_rack' &&
+          isActiveController(playerId)
+        ) {
+          const racks = basketballScene.getRackScreenPositions();
+          let bestIdx: number | null = null;
+          let bestDist = 0.16;
+          for (const r of racks) {
+            const d = Math.hypot(r.x - msg.x, r.y - msg.y);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = r.index;
+            }
+          }
+          const chosen = bestIdx ?? basketballGame.getSnapshot().hoveredRackIndex;
+          if (chosen !== null) {
+            audio.unlock();
+            basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: chosen });
+            transport.sendCtrlToPeer(playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'calibrated' });
+            hudDirty = true;
+          }
+          return;
+        }
         if (hudState.mode !== 'hub') return;
         const hit = hitTestHubPoint(msg.x, msg.y);
         if (hit.hoveredTarget === 'prev-page') {
@@ -1906,6 +1977,20 @@ async function bootstrap(): Promise<void> {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'basketball' || !isActiveController(playerId)) return;
         audio.unlock();
         basketballGame.applyInput({ type: 'BASKETBALL_SHOT', shot: msg.shot });
+        hudDirty = true;
+      } else if (msg.type === 'BASKETBALL_SELECT_RACK') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'basketball' || !isActiveController(playerId)) return;
+        audio.unlock();
+        basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: msg.rackIndex });
+        transport.sendCtrlToPeer(playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'calibrated' });
+        hudDirty = true;
+      } else if (msg.type === 'BASKETBALL_GRAB') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'basketball' || !isActiveController(playerId)) return;
+        audio.unlock();
+        basketballGame.applyInput({ type: msg.holding ? 'GRAB_BALL' : 'DROP_BALL' });
+        if (msg.holding) {
+          transport.sendCtrlToPeer(playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'hold' });
+        }
         hudDirty = true;
       } else if (msg.type === 'CHAMBARA_ACTION') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'chambara' || !isActiveController(playerId)) return;
@@ -2139,7 +2224,12 @@ async function bootstrap(): Promise<void> {
     }
     if (hudState.activeGameId === 'basketball') {
       const bs = basketballGame.getSnapshot();
-      if (bs.phase !== 'aiming') return;
+      if (bs.phase === 'pick_money_rack') {
+        basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: bs.hoveredRackIndex ?? 4 });
+        hudDirty = true;
+        return;
+      }
+      if (bs.phase !== 'ready' && bs.phase !== 'grabbing' && bs.phase !== 'holding') return;
       const shot: BasketballShotPayload = {
         aimAngleRad: bs.aimAngleRad,
         power: clamp(powerNorm, 0.45, 0.98),
@@ -2356,6 +2446,11 @@ async function bootstrap(): Promise<void> {
       chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
       hudDirty = true;
     },
+    onSelectBasketballMoneyRack: (rackIndex: number) => {
+      audio.unlock();
+      basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex });
+      hudDirty = true;
+    },
   };
 
   // Keyboard debug controls (Bowling only)
@@ -2416,6 +2511,22 @@ async function bootstrap(): Promise<void> {
           playerId: pp.players[0].playerId,
           stroke: { aimX, power: 0.86, spin: aimX * 0.45, source: 'keyboard', clientTimestampMs: performance.now() },
         });
+        hudDirty = true;
+      }
+    }
+
+    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'basketball') {
+      const bs = basketballGame.getSnapshot();
+      if (!ev.repeat && bs.phase === 'pick_money_rack' && code.startsWith('Digit')) {
+        const num = Number(code.slice(5));
+        if (num >= 1 && num <= 5) {
+          basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: num - 1 });
+          hudDirty = true;
+          return;
+        }
+      }
+      if (!ev.repeat && code === 'Space' && bs.phase === 'ready') {
+        basketballGame.applyInput({ type: 'GRAB_BALL' });
         hudDirty = true;
       }
     }
@@ -2625,7 +2736,7 @@ async function bootstrap(): Promise<void> {
     }
     if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'basketball') {
       const bs = basketballGame.getSnapshot();
-      if (bs.phase === 'aiming') {
+      if (bs.phase === 'ready' || bs.phase === 'grabbing' || bs.phase === 'holding') {
         let da = 0;
         if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da += 0.6 * dt;
         if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da -= 0.6 * dt;
@@ -2885,9 +2996,12 @@ async function bootstrap(): Promise<void> {
         }
       }
       basketballScene.update(bSnap, dt);
+      if (bSnap.phase === 'pick_money_rack') {
+        hudState.basketballRackScreenPositions = basketballScene.getRackScreenPositions();
+      }
       broadcastActiveTurnState();
       hudRefreshAccum += dt;
-      if (hudDirty || hudRefreshAccum >= 0.25) {
+      if (hudDirty || hudRefreshAccum >= (bSnap.phase === 'pick_money_rack' ? 0.08 : 0.25)) {
         hudRefreshAccum = 0;
         hudDirty = false;
         hudState.telemetry = basketballScene.getTelemetry();
@@ -3322,6 +3436,17 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
     },
     getBasketballSnapshot: () => basketballGame.getSnapshot(),
+    selectBasketballMoneyRack: (rackIndex: number) => {
+      hudState.mode = 'game';
+      hudState.activeGameId = 'basketball';
+      hudState.qrModalOpen = false;
+      basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex });
+      hudDirty = true;
+    },
+    grabBasketball: () => {
+      basketballGame.applyInput({ type: 'GRAB_BALL' });
+      hudDirty = true;
+    },
     triggerBasketballShot: (shot?: Partial<BasketballShotPayload>) => {
       hudState.mode = 'game';
       hudState.activeGameId = 'basketball';

@@ -25,7 +25,7 @@ import {
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { ArcheryHud } from './ArcheryHud.js';
 import { BaseballHud } from './BaseballHud.js';
-import { BasketballHud } from './BasketballHud.js';
+import { BasketballHud, type BasketballRackScreenPos } from './BasketballHud.js';
 import { BoxingHud } from './BoxingHud.js';
 import { ChambaraHud } from './ChambaraHud.js';
 import { CurlingHud } from './CurlingHud.js';
@@ -74,6 +74,7 @@ export interface HostHudState {
   hubCountdownGameId: MinigameId | null;
   hubToast: string | null;
   hubPointers: HubPointerView[];
+  basketballRackScreenPositions: BasketballRackScreenPos[];
   leaderboard: PlayerWinRecord[];
   leaderPlayerId: string | null;
   // Pre-game briefing & vote-to-exit state
@@ -102,6 +103,7 @@ export interface HostHudActions {
   onStartNewMatch: () => void;
   onQuickThrow: () => void;
   onAdvanceChambaraBracket?: () => void;
+  onSelectBasketballMoneyRack?: (rackIndex: number) => void;
 }
 
 function getCalloutStyle(callout: BowlingCallout): { border: string; text: string; sub?: string } {
@@ -381,12 +383,15 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.basketballSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        pointers={state.hubPointers}
+        rackScreenPositions={state.basketballRackScreenPositions}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
-        shotPower={state.keyboardPower}
         exitVoteCount={state.exitVoteCount}
         exitVoteTotal={state.exitVoteTotal}
+        onSelectMoneyRack={(idx) => actions.onSelectBasketballMoneyRack?.(idx)}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
