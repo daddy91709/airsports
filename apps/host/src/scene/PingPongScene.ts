@@ -52,6 +52,7 @@ export class PingPongScene {
   private heroBodyMat: THREE.MeshStandardMaterial;
   private heroLimbMat: THREE.MeshStandardMaterial;
   private heroEyeMat: THREE.MeshStandardMaterial;
+  private heroDepthMesh: THREE.Mesh;
   private heroBodyMesh: THREE.Mesh;
   private heroLimbs: THREE.InstancedMesh;
   private heroExtremities: THREE.InstancedMesh;
@@ -145,6 +146,16 @@ export class PingPongScene {
       opacity: 0.36,
       depthWrite: false,
     });
+    const heroDepthMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      transparent: true,
+      polygonOffset: true,
+      polygonOffsetFactor: 0.5,
+      polygonOffsetUnits: 1,
+    });
+    this.heroDepthMesh = new THREE.Mesh(charCache.getGeometry('pizza'), heroDepthMat);
+    this.heroDepthMesh.renderOrder = 4;
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
     this.heroBodyMesh.renderOrder = 5;
     this.heroLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 10), this.heroLimbMat, 8);
@@ -154,10 +165,11 @@ export class PingPongScene {
     this.heroLimbs.renderOrder = 5;
     this.heroExtremities.renderOrder = 5;
     this.heroEyes.renderOrder = 5;
+    this.heroEyes.visible = false;
     this.heroLimbs.frustumCulled = false;
     this.heroExtremities.frustumCulled = false;
     this.heroEyes.frustumCulled = false;
-    this.scene.add(this.heroBodyMesh, this.heroLimbs, this.heroExtremities, this.heroEyes);
+    this.scene.add(this.heroDepthMesh, this.heroBodyMesh, this.heroLimbs, this.heroExtremities, this.heroEyes);
 
     // 2. Opaque Opponent (Player 1 / AI) + Lightweight low-poly spectators
     this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
@@ -177,7 +189,10 @@ export class PingPongScene {
       this.npcBodyGroups.set(cid, { mesh: im, slots });
     }
     this.unsubChars = charCache.subscribe((cid, geo) => {
-      if (this.playerCharIds[0] === cid) this.heroBodyMesh.geometry = geo;
+      if (this.playerCharIds[0] === cid) {
+        this.heroDepthMesh.geometry = geo;
+        this.heroBodyMesh.geometry = geo;
+      }
       if (this.playerCharIds[1] === cid) this.oppMesh.geometry = geo;
     });
 
@@ -314,8 +329,12 @@ export class PingPongScene {
       if (p.characterId !== this.playerCharIds[idx]) {
         this.playerCharIds[idx] = p.characterId;
         const geo = this.charCache.getGeometry(p.characterId);
-        if (idx === 0) this.heroBodyMesh.geometry = geo;
-        else this.oppMesh.geometry = geo;
+        if (idx === 0) {
+          this.heroDepthMesh.geometry = geo;
+          this.heroBodyMesh.geometry = geo;
+        } else {
+          this.oppMesh.geometry = geo;
+        }
       }
       if (this.leaderPlayerId && p.playerId === this.leaderPlayerId) crownIdx = idx;
 
@@ -342,6 +361,9 @@ export class PingPongScene {
         pose,
       );
       if (idx === 0) {
+        this.heroDepthMesh.position.copy(pose.bodyPos);
+        this.heroDepthMesh.quaternion.copy(pose.bodyQuat);
+        this.heroDepthMesh.scale.copy(pose.bodyScale);
         this.heroBodyMesh.position.copy(pose.bodyPos);
         this.heroBodyMesh.quaternion.copy(pose.bodyQuat);
         this.heroBodyMesh.scale.copy(pose.bodyScale);

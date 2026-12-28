@@ -78,6 +78,7 @@ export class ChambaraScene {
   private fighterBodyMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   private fighterLimbMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   private fighterEyeMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+  private fighterDepthMeshes: [THREE.Mesh, THREE.Mesh];
   private fighterMeshes: [THREE.Mesh, THREE.Mesh];
   private fighterLimbs: [THREE.InstancedMesh, THREE.InstancedMesh];
   private fighterExtremities: [THREE.InstancedMesh, THREE.InstancedMesh];
@@ -217,6 +218,18 @@ export class ChambaraScene {
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
     ];
 
+    const fighterDepthMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      transparent: true,
+      polygonOffset: true,
+      polygonOffsetFactor: 0.5,
+      polygonOffsetUnits: 1,
+    });
+    this.fighterDepthMeshes = [
+      new THREE.Mesh(charCache.getGeometry('pizza'), fighterDepthMat),
+      new THREE.Mesh(charCache.getGeometry('onigiri'), fighterDepthMat),
+    ];
     this.fighterMeshes = [
       new THREE.Mesh(charCache.getGeometry('pizza'), this.fighterBodyMats[0]),
       new THREE.Mesh(charCache.getGeometry('onigiri'), this.fighterBodyMats[1]),
@@ -234,10 +247,13 @@ export class ChambaraScene {
       new THREE.InstancedMesh(eyeGeo, this.fighterEyeMats[1], 2),
     ];
     for (let i = 0; i < 2; i++) {
+      this.fighterDepthMeshes[i]!.renderOrder = 4;
+      this.fighterDepthMeshes[i]!.visible = false;
       this.fighterLimbs[i]!.frustumCulled = false;
       this.fighterExtremities[i]!.frustumCulled = false;
       this.fighterEyes[i]!.frustumCulled = false;
       this.scene.add(
+        this.fighterDepthMeshes[i]!,
         this.fighterMeshes[i]!,
         this.fighterLimbs[i]!,
         this.fighterExtremities[i]!,
@@ -293,8 +309,14 @@ export class ChambaraScene {
       this.npcBodyGroups.set(cid, { mesh: im, slots });
     }
     this.unsubChars = charCache.subscribe((cid, geo) => {
-      if (this.fighterCharIds[0] === cid) this.fighterMeshes[0].geometry = geo;
-      if (this.fighterCharIds[1] === cid) this.fighterMeshes[1].geometry = geo;
+      if (this.fighterCharIds[0] === cid) {
+        this.fighterDepthMeshes[0].geometry = geo;
+        this.fighterMeshes[0].geometry = geo;
+      }
+      if (this.fighterCharIds[1] === cid) {
+        this.fighterDepthMeshes[1].geometry = geo;
+        this.fighterMeshes[1].geometry = geo;
+      }
     });
 
     const npcUnitCyl = new THREE.CylinderGeometry(1, 1, 1, 6);
@@ -347,10 +369,12 @@ export class ChambaraScene {
       mat.depthWrite = depthWrite;
       mat.needsUpdate = true;
     }
+    this.fighterDepthMeshes[idx].visible = translucent;
     this.fighterMeshes[idx].renderOrder = order;
     this.fighterLimbs[idx].renderOrder = order;
     this.fighterExtremities[idx].renderOrder = order;
     this.fighterEyes[idx].renderOrder = order;
+    this.fighterEyes[idx].visible = !translucent;
 
     if (crownTargetIdx === idx) {
       this.crownMesh.visible = !translucent;
@@ -573,7 +597,9 @@ export class ChambaraScene {
       const st = this.swordStates[idx]!;
       if (f.characterId !== this.fighterCharIds[idx]) {
         this.fighterCharIds[idx] = f.characterId;
-        this.fighterMeshes[idx]!.geometry = this.charCache.getGeometry(f.characterId);
+        const geo = this.charCache.getGeometry(f.characterId);
+        this.fighterDepthMeshes[idx]!.geometry = geo;
+        this.fighterMeshes[idx]!.geometry = geo;
       }
       const themeHex = getThemeColorById(f.themeColor).hex;
       this.swordMats[idx]!.color.set(themeHex);
@@ -769,6 +795,10 @@ export class ChambaraScene {
         }
       }
 
+      const depthMesh = this.fighterDepthMeshes[idx]!;
+      depthMesh.position.copy(pose.bodyPos);
+      depthMesh.quaternion.copy(pose.bodyQuat);
+      depthMesh.scale.copy(pose.bodyScale);
       const bodyMesh = this.fighterMeshes[idx]!;
       bodyMesh.position.copy(pose.bodyPos);
       bodyMesh.quaternion.copy(pose.bodyQuat);

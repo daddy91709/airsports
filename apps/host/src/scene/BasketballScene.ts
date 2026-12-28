@@ -67,6 +67,7 @@ export class BasketballScene {
   private heroBodyMat: THREE.MeshStandardMaterial;
   private heroLimbMat: THREE.MeshStandardMaterial;
   private heroEyeMat: THREE.MeshStandardMaterial;
+  private heroDepthMesh: THREE.Mesh;
   private heroBodyMesh: THREE.Mesh;
   private heroLimbs: THREE.InstancedMesh;
   private heroExtremities: THREE.InstancedMesh;
@@ -195,6 +196,17 @@ export class BasketballScene {
     this.heroLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
     this.heroEyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 });
 
+    const heroDepthMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      transparent: true,
+      polygonOffset: true,
+      polygonOffsetFactor: 0.5,
+      polygonOffsetUnits: 1,
+    });
+    this.heroDepthMesh = new THREE.Mesh(charCache.getGeometry('pizza'), heroDepthMat);
+    this.heroDepthMesh.renderOrder = 4;
+    this.heroDepthMesh.visible = false;
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
     this.heroLimbs = new THREE.InstancedMesh(heroCyl, this.heroLimbMat, 8);
     this.heroExtremities = new THREE.InstancedMesh(heroSphere, this.heroLimbMat, 4);
@@ -202,7 +214,7 @@ export class BasketballScene {
     this.heroLimbs.frustumCulled = false;
     this.heroExtremities.frustumCulled = false;
     this.heroEyes.frustumCulled = false;
-    this.scene.add(this.heroBodyMesh, this.heroLimbs, this.heroExtremities, this.heroEyes);
+    this.scene.add(this.heroDepthMesh, this.heroBodyMesh, this.heroLimbs, this.heroExtremities, this.heroEyes);
 
     this.heroCrownMesh = new THREE.Mesh(
       createGoldenCrownGeometry(),
@@ -226,7 +238,10 @@ export class BasketballScene {
       this.npcBodyGroups.set(cid, { mesh: im, slots });
     }
     this.unsubChars = charCache.subscribe((cid, geo) => {
-      if (this.activeHeroCharId === cid) this.heroBodyMesh.geometry = geo;
+      if (this.activeHeroCharId === cid) {
+        this.heroDepthMesh.geometry = geo;
+        this.heroBodyMesh.geometry = geo;
+      }
     });
 
     const npcUnitCyl = new THREE.CylinderGeometry(1, 1, 1, 6);
@@ -273,7 +288,7 @@ export class BasketballScene {
   }
 
   private setHeroGhostMode(translucent: boolean, showCrown: boolean): void {
-    const opacity = translucent ? 0.24 : 1.0;
+    const opacity = translucent ? 0.28 : 1.0;
     const depthWrite = !translucent;
     const order = translucent ? 5 : 0;
     for (const mat of [this.heroBodyMat, this.heroLimbMat, this.heroEyeMat]) {
@@ -282,10 +297,12 @@ export class BasketballScene {
       mat.depthWrite = depthWrite;
       mat.needsUpdate = true;
     }
+    this.heroDepthMesh.visible = translucent;
     this.heroBodyMesh.renderOrder = order;
     this.heroLimbs.renderOrder = order;
     this.heroExtremities.renderOrder = order;
     this.heroEyes.renderOrder = order;
+    this.heroEyes.visible = !translucent;
     this.heroCrownMesh.visible = showCrown && !translucent;
   }
 
@@ -422,7 +439,9 @@ export class BasketballScene {
     const desiredChar = active?.characterId ?? 'pizza';
     if (desiredChar !== this.activeHeroCharId) {
       this.activeHeroCharId = desiredChar;
-      this.heroBodyMesh.geometry = this.charCache.getGeometry(desiredChar);
+      const geo = this.charCache.getGeometry(desiredChar);
+      this.heroDepthMesh.geometry = geo;
+      this.heroBodyMesh.geometry = geo;
     }
 
     // Active ball material: bright gleaming gold for Money Ball!
@@ -488,6 +507,9 @@ export class BasketballScene {
       },
       this.heroPose,
     );
+    this.heroDepthMesh.position.copy(this.heroPose.bodyPos);
+    this.heroDepthMesh.quaternion.copy(this.heroPose.bodyQuat);
+    this.heroDepthMesh.scale.copy(this.heroPose.bodyScale);
     this.heroBodyMesh.position.copy(this.heroPose.bodyPos);
     this.heroBodyMesh.quaternion.copy(this.heroPose.bodyQuat);
     this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
