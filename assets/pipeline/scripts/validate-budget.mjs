@@ -120,7 +120,29 @@ async function main() {
     );
   }
 
-  // 2. Validate all 8 sculpted Blender food characters (if directory exists)
+  // 2. Validate Darts GLBs (optional until generated)
+  for (const [fname, maxBytes, maxTris] of [
+    ['dartboard.glb', 260 * 1024, 6500],
+    ['dart.glb', 80 * 1024, 1500],
+  ]) {
+    const fpath = path.join(ASSETS_DIR, fname);
+    if (!fs.existsSync(fpath)) continue;
+    const info = await inspectGlb(io, fpath);
+    if (info.sizeBytes > maxBytes) {
+      failures.push(`${fname} size ${(info.sizeBytes / 1024).toFixed(1)} KB > ${maxBytes / 1024} KB`);
+    }
+    if (info.triangles > maxTris) {
+      failures.push(`${fname} tris ${info.triangles} > ${maxTris}`);
+    }
+    if (!info.hasColor0) {
+      failures.push(`${fname} missing COLOR_0 vertex colors`);
+    }
+    console.log(
+      `[validate-budget] ${fname} -> ${(info.sizeBytes / 1024).toFixed(1)} KB, ${info.triangles} tris, color0=${info.hasColor0}, bbox=(${info.widthX.toFixed(3)} x ${info.heightY.toFixed(3)} x ${info.depthZ.toFixed(3)} m)`,
+    );
+  }
+
+  // 3. Validate all 8 sculpted Blender food characters (if directory exists)
   const charDir = path.join(ASSETS_DIR, 'characters');
   if (fs.existsSync(charDir)) {
     for (const id of REQUIRED_CHARACTERS) {

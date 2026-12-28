@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { DARTS_CONSTANTS, scoreDartHit } from './darts-scoring.js';
+import { DartsSportModule } from './darts-module.js';
+
+describe('Darts scoring & SportModule', () => {
+  it('scores regulation polar sectors accurately', () => {
+    expect(scoreDartHit(0, 0).score).toBe(50);
+    expect(scoreDartHit(0, 0).ring).toBe('bullseye');
+
+    expect(scoreDartHit(0.012, 0).score).toBe(25);
+    expect(scoreDartHit(0.012, 0).ring).toBe('outer_bull');
+
+    // Top 12 o'clock triple ring = T20 (60)
+    const t20 = scoreDartHit(0, 0.101);
+    expect(t20.score).toBe(60);
+    expect(t20.label).toBe('T20');
+
+    // Right 3 o'clock double ring = D6 (12)
+    const d6 = scoreDartHit(0.164, 0);
+    expect(d6.score).toBe(12);
+    expect(d6.label).toBe('D6');
+
+    // Bottom 6 o'clock single = 3
+    const s3 = scoreDartHit(0, -0.05);
+    expect(s3.score).toBe(3);
+    expect(s3.multiplier).toBe(1);
+
+    // Outside double ring = MISS
+    expect(scoreDartHit(0.20, 0).score).toBe(0);
+    expect(scoreDartHit(0.20, 0).ring).toBe('miss');
+  });
+
+  it('throws 3 darts, triggers 180!, rotates players, and finishes cleanly', async () => {
+    const darts = new DartsSportModule();
+    await darts.init({
+      maxRounds: 1,
+      players: [
+        { playerId: 'p1', name: 'Luca', characterId: 'pizza', themeColor: 'sky' },
+        { playerId: 'p2', name: 'Elena', characterId: 'burger', themeColor: 'coral' },
+      ],
+    });
+
+    // P1 throws three exact T20s -> 180!
+    for (let d = 0; d < 3; d++) {
+      darts.applyInput({
+        type: 'DART_RELEASE',
+        release: {
+          aimX: 0,
+          aimY: 0.101,
+          power: 0.74, // neutral vertical bias -> dead center on T20
+          stability: 0.95,
+          source: 'keyboard',
+          clientTimestampMs: d * 1000,
+        },
+      });
+      for (let i = 0; i < 55; i++) darts.step(0.02);
+    }
+
+    const afterP1 = darts.getSnapshot();
+    expect(afterP1.players[0]?.totalScore).toBe(180);
+    expect(afterP1.lastCallout).toBe('180!');
+    expect(afterP1.phase).toBe('turn_end');
+
+    // Wait past turn_end timer -> rotates to P2 with cleared board
+    for (let i = 0; i < 40; i++) darts.step(0.05);
+    const p2Turn = darts.getSnapshot();
+    expect(p2Turn.activePlayerId).toBe('p2');
+    expect(p2Turn.stuckDarts).toHaveLength(0);
+
+    // P2 throws three bullseyes -> 150
+    for (let d = 0; d < 3; d++) {
+      darts.applyInput({
+        type: 'DART_RELEASE',
+        release: {
+          aimX: 0,
+          aimY: 0,
+          power: 0.74,
+          stability: 0.95,
+          source: 'keyboard',
+          clientTimestampMs: 4000 + d * 1000,
+        },
+      });
+      for (let i = 0; i < 55; i++) darts.step(0.02);
+    }
+    for (let i = 0; i < 40; i++) darts.step(0.05);
+
+    const endSnap = darts.getSnapshot();
+    expect(endSnap.phase).toBe('game_over');
+    expect(endSnap.players[1]?.totalScore).toBe(150);
+    expect(DARTS_CONSTANTS.MAX_ROUNDS).toBe(5);
+  });
+});

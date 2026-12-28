@@ -20,10 +20,10 @@ import {
   buildAlleyEnvironment,
   type AlleyStaticBuild,
 } from './alleyEnvironment.js';
+import { CharacterAssetCache } from './characterAssets.js';
 import {
   CharacterPoseSolver,
   composeLimbSegmentMatrix,
-  createAllFoodGeometries,
   createGoldenCrownGeometry,
   createSharedEyeballGeometry,
   getCharacterAnchor,
@@ -255,7 +255,7 @@ export class BowlingScene {
   private pinsetterTableInstanced!: THREE.InstancedMesh;
   private neighborBallsInstanced!: THREE.InstancedMesh;
   private readonly standardRack = getStandardPinRack();
-  private loadedCharacterGlbs = new Set<CharacterId>();
+  private charCache: CharacterAssetCache;
   private trailLine!: THREE.Line;
   private trailPositions!: Float32Array;
   private aimGuideLine!: THREE.Line;
@@ -326,26 +326,36 @@ export class BowlingScene {
   private resizeObserver: ResizeObserver;
   private laneTex!: THREE.CanvasTexture;
 
-  constructor(private readonly container: HTMLElement) {
+  constructor(
+    private readonly container: HTMLElement,
+    sharedRenderer?: THREE.WebGLRenderer,
+    sharedCharCache?: CharacterAssetCache,
+  ) {
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = Array.from({ length: TOTAL_CHARACTERS - 1 }, () =>
       this.poseSolver.createOutput(),
     );
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-      alpha: false,
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(
-      container.clientWidth || window.innerWidth,
-      container.clientHeight || window.innerHeight,
-    );
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
-    container.appendChild(this.renderer.domElement);
+    if (sharedRenderer) {
+      this.renderer = sharedRenderer;
+    } else {
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+        alpha: false,
+      });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setSize(
+        container.clientWidth || window.innerWidth,
+        container.clientHeight || window.innerHeight,
+      );
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.12;
+      container.appendChild(this.renderer.domElement);
+    }
+
+    this.charCache = sharedCharCache ?? new CharacterAssetCache();
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#111930');
@@ -369,7 +379,7 @@ export class BowlingScene {
     this.buildParticles();
 
     void this.tryLoadOptimizedPinGlb();
-    void this.tryLoadBlenderCharacterGlbs();
+    this.charCache.loadAllBlenderGlbs();
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -513,7 +523,16 @@ export class BowlingScene {
   }
 
   private buildCharactersAndNpcs(): void {
-    this.foodGeos = createAllFoodGeometries();
+    this.foodGeos = this.charCache.getGeometries();
+    this.charCache.subscribe((cid, geo) => {
+      if (this.activeHeroCharId === cid) {
+        this.heroBodyMesh.geometry = geo;
+      }
+      const npcGroup = this.npcBodyGroups.get(cid);
+      if (npcGroup) {
+        npcGroup.mesh.geometry = geo;
+      }
+    });
     this.foodMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.34,
@@ -626,67 +645,8 @@ export class BowlingScene {
     }
   }
 
-  private async tryLoadBlenderCharacterGlbs(): Promise<void> {
-    const loader = new GLTFLoader();
-    await Promise.all(
-      CHARACTER_CATALOG.map(async (spec) => {
-        const url = `/assets/characters/${spec.id}.glb`;
-        try {
-          const gltf = await loader.loadAsync(url);
-          const parts: THREE.BufferGeometry[] = [];
-          gltf.scene.traverse((obj) => {
-            if (obj instanceof THREE.Mesh && obj.geometry) {
-              // Keep Blender's exported indexed mesh & smooth vertex normals intact.
-              const g = obj.geometry.clone();
-              if (!g.getAttribute('color')) {
-                g.dispose();
-                return;
-              }
-              g.deleteAttribute('uv');
-              if (!g.getAttribute('normal')) {
-                g.computeVertexNormals();
-              }
-              parts.push(g);
-            }
-          });
-          if (parts.length === 0) return;
-          let finalGeo: THREE.BufferGeometry | null;
-          if (parts.length === 1) {
-            finalGeo = parts[0]!;
-          } else {
-            // Only un-index when merging multiple primitives; exported normals stay preserved.
-            const mergeInputs = parts.map((p) => {
-              if (!p.index) return p;
-              const ni = p.toNonIndexed();
-              p.dispose();
-              return ni;
-            });
-            finalGeo = mergeGeometries(mergeInputs, false);
-            for (const p of mergeInputs) p.dispose();
-          }
-          if (!finalGeo) return;
-          finalGeo.computeBoundingSphere();
-
-          const oldGeo = this.foodGeos[spec.id];
-          this.foodGeos[spec.id] = finalGeo;
-          if (this.activeHeroCharId === spec.id) {
-            this.heroBodyMesh.geometry = finalGeo;
-          }
-          const npcGroup = this.npcBodyGroups.get(spec.id);
-          if (npcGroup) {
-            npcGroup.mesh.geometry = finalGeo;
-          }
-          oldGeo.dispose();
-          this.loadedCharacterGlbs.add(spec.id);
-        } catch {
-          // Procedural fallback geometry stays seamlessly active if GLB is unavailable
-        }
-      }),
-    );
-  }
-
   public getLoadedCharacterGlbs(): CharacterId[] {
-    return Array.from(this.loadedCharacterGlbs);
+    return this.charCache.getLoadedIds();
   }
 
   private buildTrailAndAimGuide(): void {

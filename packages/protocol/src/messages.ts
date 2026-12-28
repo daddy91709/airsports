@@ -56,6 +56,19 @@ export interface BowlReleasePayload {
 /**
  * Unordered, unreliable 30-60Hz IMU aim/pose stream (`imu` DataChannel or WS relay).
  */
+export interface DartReleasePayload {
+  /** Horizontal board offset in meters (-0.26..+0.26, 0 = bullseye). */
+  aimX: number;
+  /** Vertical board offset in meters (-0.26..+0.26, 0 = bullseye). */
+  aimY: number;
+  /** Normalized flick power (0.25..1.0; ~0.72 hits dead-on aimed height). */
+  power: number;
+  /** Throw steadiness factor (0 = shaky, 1 = locked steady). */
+  stability: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -65,8 +78,10 @@ export interface ImuAimPoseMessage {
   phase: ControllerPhase;
   /** Normalized lane lateral offset (-1..1, mapped to lane width by host). */
   lateralOffset: number;
-  /** Aim angle in radians (-0.35..0.35). */
+  /** Aim angle in radians (-0.35..0.35) or normalized X aim in Darts. */
   aimYaw: number;
+  /** Optional vertical aim offset (-1..1) used by Darts. */
+  aimY?: number;
   /** Filtered pitch angle in radians. */
   pitch: number;
   /** Filtered roll angle in radians (wrist tilt / spin preview). */
@@ -114,6 +129,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       release: BowlReleasePayload;
+    }
+  | {
+      type: 'DART_RELEASE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      release: DartReleasePayload;
     }
   | {
       type: 'UI_ACTION';
@@ -190,6 +211,7 @@ export type CtrlMessage =
   | {
       type: 'TURN_STATE';
       v: typeof PROTOCOL_VERSION;
+      sportId?: MinigameId;
       activePlayerId: string;
       activePlayerName: string;
       frame: number;
@@ -198,6 +220,15 @@ export type CtrlMessage =
       phase: 'lobby' | 'aiming' | 'rolling' | 'settling' | 'resetting' | 'game_over';
       totalScore: number;
       lastCallout?: string;
+      round?: number;
+      maxRounds?: number;
+      dartInTurn?: number;
+      turnScore?: number;
+      hole?: number;
+      maxHoles?: number;
+      par?: number;
+      strokes?: number;
+      distanceToCupM?: number;
     }
   | {
       type: 'HAPTIC';
@@ -370,6 +401,7 @@ export function isPointerPoseMessage(value: unknown): value is PointerPoseMessag
 const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'CALIBRATED',
   'BOWL_RELEASE',
+  'DART_RELEASE',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

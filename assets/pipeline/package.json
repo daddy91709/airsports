@@ -7,6 +7,7 @@
     "generate": "node scripts/generate-procedural-glb.mjs",
     "generate:blender:pin": ".venv/bin/python scripts/bowling_pin.py",
     "generate:blender:characters": ".venv/bin/python scripts/generate_food_characters.py",
+    "generate:blender:darts": ".venv/bin/python scripts/generate_darts_assets.py",
     "optimize": "node scripts/optimize.mjs",
     "validate": "node scripts/validate-budget.mjs"
   },

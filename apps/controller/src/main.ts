@@ -7,6 +7,7 @@ import {
   type BowlReleasePayload,
   type CharacterId,
   type CtrlMessage,
+  type DartReleasePayload,
   type HostMode,
   type MinigameId,
   type ThemeColorId,
@@ -21,6 +22,7 @@ import {
 } from '@airsports/protocol';
 import {
   HoldToBowlEngine,
+  HoldToDartEngine,
   PointerTracker,
   detectMotionPlatform,
   detectRotationRateOrder,
@@ -165,6 +167,7 @@ const savedPrefs = loadUserPreferences();
 const platform = detectMotionPlatform(navigator.userAgent);
 const rotationRateOrder = detectRotationRateOrder(navigator.userAgent);
 const motionEngine = new HoldToBowlEngine({ platform, rotationRateOrder });
+const dartEngine = new HoldToDartEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -422,6 +425,7 @@ const transport = new ControllerTransport({
   onCtrlMessage: (msg: CtrlMessage) => {
     if (msg.type === 'HUB_STATE') {
       const prevMode = state.hub.mode;
+      const prevGame = state.hub.activeGameId;
       const prevIsHost = state.hub.isHost;
       const prevMyVote = state.hub.myVote;
       state.hub = {
@@ -445,9 +449,14 @@ const transport = new ControllerTransport({
         exitVoteTotal: msg.exitVoteTotal,
         myExitVote: msg.myExitVote,
       };
-      if (state.screen === 'play' && (prevMode !== msg.mode || prevIsHost !== msg.isHost)) {
+      if (
+        state.screen === 'play' &&
+        (prevMode !== msg.mode || prevGame !== msg.activeGameId || prevIsHost !== msg.isHost)
+      ) {
         if (msg.mode === 'hub') {
           pointerTracker.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'darts') {
+          dartEngine.recenter();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -643,6 +652,45 @@ function attachMotionListener(): void {
       orientationDeg: latestOrientationDeg,
       holdButton: state.holding && state.canThrow,
     };
+
+    if (state.hub.activeGameId === 'darts') {
+      const dout = dartEngine.processRawSample(sample);
+      state.aimYaw = dout.normX;
+      state.swingProgress = dout.powerPreview;
+      if (dout.fumbled) {
+        haptics.trigger('fumble');
+        state.callout = 'Flick forward firmly!';
+      }
+      if (dout.release) {
+        haptics.trigger('release');
+        state.holding = false;
+        transport.sendCtrl({
+          type: 'DART_RELEASE',
+          v: PROTOCOL_VERSION,
+          release: dout.release,
+        });
+      }
+      const nowD = performance.now();
+      if (nowD - lastImuSendMs >= 26) {
+        lastImuSendMs = nowD;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowD,
+          phase: dout.phase,
+          lateralOffset: 0,
+          aimYaw: dout.normX,
+          aimY: dout.normY,
+          pitch: 0,
+          roll: 0,
+          swingProgress: dout.powerPreview,
+          spinHint: 0,
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
 
     const out = motionEngine.processRawSample(sample);
     state.calibrated = out.calibrated;
@@ -943,6 +991,52 @@ function updateDynamicHud(): void {
         : `✅ I'M READY! (${state.hub.briefingReadyCount}/${state.hub.briefingTotalPlayers})`;
     }
     syncExitButtonDom();
+
+  if (state.hub.activeGameId === 'darts') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `${state.frame}/5`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `Dart ${state.roll || 1}/3`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const dot = document.getElementById('dart-cursor-dot');
+    if (dot) {
+      const aim = dartEngine.getAim();
+      dot.style.left = `${(0.5 + aim.normX * 0.44) * 100}%`;
+      dot.style.top = `${(0.5 - aim.normY * 0.44) * 100}%`;
+    }
+    const pad = document.getElementById('dart-pad');
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (pad && padBig && padHint) {
+      const waitingOther = Boolean(
+        state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId,
+      );
+      pad.classList.toggle('active', state.holding);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'DARTS COMPLETE!';
+        padHint.textContent = `Final Score: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        pad.style.opacity = '0.62';
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S TURN`;
+        padHint.textContent = 'Watch the board — your darts are next!';
+      } else if (state.holding) {
+        pad.style.opacity = '1';
+        padBig.textContent = 'AIM LOCKED • FLICK!';
+        padHint.textContent = 'Flick forward toward the board & release!';
+      } else {
+        pad.style.opacity = '1';
+        padBig.textContent = state.inputMode === 'imu' ? 'HOLD & FLICK DART' : 'DRAG & TAP TO THROW';
+        padHint.textContent =
+          state.inputMode === 'imu'
+            ? 'Point to aim crosshair • Hold & flick to throw!'
+            : 'Drag thumb to aim • Tap / lift to throw dart!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
     return;
   }
 
@@ -951,6 +1045,52 @@ function updateDynamicHud(): void {
   }
 
   syncExitButtonDom();
+
+  if (state.hub.activeGameId === 'darts') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `${state.frame}/5`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `Dart ${state.roll || 1}/3`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const dot = document.getElementById('dart-cursor-dot');
+    if (dot) {
+      const aim = dartEngine.getAim();
+      dot.style.left = `${(0.5 + aim.normX * 0.44) * 100}%`;
+      dot.style.top = `${(0.5 - aim.normY * 0.44) * 100}%`;
+    }
+    const pad = document.getElementById('dart-pad');
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (pad && padBig && padHint) {
+      const waitingOther = Boolean(
+        state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId,
+      );
+      pad.classList.toggle('active', state.holding);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'DARTS COMPLETE!';
+        padHint.textContent = `Final Score: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        pad.style.opacity = '0.62';
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S TURN`;
+        padHint.textContent = 'Watch the board — your darts are next!';
+      } else if (state.holding) {
+        pad.style.opacity = '1';
+        padBig.textContent = 'AIM LOCKED • FLICK!';
+        padHint.textContent = 'Flick forward toward the board & release!';
+      } else {
+        pad.style.opacity = '1';
+        padBig.textContent = state.inputMode === 'imu' ? 'HOLD & FLICK DART' : 'DRAG & TAP TO THROW';
+        padHint.textContent =
+          state.inputMode === 'imu'
+            ? 'Point to aim crosshair • Hold & flick to throw!'
+            : 'Drag thumb to aim • Tap / lift to throw dart!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
 
   const fVal = document.getElementById('stat-frame');
   if (fVal) fVal.textContent = `${state.frame}/10`;
@@ -1514,6 +1654,152 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'darts') {
+    const aim = dartEngine.getAim();
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Round</div><div id="stat-frame" class="v">${state.frame}/5</div></div>
+          <div class="stat"><div class="k">Dart</div><div id="stat-roll" class="v">Dart ${state.roll}/3</div></div>
+          <div class="stat"><div class="k">Score</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="dart-pad" class="pointer-pad" role="button" aria-label="Darts Aim & Throw Pad">
+          <div style="position:relative;width:136px;height:136px;border-radius:999px;border:3px solid rgba(251,191,36,0.55);background:radial-gradient(circle,#dc2626 0 12%,#16a34a 12% 24%,#1e293b 24% 62%,#dc2626 62% 72%,#0f172a 72%);margin-bottom:10px;pointer-events:none;">
+            <div id="dart-cursor-dot" class="pointer-cursor-dot" style="left:${(0.5 + aim.normX * 0.44) * 100}%;top:${(0.5 - aim.normY * 0.44) * 100}%;width:18px;height:18px;"></div>
+          </div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">${state.inputMode === 'imu' ? 'HOLD &amp; FLICK DART' : 'DRAG &amp; TAP TO THROW'}</div>
+          <div id="pad-hint" class="pad-hint">Point to aim crosshair • Hold &amp; flick to throw!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr;">
+          <button id="dart-center-btn" class="btn secondary small">Center Aim</button>
+          <button id="dart-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch Pad' : 'IMU Flick'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('dart-center-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      dartEngine.recenter();
+      transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' });
+      updateDynamicHud();
+    });
+    document.getElementById('dart-mode-btn')?.addEventListener('click', async () => {
+      haptics.unlock();
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else {
+        const perm = await requestMotionPermissionsIfNeeded();
+        if (perm === 'granted') {
+          state.inputMode = 'imu';
+          saveUserPreferences({ inputMode: 'imu' });
+          attachMotionListener();
+          dartEngine.recenter();
+        }
+      }
+      render();
+    });
+    const dPad = document.getElementById('dart-pad');
+    if (dPad) {
+      let dragging = false;
+      dPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (!state.canThrow) return;
+        dPad.setPointerCapture(ev.pointerId);
+        if (state.inputMode === 'imu') {
+          state.holding = true;
+          haptics.trigger('hold');
+        } else {
+          dragging = true;
+          const r = dPad.getBoundingClientRect();
+          const nx = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -1, 1);
+          const ny = clamp(1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2, -1, 1);
+          dartEngine.setManualAim(nx, ny);
+          transport.sendImu({
+            type: 'IMU_AIM_POSE',
+            v: PROTOCOL_VERSION,
+            seq: ++imuSeq,
+            t: performance.now(),
+            phase: 'aiming',
+            lateralOffset: 0,
+            aimYaw: nx,
+            aimY: ny,
+            pitch: 0,
+            roll: 0,
+            swingProgress: 0,
+            spinHint: 0,
+          });
+        }
+        updateDynamicHud();
+      });
+      dPad.addEventListener('pointermove', (ev) => {
+        if (!dragging || state.inputMode !== 'touch') return;
+        const r = dPad.getBoundingClientRect();
+        const nx = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -1, 1);
+        const ny = clamp(1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2, -1, 1);
+        dartEngine.setManualAim(nx, ny);
+        const now = performance.now();
+        if (now - lastImuSendMs >= 26) {
+          lastImuSendMs = now;
+          transport.sendImu({
+            type: 'IMU_AIM_POSE',
+            v: PROTOCOL_VERSION,
+            seq: ++imuSeq,
+            t: now,
+            phase: 'aiming',
+            lateralOffset: 0,
+            aimYaw: nx,
+            aimY: ny,
+            pitch: 0,
+            roll: 0,
+            swingProgress: 0,
+            spinHint: 0,
+          });
+        }
+        updateDynamicHud();
+      });
+      dPad.addEventListener('pointerup', () => {
+        if (state.inputMode === 'imu') {
+          state.holding = false;
+        } else if (dragging) {
+          dragging = false;
+          if (state.canThrow) {
+            const aim = dartEngine.getAim();
+            haptics.trigger('release');
+            transport.sendCtrl({
+              type: 'DART_RELEASE',
+              v: PROTOCOL_VERSION,
+              release: {
+                aimX: aim.aimX,
+                aimY: aim.aimY,
+                power: 0.74,
+                stability: 0.94,
+                source: 'touch',
+                clientTimestampMs: performance.now(),
+              },
+            });
+          }
+        }
+        updateDynamicHud();
+      });
+      dPad.addEventListener('pointercancel', () => {
+        state.holding = false;
+        dragging = false;
+        updateDynamicHud();
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   root.innerHTML = `
     <div class="screen">
       ${topbarHtml}
@@ -1859,6 +2145,20 @@ function bindExitButton(): void {
       type: 'HUB_HOST_START',
       v: PROTOCOL_VERSION,
       gameId,
+    });
+  },
+  simulateDartThrow: (release?: Partial<DartReleasePayload>) => {
+    transport.sendCtrl({
+      type: 'DART_RELEASE',
+      v: PROTOCOL_VERSION,
+      release: {
+        aimX: release?.aimX ?? 0,
+        aimY: release?.aimY ?? 0,
+        power: release?.power ?? 0.74,
+        stability: release?.stability ?? 0.95,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
     });
   },
 };

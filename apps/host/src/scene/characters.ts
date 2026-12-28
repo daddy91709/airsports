@@ -16,7 +16,11 @@ export type CharacterReaction =
   | 'open'
   | 'seated_idle'
   | 'seated_cheer'
-  | 'standing_cheer';
+  | 'standing_cheer'
+  | 'dart_aim'
+  | 'dart_throw'
+  | 'golf_aim'
+  | 'golf_swing';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1143,6 +1147,85 @@ export class CharacterPoseSolver {
         rKneeBend = 1.05 + hop * 0.3;
         eyeScaleX = 1.15;
         eyeScaleY = 0.58;
+        break;
+      }
+
+      case 'dart_aim': {
+        // Steady focused stance holding dart near eye level ready to flick
+        const breath = Math.sin(clk * 2.2) * 0.012;
+        bodyY = spec.legLength + breath;
+        pitch = 0.06;
+        rArmPitch = 1.68 + breath * 0.8;
+        rArmFlare = 0.08;
+        rElbowBend = 1.15;
+        lArmPitch = 0.25;
+        lArmFlare = 0.32;
+        lElbowBend = 0.55;
+        lLegPitch = 0.14;
+        rLegPitch = -0.14;
+        lKneeBend = 0.18;
+        rKneeBend = 0.18;
+        eyeScaleX = 1.08;
+        eyeScaleY = 0.94;
+        break;
+      }
+
+      case 'dart_throw': {
+        // Crisp wrist flick release extending right arm straight toward the board!
+        const f = Math.min(1, t / 0.22);
+        const ease = 1 - Math.pow(1 - f, 2);
+        bodyY = spec.legLength - 0.02 * ease;
+        bodyOffsetZ = 0.12 * ease;
+        pitch = 0.14 * ease;
+        rArmPitch = 1.68 + 0.08 * ease;
+        rArmFlare = 0.05;
+        rElbowBend = 1.15 - 1.05 * ease;
+        lArmPitch = -0.35 * ease;
+        lArmFlare = 0.5;
+        lElbowBend = 0.35;
+        lLegPitch = 0.22 * ease;
+        rLegPitch = -0.26 * ease;
+        lKneeBend = 0.28 * ease;
+        rKneeBend = 0.2 * ease;
+        break;
+      }
+
+      case 'golf_aim': {
+        // Athletic bent-over putting stance, both hands gripping putter in front
+        const sw = Math.max(0, Math.min(1, p.swingProgress));
+        bodyY = spec.legLength - 0.05;
+        pitch = 0.26;
+        const puttSwing = sw > 0.01 ? -0.45 * sw : Math.sin(clk * 2.0) * 0.04;
+        lArmPitch = 0.88 + puttSwing;
+        rArmPitch = 0.88 + puttSwing;
+        lArmFlare = -0.26;
+        rArmFlare = -0.26;
+        lElbowBend = 0.22;
+        rElbowBend = 0.22;
+        lLegPitch = 0.14;
+        rLegPitch = 0.14;
+        lKneeBend = 0.30;
+        rKneeBend = 0.30;
+        break;
+      }
+
+      case 'golf_swing': {
+        // Pendulum follow-through lifting putter forward toward the cup
+        const f = Math.min(1, t / 0.32);
+        const ease = 1 - Math.pow(1 - f, 2);
+        bodyY = spec.legLength - 0.04;
+        pitch = 0.20;
+        const arc = -0.45 + 1.15 * ease;
+        lArmPitch = 0.88 + arc;
+        rArmPitch = 0.88 + arc;
+        lArmFlare = -0.22;
+        rArmFlare = -0.22;
+        lElbowBend = 0.18;
+        rElbowBend = 0.18;
+        lLegPitch = 0.12;
+        rLegPitch = 0.12;
+        lKneeBend = 0.26;
+        rKneeBend = 0.26;
         break;
       }
 

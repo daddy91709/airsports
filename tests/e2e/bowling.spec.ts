@@ -999,3 +999,120 @@ test('Party Hub: Lobby -> Page Arrows -> Pointer Hands -> Briefing -> Vote-to-Ex
   await ctrl2Context.close();
   await hostContext.close();
 });
+
+test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rotation, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+  const ctrl2Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  const ctrl2Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl2Page = await ctrl2Context.newPage();
+  ctrl2Page.on('console', (msg) => { if (msg.type() === 'error') ctrl2Errors.push(msg.text()); });
+  ctrl2Page.on('pageerror', (err) => ctrl2Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Luca');
+  await ctrl1Page.click('[data-char-id="pizza"]');
+  await ctrl1Page.click('[data-theme-color="sky"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  await ctrl2Page.goto(controllerUrl);
+  await ctrl2Page.fill('#name-input', 'Sofia');
+  await ctrl2Page.click('[data-char-id="gyoza"]');
+  await ctrl2Page.click('[data-theme-color="emerald"]');
+  await ctrl2Page.click('#connect-touch-btn');
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__']!.getConnectedPlayers().length === 2;
+  });
+
+  // Enter Party Hub -> launch Darts via Host override -> Briefing infographic!
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('darts');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-briefing.png') });
+
+  // Both ready -> enter Darts pub!
+  await ctrl1Page.click('#briefing-ready-btn');
+  await ctrl2Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#dart-pad');
+
+  // Let GLB dartboard & darts settle, capture aiming view + mobile controller!
+  await hostPage.waitForTimeout(450);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-aiming.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-darts.png') });
+
+  // P1 throws Bullseye (50) and Triple 20 (60) from phone controller!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateDartThrow: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateDartThrow({ aimX: 0, aimY: 0, power: 0.74 });
+  });
+  await hostPage.waitForFunction(() => {
+    const ds = (window as unknown as Record<string, { getDartsSnapshot: () => { stuckDarts: unknown[]; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot();
+    return ds.stuckDarts.length === 1 && ds.players[0]!.totalScore === 50;
+  }, { timeout: 6000 });
+  await hostPage.waitForTimeout(180);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-impact.png') });
+
+  // Wait for impact pause -> throw T20 (60) & single 20 (20) -> rotates to P2!
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getDartsSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot().phase === 'aiming');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateDartThrow: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateDartThrow({ aimX: 0, aimY: 0.101, power: 0.74 });
+  });
+  await hostPage.waitForFunction(() => {
+    const ds = (window as unknown as Record<string, { getDartsSnapshot: () => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot();
+    return ds.phase === 'aiming' && ds.players[0]!.totalScore === 110;
+  }, { timeout: 6000 });
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateDartThrow: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateDartThrow({ aimX: 0, aimY: 0.06, power: 0.74 });
+  });
+  await hostPage.waitForFunction(() => {
+    const ds = (window as unknown as Record<string, { getDartsSnapshot: () => { activePlayerIndex: number; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot();
+    return ds.activePlayerIndex === 1 && ds.players[0]!.totalScore === 130;
+  }, { timeout: 8000 });
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Darts Pub telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+  expect(ctrl2Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await ctrl2Context.close();
+  await hostContext.close();
+});

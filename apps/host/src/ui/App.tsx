@@ -1,5 +1,9 @@
-import type { BowlingCallout, BowlingSnapshot } from '@airsports/game-core';
-import type { PlayerWinRecord } from '@airsports/game-core';
+import type {
+  BowlingCallout,
+  BowlingSnapshot,
+  DartsSnapshot,
+  PlayerWinRecord,
+} from '@airsports/game-core';
 import {
   type HostMode,
   type MinigameId,
@@ -9,13 +13,16 @@ import {
   getThemeColorById,
 } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { DartsHud } from './DartsHud.js';
 import { GameBriefing } from './GameBriefing.js';
 import { type HubPointerView, PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
 
 export interface HostHudState {
   mode: HostMode;
+  activeGameId: MinigameId;
   snapshot: BowlingSnapshot | null;
+  dartsSnapshot: DartsSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -189,6 +196,33 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onStartMatch={actions.onStartFromBriefing}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
+      />
+    );
+  }
+
+  if (state.activeGameId === 'darts' && state.dartsSnapshot) {
+    return (
+      <DartsHud
+        snapshot={state.dartsSnapshot}
+        roomCode={state.roomCode}
+        controllerUrl={state.controllerUrl}
+        signalingStatus={state.signalingStatus}
+        connectedPlayers={state.connectedPlayers}
+        partyHostId={state.partyHostId}
+        leaderPlayerId={state.leaderPlayerId}
+        qrModalOpen={state.qrModalOpen}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVotes={state.exitVotes}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onOpenQrModal={actions.onOpenQrModal}
+        onCloseQrModal={actions.onCloseQrModal}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+        onQuickThrow={actions.onQuickThrow}
       />
     );
   }

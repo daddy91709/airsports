@@ -50,7 +50,7 @@ describe('hub-state', () => {
   it('ignores non-playable games and disconnected players', () => {
     const res = evaluateHubVotes(['p1', 'p2'], {
       p1: 'bowling',
-      p2: 'darts', // coming soon -> ignored
+      p2: 'tennis', // coming soon -> ignored
       p3: 'bowling', // disconnected -> ignored
     });
     expect(res.votedCount).toBe(1);

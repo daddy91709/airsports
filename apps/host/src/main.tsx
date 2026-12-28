@@ -1,7 +1,9 @@
 import './index.css';
 import { render } from 'preact';
+import * as THREE from 'three';
 import {
   BowlingSportModule,
+  DartsSportModule,
   HUB_COUNTDOWN_SECONDS,
   computePartyLeaderboard,
   evaluateBriefingReady,
@@ -9,6 +11,7 @@ import {
   evaluateHubVotes,
   resolvePartyHostId,
   type BowlingSnapshot,
+  type DartsSnapshot,
 } from '@airsports/game-core';
 import {
   DEFAULT_PORTS,
@@ -16,6 +19,7 @@ import {
   MINIGAME_CATALOG,
   PROTOCOL_VERSION,
   type BowlReleasePayload,
+  type DartReleasePayload,
   type HostMode,
   type MinigameId,
   type MinigameSpec,
@@ -27,7 +31,9 @@ import {
 import { AudioEngine } from './audio/AudioEngine.js';
 import { HostTransport } from './network/HostTransport.js';
 import { BowlingScene } from './scene/BowlingScene.js';
+import { CharacterAssetCache } from './scene/characterAssets.js';
 import type { CharacterReaction } from './scene/characters.js';
+import { DartsScene } from './scene/DartsScene.js';
 import { App, type HostHudState } from './ui/App.js';
 import type { HubPointerView } from './ui/PartyHub.js';
 
@@ -95,11 +101,44 @@ async function bootstrap(): Promise<void> {
 
   const audio = new AudioEngine();
   const game = new BowlingSportModule();
+  const dartsGame = new DartsSportModule();
   await game.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  const scene = new BowlingScene(canvasRoot);
+  await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+
+  // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
+  const sharedRenderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'high-performance',
+    alpha: false,
+  });
+  sharedRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  sharedRenderer.setSize(
+    canvasRoot.clientWidth || window.innerWidth,
+    canvasRoot.clientHeight || window.innerHeight,
+  );
+  sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
+  sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  sharedRenderer.toneMappingExposure = 1.12;
+  canvasRoot.appendChild(sharedRenderer.domElement);
+
+  const charCache = new CharacterAssetCache();
+  charCache.loadAllBlenderGlbs();
+
+  const scene = new BowlingScene(canvasRoot, sharedRenderer, charCache);
+  const dartsScene = new DartsScene(sharedRenderer, canvasRoot, charCache);
+
+  window.addEventListener('resize', () => {
+    const w = canvasRoot.clientWidth || window.innerWidth;
+    const h = Math.max(1, canvasRoot.clientHeight || window.innerHeight);
+    sharedRenderer.setSize(w, h);
+    dartsScene.resize(w, h);
+  });
 
   const signalingUrl = resolveSignalingUrl();
   const params = new URLSearchParams(window.location.search);
+  const initialSportParam = params.get('sport');
+  const initialGameId: MinigameId =
+    initialSportParam === 'darts' ? 'darts' : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -117,7 +156,9 @@ async function bootstrap(): Promise<void> {
 
   const hudState: HostHudState = {
     mode: initialMode,
+    activeGameId: initialGameId,
     snapshot: game.getSnapshot(),
+    dartsSnapshot: dartsGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -140,7 +181,7 @@ async function bootstrap(): Promise<void> {
     hubPointers: [],
     leaderboard: [],
     leaderPlayerId: null,
-    briefingGameId: 'bowling',
+    briefingGameId: initialGameId,
     briefingReadyMap: {},
     briefingReadyCount: 0,
     briefingTotalPlayers: 0,
@@ -218,6 +259,7 @@ async function bootstrap(): Promise<void> {
     hudState.leaderboard = leaderboard;
     hudState.leaderPlayerId = leaderPlayerId;
     scene.setLeaderPlayerId(leaderPlayerId);
+    dartsScene.setLeaderPlayerId(leaderPlayerId);
   };
 
   const recomputeVotesAndCountdown = () => {
@@ -340,20 +382,27 @@ async function bootstrap(): Promise<void> {
     lastCountdownCeil = null;
     hudState.qrModalOpen = false;
     hudState.briefingGameId = gameId;
+    hudState.activeGameId = gameId;
     hudState.briefingReadyMap = {};
     hudState.exitVotes = {};
     hudState.mode = 'game';
     matchWinAwarded = false;
 
-    game.reset({ players: buildRosterFromConnected(hudState.connectedPlayers) });
-    hudState.snapshot = game.getSnapshot();
+    const roster = buildRosterFromConnected(hudState.connectedPlayers);
+    if (gameId === 'darts') {
+      dartsGame.reset({ players: roster });
+      hudState.dartsSnapshot = dartsGame.getSnapshot();
+    } else {
+      game.reset({ players: roster });
+      hudState.snapshot = game.getSnapshot();
+    }
     lastTurnBuzzPlayerId = '';
     lastTurnBroadcastKey = '';
 
     recomputeBriefingAndExit();
     transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'connected' });
     broadcastHubState(true);
-    broadcastTurnState(hudState.snapshot);
+    broadcastActiveTurnState();
     hudDirty = true;
   };
 
@@ -449,11 +498,18 @@ async function bootstrap(): Promise<void> {
     broadcastHubState(true);
   };
 
-  const isActiveController = (playerId: string): boolean =>
-    playerId === game.getSnapshot().activePlayerId;
+  const isActiveController = (playerId: string): boolean => {
+    if (hudState.activeGameId === 'darts') {
+      return playerId === dartsGame.getSnapshot().activePlayerId;
+    }
+    return playerId === game.getSnapshot().activePlayerId;
+  };
 
   const sendHapticToActive = (pattern: 'pin_hit' | 'strike' | 'spare' | 'gutter') => {
-    const activeId = game.getSnapshot().activePlayerId;
+    const activeId =
+      hudState.activeGameId === 'darts'
+        ? dartsGame.getSnapshot().activePlayerId
+        : game.getSnapshot().activePlayerId;
     if (hudState.connectedPlayers.some((p) => p.playerId === activeId && p.connected)) {
       transport.sendCtrlToPeer(activeId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     } else {
@@ -461,7 +517,45 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const pushDartsTurnStateToPeer = (playerId: string, dSnap: DartsSnapshot) => {
+    const active = dSnap.players[dSnap.activePlayerIndex];
+    if (!active) return;
+    const isMyTurn = playerId === active.playerId;
+    const myScore = dSnap.players.find((pl) => pl.playerId === playerId);
+    const mappedPhase =
+      hudState.mode !== 'game'
+        ? 'lobby'
+        : dSnap.phase === 'game_over'
+          ? 'game_over'
+          : dSnap.phase === 'aiming'
+            ? 'aiming'
+            : dSnap.phase === 'flying'
+              ? 'rolling'
+              : 'resetting';
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'darts',
+      activePlayerId: active.playerId,
+      activePlayerName: active.name,
+      frame: dSnap.round,
+      roll: dSnap.dartInTurn,
+      canThrow: hudState.mode === 'game' && dSnap.phase === 'aiming' && isMyTurn,
+      phase: mappedPhase,
+      totalScore: myScore?.totalScore ?? 0,
+      lastCallout: dSnap.lastCallout ?? undefined,
+      round: dSnap.round,
+      maxRounds: dSnap.maxRounds,
+      dartInTurn: dSnap.dartInTurn,
+      turnScore: active.currentTurnScore,
+    });
+  };
+
   const pushTurnStateToPeer = (playerId: string, snap: BowlingSnapshot) => {
+    if (hudState.activeGameId === 'darts') {
+      pushDartsTurnStateToPeer(playerId, dartsGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -479,6 +573,7 @@ async function bootstrap(): Promise<void> {
     transport.sendCtrlToPeer(playerId, {
       type: 'TURN_STATE',
       v: PROTOCOL_VERSION,
+      sportId: 'bowling',
       activePlayerId: active.playerId,
       activePlayerName: active.name,
       frame: myScore?.currentFrame ?? active.currentFrame,
@@ -488,6 +583,39 @@ async function bootstrap(): Promise<void> {
       totalScore: myScore?.totalScore ?? 0,
       lastCallout: snap.lastCallout ?? undefined,
     });
+  };
+
+  const broadcastActiveTurnState = () => {
+    if (hudState.activeGameId === 'darts') {
+      const ds = dartsGame.getSnapshot();
+      const active = ds.players[ds.activePlayerIndex];
+      if (!active) return;
+      const key = `darts:${hudState.mode}:${ds.round}:${ds.dartInTurn}:${ds.phase}:${active.playerId}:${ds.lastCallout ?? ''}:${ds.players.map((p) => p.totalScore).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushDartsTurnStateToPeer(peer.playerId, ds);
+      }
+      return;
+    }
+    broadcastTurnState(game.getSnapshot());
+  };
+
+  const awardDartsWins = (ds: DartsSnapshot) => {
+    if (matchWinAwarded || ds.players.length === 0) return;
+    matchWinAwarded = true;
+    const maxScore = Math.max(...ds.players.map((p) => p.totalScore));
+    if (maxScore > 0 || ds.players.length === 1) {
+      for (const p of ds.players) {
+        if (p.totalScore === maxScore) {
+          winStore[p.playerId] ??= {};
+          winStore[p.playerId]!['darts'] = (winStore[p.playerId]!['darts'] ?? 0) + 1;
+        }
+      }
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const broadcastTurnState = (snap: BowlingSnapshot) => {
@@ -592,6 +720,20 @@ async function bootstrap(): Promise<void> {
         }
       }
 
+      if (hudState.mode === 'game' && hudState.activeGameId === 'darts') {
+        if (dartsGame.getSnapshot().players.every((p) => p.rounds.length === 0) && dartsGame.getSnapshot().stuckDarts.length === 0) {
+          dartsGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            dartsGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.dartsSnapshot = dartsGame.getSnapshot();
+      }
       if (game.getSnapshot().throwLog.length === 0) {
         game.reset({ players: buildRosterFromConnected(players) });
         hudState.snapshot = game.getSnapshot();
@@ -608,7 +750,7 @@ async function bootstrap(): Promise<void> {
       }
       hudDirty = true;
       lastTurnBroadcastKey = '';
-      if (hudState.snapshot) broadcastTurnState(hudState.snapshot);
+      broadcastActiveTurnState();
       broadcastHubState(true);
     },
     onPeerReady: (playerId: string) => {
@@ -641,6 +783,15 @@ async function bootstrap(): Promise<void> {
     },
     onImuPose: (playerId, pose) => {
       if (hudState.mode !== 'game' || !isActiveController(playerId)) return;
+      if (hudState.activeGameId === 'darts') {
+        dartsGame.applyInput({
+          type: 'AIM_UPDATE',
+          aimX: pose.aimYaw * 0.24,
+          aimY: (pose.aimY ?? 0) * 0.24,
+          powerPreview: pose.swingProgress,
+        });
+        return;
+      }
       game.applyInput({
         type: 'AIM_UPDATE',
         lateralOffsetM: pose.lateralOffset * 0.42,
@@ -710,8 +861,13 @@ async function bootstrap(): Promise<void> {
           broadcastHubState(true);
           hudDirty = true;
         }
+      } else if (msg.type === 'DART_RELEASE') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'darts' || !isActiveController(playerId)) return;
+        audio.unlock();
+        dartsGame.applyInput({ type: 'DART_RELEASE', release: msg.release });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
-        if (hudState.mode !== 'game' || !isActiveController(playerId)) return;
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !isActiveController(playerId)) return;
         audio.unlock();
         game.applyInput({ type: 'BOWL_RELEASE', release: msg.release });
         hudDirty = true;
@@ -751,31 +907,45 @@ async function bootstrap(): Promise<void> {
           }
         } else if (msg.action === 'RECALIBRATE') {
           if (hudState.mode !== 'game' || !isActiveController(playerId)) return;
-          game.applyInput({
-            type: 'AIM_UPDATE',
-            lateralOffsetM: snap.aim.lateralOffsetM,
-            aimAngleRad: 0,
-            spinRpm: 0,
-            swingProgress: 0,
-          });
+          if (hudState.activeGameId === 'darts') {
+            dartsGame.applyInput({ type: 'AIM_UPDATE', aimX: 0, aimY: 0, powerPreview: 0 });
+          } else {
+            game.applyInput({
+              type: 'AIM_UPDATE',
+              lateralOffsetM: snap.aim.lateralOffsetM,
+              aimAngleRad: 0,
+              spinRpm: 0,
+              swingProgress: 0,
+            });
+          }
         } else if (msg.action === 'START_GAME') {
           if (hudState.mode === 'lobby') {
             enterHub();
           } else if (hudState.mode === 'hub' && playerId === hudState.partyHostId) {
-            launchGame('bowling');
+            launchGame(hudState.activeGameId);
+          } else if (hudState.mode === 'briefing' && playerId === hudState.partyHostId) {
+            startActiveGame();
           }
         } else if (msg.action === 'TOGGLE_MUTE') {
           audio.unlock();
           hudState.muted = audio.toggleMute();
         } else if (msg.action === 'RESET_GAME') {
-          if (snap.phase !== 'game_over' && !isActiveController(playerId)) return;
+          const isOver =
+            hudState.activeGameId === 'darts'
+              ? dartsGame.getSnapshot().phase === 'game_over'
+              : snap.phase === 'game_over';
+          if (!isOver && !isActiveController(playerId)) return;
           audio.unlock();
           matchWinAwarded = false;
-          game.applyInput({
-            type: 'RESET_GAME',
-            players: buildRosterFromConnected(hudState.connectedPlayers),
-          });
+          const roster = buildRosterFromConnected(hudState.connectedPlayers);
+          if (hudState.activeGameId === 'darts') {
+            dartsGame.reset({ players: roster });
+            hudState.dartsSnapshot = dartsGame.getSnapshot();
+          } else {
+            game.applyInput({ type: 'RESET_GAME', players: roster });
+          }
           lastTurnBuzzPlayerId = '';
+          lastTurnBroadcastKey = '';
         }
         hudDirty = true;
       }
@@ -790,8 +960,24 @@ async function bootstrap(): Promise<void> {
 
   const performKeyboardThrow = (powerNorm: number) => {
     audio.unlock();
+    if (hudState.mode !== 'game') return;
+    if (hudState.activeGameId === 'darts') {
+      const ds = dartsGame.getSnapshot();
+      if (ds.phase !== 'aiming') return;
+      const release: DartReleasePayload = {
+        aimX: ds.aimX,
+        aimY: ds.aimY,
+        power: 0.74,
+        stability: 0.95,
+        source: 'keyboard',
+        clientTimestampMs: performance.now(),
+      };
+      dartsGame.applyInput({ type: 'DART_RELEASE', release });
+      hudDirty = true;
+      return;
+    }
     const snap = game.getSnapshot();
-    if (hudState.mode !== 'game' || snap.phase !== 'aiming') return;
+    if (snap.phase !== 'aiming') return;
     const speedMps = clamp(4.6 + powerNorm * 6.2, 4.6, 10.8);
     const release: BowlReleasePayload = {
       speedMps,
@@ -848,11 +1034,15 @@ async function bootstrap(): Promise<void> {
     onResetGame: () => {
       audio.unlock();
       matchWinAwarded = false;
-      game.applyInput({
-        type: 'RESET_GAME',
-        players: buildRosterFromConnected(hudState.connectedPlayers),
-      });
+      const roster = buildRosterFromConnected(hudState.connectedPlayers);
+      if (hudState.activeGameId === 'darts') {
+        dartsGame.reset({ players: roster });
+        hudState.dartsSnapshot = dartsGame.getSnapshot();
+      } else {
+        game.applyInput({ type: 'RESET_GAME', players: roster });
+      }
       lastTurnBuzzPlayerId = '';
+      lastTurnBroadcastKey = '';
       hudDirty = true;
     },
     onStartNewMatch: () => launchGame('bowling'),
@@ -982,9 +1172,28 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    // 2. Continuous keyboard aim adjustments during Bowling aiming
+    // 2. Continuous keyboard aim adjustments
+    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'darts') {
+      const ds = dartsGame.getSnapshot();
+      if (ds.phase === 'aiming') {
+        let dx = 0;
+        let dy = 0;
+        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) dx -= 0.35 * dt;
+        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) dx += 0.35 * dt;
+        if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) dy += 0.35 * dt;
+        if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) dy -= 0.35 * dt;
+        if (dx !== 0 || dy !== 0) {
+          dartsGame.applyInput({ type: 'AIM_UPDATE', aimX: ds.aimX + dx, aimY: ds.aimY + dy });
+        }
+      }
+    }
     const currentSnap = game.getSnapshot();
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && currentSnap.phase === 'aiming') {
+    if (
+      hudState.mode === 'game' &&
+      hudState.activeGameId === 'bowling' &&
+      !hudState.qrModalOpen &&
+      currentSnap.phase === 'aiming'
+    ) {
       let latDelta = 0;
       let aimDelta = 0;
       let spinDelta = 0;
@@ -1021,7 +1230,44 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    // 3. Step authoritative physics & game rules (keeps 3D alley alive in background!)
+    // 3. Step authoritative physics & game rules (render the active/briefing sport's 3D scene!)
+    const activeSceneSport =
+      hudState.mode === 'briefing' ? hudState.briefingGameId : hudState.activeGameId;
+    if (activeSceneSport === 'darts' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      if (hudState.mode === 'game') {
+        dartsGame.step(dt);
+      }
+      const dSnap = dartsGame.getSnapshot();
+      hudState.dartsSnapshot = dSnap;
+      for (const ev of dartsGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'DART_THROWN') {
+          audio.playDartThrow();
+        } else if (ev.type === 'DART_HIT') {
+          const isBull = ev.hit.ring === 'bullseye';
+          const isTriple = ev.hit.ring === 'triple';
+          audio.playDartThud(isBull, isTriple);
+          dartsScene.triggerHitReaction(isBull || isTriple || ev.callout === '180!', ev.hit.ring === 'miss');
+          if (isBull || isTriple) sendHapticToActive('strike');
+          else if (ev.hit.ring === 'miss') sendHapticToActive('gutter');
+          else sendHapticToActive('pin_hit');
+        } else if (ev.type === 'GAME_OVER') {
+          awardDartsWins(dSnap);
+        }
+      }
+      dartsScene.update(dSnap, dt);
+      broadcastActiveTurnState();
+      hudRefreshAccum += dt;
+      if (hudDirty || hudRefreshAccum >= 0.25) {
+        hudRefreshAccum = 0;
+        hudDirty = false;
+        hudState.telemetry = dartsScene.getTelemetry();
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+      }
+      requestAnimationFrame(tick);
+      return;
+    }
+
     if (hudState.mode === 'game') {
       game.step(dt);
     }
@@ -1097,6 +1343,8 @@ async function bootstrap(): Promise<void> {
   };
 
   // Expose debug hook for automated Playwright E2E verification
+  // Keep global broadcast helper accessible for Bowling flow
+  void broadcastTurnState;
   (window as unknown as Record<string, unknown>)['__AIRSPORTS_DEBUG__'] = {
     getMode: () => hudState.mode,
     enterHub: () => enterHub(),
@@ -1131,7 +1379,28 @@ async function bootstrap(): Promise<void> {
       broadcastHubState(true);
       hudDirty = true;
     },
-    getTelemetry: () => scene.getRenderTelemetry(),
+    getTelemetry: () =>
+      hudState.activeGameId === 'darts'
+        ? dartsScene.getTelemetry()
+        : scene.getRenderTelemetry(),
+    getDartsSnapshot: () => dartsGame.getSnapshot(),
+    triggerDartThrow: (release?: Partial<DartReleasePayload>) => {
+      hudState.mode = 'game';
+      hudState.activeGameId = 'darts';
+      hudState.qrModalOpen = false;
+      dartsGame.applyInput({
+        type: 'DART_RELEASE',
+        release: {
+          aimX: release?.aimX ?? 0,
+          aimY: release?.aimY ?? 0,
+          power: release?.power ?? 0.74,
+          stability: release?.stability ?? 0.95,
+          source: 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+    },
     getDisplayedHeroCharacter: () => scene.getDisplayedHeroCharacter(),
     getLoadedCharacterGlbs: () => scene.getLoadedCharacterGlbs(),
     setShowcaseOverride: (

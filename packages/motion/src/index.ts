@@ -5,3 +5,4 @@ export * from './filters.js';
 export * from './hold-to-bowl.js';
 export * from './replay.js';
 export * from './pointer-tracker.js';
+export * from './darts-engine.js';

@@ -199,7 +199,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'darts',
     name: 'Darts',
     emoji: '🎯',
-    playable: false,
+    playable: true,
     tagline: 'Precision wrist flicks',
     accentHex: '#fb7185',
     bgFrom: '#e11d48',

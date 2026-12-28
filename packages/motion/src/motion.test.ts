@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ComplementaryOrientationFilter,
   HoldToBowlEngine,
+  HoldToDartEngine,
   PointerTracker,
   detectMotionPlatform,
   detectRotationRateOrder,
@@ -405,5 +406,75 @@ describe('PointerTracker', () => {
     const manual = tracker.setManualPosition(1.5, -0.4);
     expect(manual.x).toBe(0.98);
     expect(manual.y).toBe(0.02);
+  });
+});
+
+describe('HoldToDartEngine', () => {
+  it('locks aim on hold, releases on crisp wrist flick, and rejects weak fumbles', () => {
+    const engine = new HoldToDartEngine();
+    // Neutral center reference sample
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    // Aim upper-right
+    for (let i = 1; i <= 15; i++) {
+      engine.processRawSample({
+        timestampMs: i * 16,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 84, beta: 36, gamma: 0 },
+        holdButton: false,
+      });
+    }
+    const lockedAim = engine.getAim();
+    expect(lockedAim.aimX).toBeGreaterThan(0.05);
+    expect(lockedAim.aimY).toBeGreaterThan(0.05);
+
+    // Weak hold & release -> fumble
+    engine.processRawSample({
+      timestampMs: 300,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 88, beta: 32, gamma: 0 },
+      holdButton: true,
+    });
+    const fumbleOut = engine.processRawSample({
+      timestampMs: 380,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 10, beta: 10, gamma: 0 },
+      orientationDeg: { alpha: 60, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    expect(fumbleOut.fumbled).toBe(true);
+    expect(fumbleOut.release).toBeNull();
+
+    // Real hold + forward flick -> release preserves locked aim!
+    engine.processRawSample({
+      timestampMs: 800,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 88, beta: 32, gamma: 0 },
+      holdButton: true,
+    });
+    engine.processRawSample({
+      timestampMs: 840,
+      accelIncludingGravity: { x: 0, y: 15, z: 10 },
+      rotationRateDegPerSec: { alpha: 180, beta: 160, gamma: 40 },
+      orientationDeg: { alpha: 60, beta: 5, gamma: 0 },
+      holdButton: true,
+    });
+    const throwOut = engine.processRawSample({
+      timestampMs: 880,
+      accelIncludingGravity: { x: 0, y: 11, z: 4 },
+      rotationRateDegPerSec: { alpha: 80, beta: 60, gamma: 10 },
+      orientationDeg: { alpha: 50, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+    expect(throwOut.release).not.toBeNull();
+    expect(throwOut.release!.power).toBeGreaterThan(0.5);
   });
 });

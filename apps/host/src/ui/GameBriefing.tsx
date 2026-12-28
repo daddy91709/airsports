@@ -103,6 +103,47 @@ function SwingIllustration() {
   );
 }
 
+function DartAimIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <circle cx="110" cy="66" r="50" fill="#1e293b" stroke="#cbd5e1" stroke-width="3" />
+      <circle cx="110" cy="66" r="38" fill="#dc2626" />
+      <circle cx="110" cy="66" r="26" fill="#f5ebd6" />
+      <circle cx="110" cy="66" r="14" fill="#16a34a" />
+      <circle cx="110" cy="66" r="6" fill="#dc2626" />
+      <g class="anim-aim-sweep">
+        <circle cx="110" cy="54" r="12" fill="none" stroke="#38bdf8" stroke-width="3.5" />
+        <line x1="110" y1="38" x2="110" y2="70" stroke="#38bdf8" stroke-width="2.5" />
+        <line x1="94" y1="54" x2="126" y2="54" stroke="#38bdf8" stroke-width="2.5" />
+      </g>
+    </svg>
+  );
+}
+
+function DartFlickIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <rect x="14" y="106" width="192" height="10" rx="5" fill="#7c2d12" opacity="0.7" />
+      <circle cx="188" cy="56" r="28" fill="#1e293b" stroke="#e2e8f0" stroke-width="2.5" />
+      <circle cx="188" cy="56" r="17" fill="#dc2626" />
+      <circle cx="188" cy="56" r="7" fill="#facc15" />
+      <path d="M74 62 Q128 32 178 56" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="5 5" />
+      <circle cx="54" cy="38" r="13" fill="#0f172a" />
+      <rect x="44" y="52" width="20" height="34" rx="10" fill="#0f172a" />
+      <line x1="50" y1="84" x2="46" y2="106" stroke="#0f172a" stroke-width="6" stroke-linecap="round" />
+      <line x1="58" y1="84" x2="64" y2="106" stroke="#0f172a" stroke-width="6" stroke-linecap="round" />
+      <g class="anim-arm-swing">
+        <line x1="58" y1="56" x2="58" y2="82" stroke="#0f172a" stroke-width="6" stroke-linecap="round" />
+        <rect x="52" y="76" width="13" height="19" rx="3" fill="#38bdf8" stroke="#ffffff" stroke-width="1.5" />
+      </g>
+      <g class="anim-ball-roll">
+        <line x1="90" y1="68" x2="112" y2="62" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" />
+        <polygon points="112,62 104,58 106,66" fill="#e2e8f0" />
+      </g>
+    </svg>
+  );
+}
+
 export function GameBriefing(props: GameBriefingProps) {
   const {
     gameId,
@@ -120,6 +161,7 @@ export function GameBriefing(props: GameBriefingProps) {
 
   const spec = getMinigameById(gameId);
   const onlinePlayers = connectedPlayers.filter((p) => p.connected);
+  const isDarts = gameId === 'darts';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -164,11 +206,15 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 1 • Aim
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
-              <AimIllustration />
+              {isDarts ? <DartAimIllustration /> : <AimIllustration />}
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">Point &amp; Adjust Lane</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">
+              {isDarts ? 'Aim the Crosshair' : 'Point & Adjust Lane'}
+            </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              Point your phone at the pins to aim left/right. Use <strong>◀ Left / Right ▶</strong> to slide on the lane.
+              {isDarts
+                ? 'Point your phone directly at the dartboard (or drag on Touch Pad) to place your reticle on Bullseye or Triple 20!'
+                : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -182,21 +228,25 @@ export function GameBriefing(props: GameBriefingProps) {
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">Press &amp; Hold Thumb</h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              Hold your thumb on the big pad before swinging. Your <strong>aim locks automatically</strong> so every throw stays straight!
+              Hold your thumb on the big pad before throwing. Your <strong>aim locks automatically</strong> so every throw stays dead-on!
             </p>
           </div>
 
           {/* Step 3 */}
           <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              Step 3 • Swing
+              {isDarts ? 'Step 3 • Flick' : 'Step 3 • Swing'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
-              <SwingIllustration />
+              {isDarts ? <DartFlickIllustration /> : <SwingIllustration />}
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">Swing &amp; Release</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">
+              {isDarts ? 'Wrist Flick & Release' : 'Swing & Release'}
+            </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.
+              {isDarts
+                ? 'Give a crisp forward flick toward the board and lift your thumb! 3 darts per turn across 5 high-score rounds.'
+                : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>
@@ -204,7 +254,9 @@ export function GameBriefing(props: GameBriefingProps) {
         {/* Touch Fallback & Keyboard Tip Strip */}
         <div class="flex flex-wrap items-center justify-center gap-3 text-xs font-extrabold">
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-sky-200">
-            👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin
+            {isDarts
+              ? '👆 Touch Mode: Drag crosshair • Tap or Swipe UP to throw'
+              : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
             🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)
