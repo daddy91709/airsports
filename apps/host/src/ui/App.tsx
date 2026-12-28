@@ -19,6 +19,7 @@ import {
   type MinigameId,
   type MinigameSpec,
   type PlayerSummary,
+  type PostGameChoice,
   getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
@@ -85,6 +86,11 @@ export interface HostHudState {
   exitVotes: Record<string, boolean>;
   exitVoteCount: number;
   exitVoteTotal: number;
+  postGameVotes: Record<string, PostGameChoice>;
+  postGamePlayAgainCount: number;
+  postGameMainMenuCount: number;
+  postGameTotalPlayers: number;
+  postGameIsTie: boolean;
 }
 
 export interface HostHudActions {
@@ -206,6 +212,70 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
     );
   }
 
+  return (
+    <>
+      {renderActiveGameHud(state, actions)}
+      <PostGameVoteBanner state={state} />
+    </>
+  );
+}
+
+function isCurrentGameFinished(state: HostHudState): boolean {
+  switch (state.activeGameId) {
+    case 'darts':
+      return Boolean(state.dartsSnapshot?.isGameFinished);
+    case 'golf':
+      return Boolean(state.golfSnapshot?.isGameFinished);
+    case 'archery':
+      return Boolean(state.archerySnapshot?.isGameFinished);
+    case 'basketball':
+      return Boolean(state.basketballSnapshot?.isGameFinished);
+    case 'chambara':
+      return Boolean(state.chambaraSnapshot?.isGameFinished);
+    case 'baseball':
+      return Boolean(state.baseballSnapshot?.isGameFinished);
+    case 'curling':
+      return Boolean(state.curlingSnapshot?.isGameFinished);
+    case 'frisbee':
+      return Boolean(state.frisbeeSnapshot?.isGameFinished);
+    case 'boxing':
+      return Boolean(state.boxingSnapshot?.isGameFinished);
+    case 'pingpong':
+      return Boolean(state.pingpongSnapshot?.isGameFinished);
+    case 'shuffleboard':
+      return Boolean(state.shuffleboardSnapshot?.isGameFinished);
+    default:
+      return Boolean(state.snapshot?.isGameFinished);
+  }
+}
+
+function PostGameVoteBanner({ state }: { state: HostHudState }) {
+  const total = state.postGameTotalPlayers;
+  const playAgain = state.postGamePlayAgainCount;
+  const mainMenu = state.postGameMainMenuCount;
+  const voted = playAgain + mainMenu;
+  if (state.mode !== 'game' || !isCurrentGameFinished(state)) return null;
+  if (voted === 0 && total <= 1) return null;
+
+  return (
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-3 px-4 py-2 rounded-full bg-slate-950/90 backdrop-blur-md border border-amber-300/60 shadow-2xl text-xs font-black tracking-wide">
+      <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200">
+        🔄 Play Again: {playAgain}
+      </span>
+      <span class="px-2.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/60 text-sky-200">
+        🏠 Main Menu: {mainMenu}
+      </span>
+      <span class="text-slate-300">
+        {voted}/{total} voted
+      </span>
+      <span class={state.postGameIsTie ? 'text-amber-300 animate-pulse' : 'text-amber-200/80'}>
+        {state.postGameIsTie ? '⚖️ Tie — Host decides!' : '👑 Host can override'}
+      </span>
+    </div>
+  );
+}
+
+function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
   if (state.activeGameId === 'shuffleboard' && state.shuffleboardSnapshot) {
     return (
       <ShuffleboardHud

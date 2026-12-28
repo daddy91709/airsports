@@ -6,6 +6,7 @@ import {
   evaluateBriefingReady,
   evaluateExitVotes,
   evaluateHubVotes,
+  evaluatePostGameVotes,
   resolvePartyHostId,
 } from './hub-state.js';
 
@@ -132,5 +133,46 @@ describe('hub-state', () => {
       allReady: true,
     });
     expect(evaluateBriefingReady([], {}).allReady).toBe(false);
+  });
+
+  it('evaluates post-game Play Again vs Main Menu majority voting and ties', () => {
+    // 1P solo vote resolves immediately
+    expect(evaluatePostGameVotes(['p1'], { p1: 'play_again' }).winner).toBe('play_again');
+    expect(evaluatePostGameVotes(['p1'], { p1: 'main_menu' }).winner).toBe('main_menu');
+
+    // 3P partial (2/3) waits for everyone to vote
+    const partial = evaluatePostGameVotes(['p1', 'p2', 'p3'], {
+      p1: 'play_again',
+      p2: 'play_again',
+    });
+    expect(partial.allVoted).toBe(false);
+    expect(partial.winner).toBeNull();
+
+    // 3P all voted (2-1) resolves to majority
+    const majority = evaluatePostGameVotes(['p1', 'p2', 'p3'], {
+      p1: 'play_again',
+      p2: 'main_menu',
+      p3: 'play_again',
+    });
+    expect(majority.allVoted).toBe(true);
+    expect(majority.isTie).toBe(false);
+    expect(majority.winner).toBe('play_again');
+
+    // 2P tie (1-1) stays open for flip or Host override
+    const tie = evaluatePostGameVotes(['p1', 'p2'], {
+      p1: 'play_again',
+      p2: 'main_menu',
+    });
+    expect(tie.allVoted).toBe(true);
+    expect(tie.isTie).toBe(true);
+    expect(tie.winner).toBeNull();
+
+    // Disconnected player ignored
+    const afterDrop = evaluatePostGameVotes(['p1'], {
+      p1: 'main_menu',
+      p2: 'play_again',
+    });
+    expect(afterDrop.totalPlayers).toBe(1);
+    expect(afterDrop.winner).toBe('main_menu');
   });
 });

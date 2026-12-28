@@ -2,6 +2,7 @@ import {
   type CharacterId,
   type MinigameId,
   type PlayerSummary,
+  type PostGameChoice,
   type ThemeColorId,
   getMinigameById,
 } from '@airsports/protocol';
@@ -196,5 +197,59 @@ export function evaluateBriefingReady(
     readyCount,
     totalPlayers,
     allReady: totalPlayers > 0 && readyCount === totalPlayers,
+  };
+}
+
+export interface PostGameVoteEvaluation {
+  playAgainCount: number;
+  mainMenuCount: number;
+  votedCount: number;
+  totalPlayers: number;
+  allVoted: boolean;
+  isTie: boolean;
+  winner: PostGameChoice | null;
+}
+
+/**
+ * Evaluates end-of-match votes (`play_again` vs `main_menu`) from connected players.
+ * Resolves to the majority choice once ALL connected players have voted (no tie).
+ */
+export function evaluatePostGameVotes(
+  connectedPlayerIds: readonly string[],
+  votes: Readonly<Record<string, PostGameChoice>>,
+): PostGameVoteEvaluation {
+  let playAgainCount = 0;
+  let mainMenuCount = 0;
+  let votedCount = 0;
+
+  for (const pid of connectedPlayerIds) {
+    const choice = votes[pid];
+    if (choice === 'play_again') {
+      playAgainCount++;
+      votedCount++;
+    } else if (choice === 'main_menu') {
+      mainMenuCount++;
+      votedCount++;
+    }
+  }
+
+  const totalPlayers = connectedPlayerIds.length;
+  const allVoted = totalPlayers > 0 && votedCount === totalPlayers;
+  const isTie = allVoted && playAgainCount === mainMenuCount;
+  const winner: PostGameChoice | null =
+    allVoted && !isTie
+      ? playAgainCount > mainMenuCount
+        ? 'play_again'
+        : 'main_menu'
+      : null;
+
+  return {
+    playAgainCount,
+    mainMenuCount,
+    votedCount,
+    totalPlayers,
+    allVoted,
+    isTie,
+    winner,
   };
 }

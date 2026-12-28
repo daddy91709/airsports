@@ -2153,10 +2153,21 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   // Verify UI golden crown renders on Yuki inside Chambara HUD!
   await expect(hostPage.locator('body')).toContainText('👑 Yuki');
 
-  // Verify non-host (Yuki) can return to Hub once non-Bowling game_over is reached, WITHOUT "match not counted"!
-  await ctrl2Page.evaluate(() => {
-    (window as unknown as Record<string, { sendUiAction: (a: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendUiAction('RETURN_TO_HUB');
-  });
+  // Both phones automatically switch to split Play Again / Main Menu post-game vote pad!
+  await ctrl1Page.waitForSelector('#pg-play-btn');
+  await ctrl1Page.waitForSelector('#pg-menu-btn');
+  await ctrl2Page.waitForSelector('#pg-play-btn');
+  await ctrl2Page.waitForSelector('#pg-menu-btn');
+
+  // Create a 1-1 tie (Host votes Play Again, Guest votes Main Menu) -> stays on game_over!
+  await ctrl1Page.click('#pg-play-btn');
+  await ctrl2Page.click('#pg-menu-btn');
+  await expect(ctrl1Page.locator('#pg-status')).toContainText('Tie');
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-postgame-split.png') });
+  await expect(hostPage.locator('body')).toContainText('Tie — Host decides!');
+
+  // Host overrides tie via "Force Menu" -> returns cleanly to Party Hub WITHOUT "match not counted"!
+  await ctrl1Page.click('#pg-host-menu');
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub', undefined, { timeout: 6000 });
   await expect(hostPage.locator('body')).not.toContainText('match not counted');
 

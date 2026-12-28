@@ -190,6 +190,8 @@ export interface ShuffleboardSlidePayload {
   clientTimestampMs: number;
 }
 
+export type PostGameChoice = 'play_again' | 'main_menu';
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -381,6 +383,22 @@ export type CtrlMessage =
       exitVoteCount: number;
       exitVoteTotal: number;
       myExitVote: boolean;
+      postGamePlayAgainCount?: number;
+      postGameMainMenuCount?: number;
+      postGameTotalPlayers?: number;
+      myPostGameVote?: PostGameChoice | null;
+    }
+  | {
+      type: 'POSTGAME_VOTE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      choice: PostGameChoice;
+    }
+  | {
+      type: 'POSTGAME_HOST_OVERRIDE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      choice: PostGameChoice;
     }
   | {
       type: 'BRIEFING_READY';
@@ -630,6 +648,8 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'HUB_HOST_START',
   'BRIEFING_READY',
   'EXIT_VOTE',
+  'POSTGAME_VOTE',
+  'POSTGAME_HOST_OVERRIDE',
   'TURN_STATE',
   'HAPTIC',
   'PING',

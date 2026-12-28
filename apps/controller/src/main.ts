@@ -21,6 +21,7 @@ import {
   type ShuffleboardSlidePayload,
   type HostMode,
   type MinigameId,
+  type PostGameChoice,
   type ThemeColorId,
   type TransportMode,
   clamp,
@@ -90,6 +91,10 @@ interface HubClientState {
   exitVoteCount: number;
   exitVoteTotal: number;
   myExitVote: boolean;
+  postGamePlayAgainCount: number;
+  postGameMainMenuCount: number;
+  postGameTotalPlayers: number;
+  myPostGameVote: PostGameChoice | null;
 }
 
 interface AppState {
@@ -266,6 +271,10 @@ const state: AppState = {
     exitVoteCount: 0,
     exitVoteTotal: 0,
     myExitVote: false,
+    postGamePlayAgainCount: 0,
+    postGameMainMenuCount: 0,
+    postGameTotalPlayers: 1,
+    myPostGameVote: null,
   },
 };
 
@@ -490,6 +499,10 @@ const transport = new ControllerTransport({
         exitVoteCount: msg.exitVoteCount,
         exitVoteTotal: msg.exitVoteTotal,
         myExitVote: msg.myExitVote,
+        postGamePlayAgainCount: msg.postGamePlayAgainCount ?? 0,
+        postGameMainMenuCount: msg.postGameMainMenuCount ?? 0,
+        postGameTotalPlayers: msg.postGameTotalPlayers ?? Math.max(1, msg.totalPlayers),
+        myPostGameVote: msg.myPostGameVote ?? null,
       };
       if (
         state.screen === 'play' &&
@@ -554,6 +567,12 @@ const transport = new ControllerTransport({
         golfEngine.recenter(0);
       }
       if (
+        state.screen === 'play' &&
+        state.hub.mode === 'game' &&
+        (prevPhase === 'game_over') !== (msg.phase === 'game_over')
+      ) {
+        render();
+      } else if (
         state.screen === 'play' &&
         state.hub.activeGameId === 'basketball' &&
         (prevPhase === 'picking') !== (msg.phase === 'picking')
@@ -1388,6 +1407,56 @@ function updateDynamicHud(): void {
   }
 
   syncExitButtonDom();
+
+  if (state.hub.mode === 'game' && state.turnPhase === 'game_over') {
+    const playCount = state.hub.postGamePlayAgainCount;
+    const menuCount = state.hub.postGameMainMenuCount;
+    const total = Math.max(1, state.hub.postGameTotalPlayers);
+    const voted = playCount + menuCount;
+    const isTie = total > 1 && voted === total && playCount === menuCount;
+    const myVote = state.hub.myPostGameVote;
+
+    const statusEl = document.getElementById('pg-status');
+    if (statusEl) {
+      statusEl.textContent = isTie
+        ? `⚖️ Tie (${playCount}–${menuCount})! Flip a vote or Host decides`
+        : total === 1
+          ? 'Match Complete — Play Again or Main Menu?'
+          : `Votes: ${voted}/${total} • Majority wins once all vote`;
+    }
+
+    const playBtn = document.getElementById('pg-play-btn');
+    const menuBtn = document.getElementById('pg-menu-btn');
+    const playCnt = document.getElementById('pg-play-count');
+    const menuCnt = document.getElementById('pg-menu-count');
+    const playSub = document.getElementById('pg-play-sub');
+    const menuSub = document.getElementById('pg-menu-sub');
+    if (playCnt) playCnt.textContent = `${playCount}/${total}`;
+    if (menuCnt) menuCnt.textContent = `${menuCount}/${total}`;
+    if (playSub) playSub.textContent = myVote === 'play_again' ? '✓ YOUR VOTE' : 'Tap to vote';
+    if (menuSub) menuSub.textContent = myVote === 'main_menu' ? '✓ YOUR VOTE' : 'Tap to vote';
+    if (playBtn) {
+      playBtn.style.borderColor = myVote === 'play_again' ? '#4ade80' : 'rgba(74,222,128,0.45)';
+      playBtn.style.boxShadow = myVote === 'play_again' ? '0 0 22px rgba(74,222,128,0.45)' : 'none';
+      playBtn.style.background =
+        myVote === 'play_again'
+          ? 'linear-gradient(180deg, rgba(22,163,74,0.88), rgba(21,128,61,0.92))'
+          : 'linear-gradient(180deg, rgba(22,101,52,0.72), rgba(15,23,42,0.92))';
+    }
+    if (menuBtn) {
+      menuBtn.style.borderColor = myVote === 'main_menu' ? '#38bdf8' : 'rgba(56,189,248,0.45)';
+      menuBtn.style.boxShadow = myVote === 'main_menu' ? '0 0 22px rgba(56,189,248,0.45)' : 'none';
+      menuBtn.style.background =
+        myVote === 'main_menu'
+          ? 'linear-gradient(180deg, rgba(2,132,199,0.88), rgba(3,105,161,0.92))'
+          : 'linear-gradient(180deg, rgba(12,74,110,0.72), rgba(15,23,42,0.92))';
+    }
+    const hostRow = document.getElementById('pg-host-row');
+    if (hostRow) {
+      hostRow.style.display = state.hub.isHost && total > 1 ? 'grid' : 'none';
+    }
+    return;
+  }
 
   if (state.hub.activeGameId === 'golf') {
     const fVal = document.getElementById('stat-frame');
@@ -2329,10 +2398,6 @@ function render(): void {
           <button id="hub-next-btn" class="btn secondary small">Page &#9654;</button>
         </div>
 
-        <div style="display:flex;gap:8px;">
-          <button id="quick-vote-bowling-btn" class="btn secondary small" style="flex:1;">Quick Vote Bowling</button>
-        </div>
-
         ${
           state.hub.isHost
             ? `<button id="host-launch-btn" class="host-launch-btn">
@@ -2375,11 +2440,6 @@ function render(): void {
         }
       }
       render();
-    });
-    document.getElementById('quick-vote-bowling-btn')?.addEventListener('click', () => {
-      haptics.unlock();
-      haptics.trigger('calibrated');
-      transport.sendCtrl({ type: 'HUB_VOTE', v: PROTOCOL_VERSION, gameId: 'bowling' });
     });
     document.getElementById('host-launch-btn')?.addEventListener('click', () => {
       haptics.unlock();
@@ -2448,6 +2508,60 @@ function render(): void {
       });
     }
 
+    updateDynamicHud();
+    return;
+  }
+
+  if (state.turnPhase === 'game_over') {
+    const gameSpec = getMinigameById(state.hub.activeGameId ?? 'bowling');
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="callout" style="font-size:15px;font-weight:900;color:#fde68a;">
+          🏆 ${escapeHtml(gameSpec.name)} Complete!
+        </div>
+        <div id="pg-status" style="text-align:center;font-size:12px;font-weight:800;color:#cbd5e1;margin-bottom:4px;"></div>
+        <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:12px;min-height:240px;">
+          <button id="pg-play-btn" type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:26px;border:3px solid rgba(74,222,128,0.5);background:linear-gradient(180deg,rgba(22,101,52,0.72),rgba(15,23,42,0.92));color:#fff;cursor:pointer;padding:16px 10px;font-family:inherit;">
+            <span style="font-size:44px;line-height:1;">🔄</span>
+            <span style="font-size:18px;font-weight:900;letter-spacing:0.04em;text-align:center;">PLAY AGAIN</span>
+            <span id="pg-play-count" style="font-size:15px;font-weight:900;padding:4px 12px;border-radius:999px;background:rgba(15,23,42,0.72);color:#86efac;">0/1</span>
+            <span id="pg-play-sub" style="font-size:11px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#bbf7d0;">Tap to vote</span>
+          </button>
+          <button id="pg-menu-btn" type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:26px;border:3px solid rgba(56,189,248,0.5);background:linear-gradient(180deg,rgba(12,74,110,0.72),rgba(15,23,42,0.92));color:#fff;cursor:pointer;padding:16px 10px;font-family:inherit;">
+            <span style="font-size:44px;line-height:1;">🏠</span>
+            <span style="font-size:18px;font-weight:900;letter-spacing:0.04em;text-align:center;">MAIN MENU</span>
+            <span id="pg-menu-count" style="font-size:15px;font-weight:900;padding:4px 12px;border-radius:999px;background:rgba(15,23,42,0.72);color:#7dd3fc;">0/1</span>
+            <span id="pg-menu-sub" style="font-size:11px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#bae6fd;">Tap to vote</span>
+          </button>
+        </div>
+        <div id="pg-host-row" style="display:${state.hub.isHost && state.hub.postGameTotalPlayers > 1 ? 'grid' : 'none'};grid-template-columns:1fr 1fr;gap:10px;margin-top:4px;">
+          <button id="pg-host-play" class="btn small" style="background:#f59e0b;color:#0f172a;font-weight:900;">👑 Force Again</button>
+          <button id="pg-host-menu" class="btn secondary small" style="border-color:#fbbf24;color:#fde68a;font-weight:900;">👑 Force Menu</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('pg-play-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('hold');
+      transport.sendCtrl({ type: 'POSTGAME_VOTE', v: PROTOCOL_VERSION, choice: 'play_again' });
+    });
+    document.getElementById('pg-menu-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('hold');
+      transport.sendCtrl({ type: 'POSTGAME_VOTE', v: PROTOCOL_VERSION, choice: 'main_menu' });
+    });
+    document.getElementById('pg-host-play')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      transport.sendCtrl({ type: 'POSTGAME_HOST_OVERRIDE', v: PROTOCOL_VERSION, choice: 'play_again' });
+    });
+    document.getElementById('pg-host-menu')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      transport.sendCtrl({ type: 'POSTGAME_HOST_OVERRIDE', v: PROTOCOL_VERSION, choice: 'main_menu' });
+    });
     updateDynamicHud();
     return;
   }

@@ -19,6 +19,7 @@ import {
   evaluateBriefingReady,
   evaluateExitVotes,
   evaluateHubVotes,
+  evaluatePostGameVotes,
   resolvePartyHostId,
   type ArcherySnapshot,
   type BaseballSnapshot,
@@ -48,6 +49,7 @@ import {
   type MinigameId,
   type MinigameSpec,
   type PlayerSummary,
+  type PostGameChoice,
   clamp,
   getMinigameById,
   isValidMinigameId,
@@ -294,6 +296,11 @@ async function bootstrap(): Promise<void> {
     exitVotes: {},
     exitVoteCount: 0,
     exitVoteTotal: 0,
+    postGameVotes: {},
+    postGamePlayAgainCount: 0,
+    postGameMainMenuCount: 0,
+    postGameTotalPlayers: 0,
+    postGameIsTie: false,
   };
 
   let hudDirty = true;
@@ -420,6 +427,18 @@ async function bootstrap(): Promise<void> {
     return { readyEval, exitEval };
   };
 
+  const recomputePostGameVotes = () => {
+    const connectedIds = hudState.connectedPlayers
+      .filter((p) => p.connected)
+      .map((p) => p.playerId);
+    const evalRes = evaluatePostGameVotes(connectedIds, hudState.postGameVotes);
+    hudState.postGamePlayAgainCount = evalRes.playAgainCount;
+    hudState.postGameMainMenuCount = evalRes.mainMenuCount;
+    hudState.postGameTotalPlayers = evalRes.totalPlayers;
+    hudState.postGameIsTie = evalRes.isTie;
+    return evalRes;
+  };
+
   const pushHubStateToPeer = (playerId: string) => {
     const ptr = pointerMap.get(playerId);
     transport.sendCtrlToPeer(playerId, {
@@ -447,6 +466,10 @@ async function bootstrap(): Promise<void> {
       exitVoteCount: hudState.exitVoteCount,
       exitVoteTotal: hudState.exitVoteTotal,
       myExitVote: Boolean(hudState.exitVotes[playerId]),
+      postGamePlayAgainCount: hudState.postGamePlayAgainCount,
+      postGameMainMenuCount: hudState.postGameMainMenuCount,
+      postGameTotalPlayers: hudState.postGameTotalPlayers,
+      myPostGameVote: hudState.postGameVotes[playerId] ?? null,
     });
   };
 
@@ -470,10 +493,14 @@ async function bootstrap(): Promise<void> {
       .map(([k]) => k)
       .sort()
       .join(',');
+    const postGameSig = Object.entries(hudState.postGameVotes)
+      .sort()
+      .map(([k, v]) => `${k}:${v}`)
+      .join(',');
     const peerSig = hudState.connectedPlayers
       .map((p) => `${p.playerId}:${p.connected ? 1 : 0}`)
       .join(',');
-    const key = `${hudState.mode}|${hudState.activeGameId}|${hudState.briefingGameId}|${hudState.partyHostId}|${hudState.hubPage}|${ceilSec}|${hudState.hubCountdownGameId}|${hudState.leaderPlayerId}|${voteSig}|${hoverSig}|${readySig}|${exitSig}|${peerSig}`;
+    const key = `${hudState.mode}|${hudState.activeGameId}|${hudState.briefingGameId}|${hudState.partyHostId}|${hudState.hubPage}|${ceilSec}|${hudState.hubCountdownGameId}|${hudState.leaderPlayerId}|${voteSig}|${hoverSig}|${readySig}|${exitSig}|${postGameSig}|${peerSig}`;
     if (!force && key === lastHubBroadcastKey) return;
     lastHubBroadcastKey = key;
 
@@ -499,6 +526,7 @@ async function bootstrap(): Promise<void> {
     hudState.activeGameId = gameId;
     hudState.briefingReadyMap = {};
     hudState.exitVotes = {};
+    hudState.postGameVotes = {};
     hudState.mode = 'game';
     matchWinAwarded = false;
 
@@ -545,6 +573,7 @@ async function bootstrap(): Promise<void> {
     lastTurnBroadcastKey = '';
 
     recomputeBriefingAndExit();
+    recomputePostGameVotes();
     transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'connected' });
     broadcastHubState(true);
     broadcastActiveTurnState();
@@ -570,8 +599,10 @@ async function bootstrap(): Promise<void> {
     hudState.briefingGameId = gameId;
     hudState.briefingReadyMap = {};
     hudState.exitVotes = {};
+    hudState.postGameVotes = {};
     hudState.mode = 'briefing';
     recomputeBriefingAndExit();
+    recomputePostGameVotes();
     broadcastHubState(true);
     hudDirty = true;
   };
@@ -585,7 +616,9 @@ async function bootstrap(): Promise<void> {
     hudState.hubCountdownGameId = null;
     hudState.briefingReadyMap = {};
     hudState.exitVotes = {};
+    hudState.postGameVotes = {};
     lastCountdownCeil = null;
+    recomputePostGameVotes();
 
     // Seed friendly staggered pointer positions for connected players
     hudState.connectedPlayers.forEach((p, idx) => {
@@ -1725,6 +1758,19 @@ async function bootstrap(): Promise<void> {
       }
       hudDirty = true;
       lastTurnBroadcastKey = '';
+      if (hudState.mode === 'game' && isActiveGameFinished()) {
+        const pgEval = recomputePostGameVotes();
+        if (pgEval.winner === 'play_again') {
+          resetActiveGame();
+          return;
+        }
+        if (pgEval.winner === 'main_menu') {
+          enterHub();
+          return;
+        }
+      } else {
+        recomputePostGameVotes();
+      }
       broadcastActiveTurnState();
       broadcastHubState(true);
     },
@@ -1971,6 +2017,33 @@ async function bootstrap(): Promise<void> {
           broadcastHubState(true);
           hudDirty = true;
         }
+      } else if (msg.type === 'POSTGAME_VOTE') {
+        if (hudState.mode !== 'game' || !isActiveGameFinished()) return;
+        hudState.postGameVotes[playerId] = msg.choice;
+        transport.sendCtrlToPeer(playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'hold' });
+        const pgEval = recomputePostGameVotes();
+        if (pgEval.winner === 'play_again') {
+          resetActiveGame();
+        } else if (pgEval.winner === 'main_menu') {
+          enterHub();
+        } else {
+          broadcastHubState(true);
+          hudDirty = true;
+        }
+      } else if (msg.type === 'POSTGAME_HOST_OVERRIDE') {
+        if (
+          playerId !== hudState.partyHostId ||
+          hudState.mode !== 'game' ||
+          !isActiveGameFinished()
+        ) {
+          return;
+        }
+        transport.sendCtrlToPeer(playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'calibrated' });
+        if (msg.choice === 'play_again') {
+          resetActiveGame();
+        } else {
+          enterHub();
+        }
       } else if (msg.type === 'DART_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'darts' || !isActiveController(playerId)) return;
         audio.unlock();
@@ -2157,48 +2230,7 @@ async function bootstrap(): Promise<void> {
         } else if (msg.action === 'RESET_GAME') {
           const isOver = isActiveGameFinished();
           if (!isOver && !isActiveController(playerId)) return;
-          audio.unlock();
-          matchWinAwarded = false;
-          const roster = buildRosterFromConnected(hudState.connectedPlayers);
-          if (hudState.activeGameId === 'darts') {
-            dartsGame.reset({ players: roster });
-            hudState.dartsSnapshot = dartsGame.getSnapshot();
-          } else if (hudState.activeGameId === 'golf') {
-            golfGame.reset({ players: roster });
-            hudState.golfSnapshot = golfGame.getSnapshot();
-          } else if (hudState.activeGameId === 'archery') {
-            archeryGame.reset({ players: roster });
-            hudState.archerySnapshot = archeryGame.getSnapshot();
-          } else if (hudState.activeGameId === 'basketball') {
-            basketballGame.reset({ players: roster });
-            hudState.basketballSnapshot = basketballGame.getSnapshot();
-          } else if (hudState.activeGameId === 'chambara') {
-            chambaraGame.reset({ players: roster });
-            hudState.chambaraSnapshot = chambaraGame.getSnapshot();
-          } else if (hudState.activeGameId === 'baseball') {
-            baseballGame.reset({ players: roster });
-            hudState.baseballSnapshot = baseballGame.getSnapshot();
-          } else if (hudState.activeGameId === 'curling') {
-            curlingGame.reset({ players: roster });
-            hudState.curlingSnapshot = curlingGame.getSnapshot();
-          } else if (hudState.activeGameId === 'frisbee') {
-            frisbeeGame.reset({ players: roster });
-            hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
-          } else if (hudState.activeGameId === 'boxing') {
-            boxingGame.reset({ players: roster });
-            hudState.boxingSnapshot = boxingGame.getSnapshot();
-            audio.playBellDing();
-          } else if (hudState.activeGameId === 'pingpong') {
-            pingpongGame.reset({ players: roster });
-            hudState.pingpongSnapshot = pingpongGame.getSnapshot();
-          } else if (hudState.activeGameId === 'shuffleboard') {
-            shuffleboardGame.reset({ players: roster });
-            hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
-          } else {
-            game.applyInput({ type: 'RESET_GAME', players: roster });
-          }
-          lastTurnBuzzPlayerId = '';
-          lastTurnBroadcastKey = '';
+          resetActiveGame();
         }
         hudDirty = true;
       }
@@ -2208,6 +2240,58 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
     },
   });
+
+  const resetActiveGame = () => {
+    audio.unlock();
+    matchWinAwarded = false;
+    hudState.exitVotes = {};
+    hudState.postGameVotes = {};
+    recomputeBriefingAndExit();
+    recomputePostGameVotes();
+    const roster = buildRosterFromConnected(hudState.connectedPlayers);
+    if (hudState.activeGameId === 'darts') {
+      dartsGame.reset({ players: roster });
+      hudState.dartsSnapshot = dartsGame.getSnapshot();
+    } else if (hudState.activeGameId === 'golf') {
+      golfGame.reset({ players: roster });
+      hudState.golfSnapshot = golfGame.getSnapshot();
+    } else if (hudState.activeGameId === 'archery') {
+      archeryGame.reset({ players: roster });
+      hudState.archerySnapshot = archeryGame.getSnapshot();
+    } else if (hudState.activeGameId === 'basketball') {
+      basketballGame.reset({ players: roster });
+      hudState.basketballSnapshot = basketballGame.getSnapshot();
+    } else if (hudState.activeGameId === 'chambara') {
+      chambaraGame.reset({ players: roster });
+      hudState.chambaraSnapshot = chambaraGame.getSnapshot();
+    } else if (hudState.activeGameId === 'baseball') {
+      baseballGame.reset({ players: roster });
+      hudState.baseballSnapshot = baseballGame.getSnapshot();
+    } else if (hudState.activeGameId === 'curling') {
+      curlingGame.reset({ players: roster });
+      hudState.curlingSnapshot = curlingGame.getSnapshot();
+    } else if (hudState.activeGameId === 'frisbee') {
+      frisbeeGame.reset({ players: roster });
+      hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
+    } else if (hudState.activeGameId === 'boxing') {
+      boxingGame.reset({ players: roster });
+      hudState.boxingSnapshot = boxingGame.getSnapshot();
+      audio.playBellDing();
+    } else if (hudState.activeGameId === 'pingpong') {
+      pingpongGame.reset({ players: roster });
+      hudState.pingpongSnapshot = pingpongGame.getSnapshot();
+    } else if (hudState.activeGameId === 'shuffleboard') {
+      shuffleboardGame.reset({ players: roster });
+      hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
+    } else {
+      game.applyInput({ type: 'RESET_GAME', players: roster });
+    }
+    lastTurnBuzzPlayerId = '';
+    lastTurnBroadcastKey = '';
+    broadcastHubState(true);
+    broadcastActiveTurnState();
+    hudDirty = true;
+  };
 
   transport.connect(signalingUrl);
 
@@ -2245,51 +2329,7 @@ async function bootstrap(): Promise<void> {
       hudState.muted = audio.toggleMute();
       hudDirty = true;
     },
-    onResetGame: () => {
-      audio.unlock();
-      matchWinAwarded = false;
-      const roster = buildRosterFromConnected(hudState.connectedPlayers);
-      if (hudState.activeGameId === 'darts') {
-        dartsGame.reset({ players: roster });
-        hudState.dartsSnapshot = dartsGame.getSnapshot();
-      } else if (hudState.activeGameId === 'golf') {
-        golfGame.reset({ players: roster });
-        hudState.golfSnapshot = golfGame.getSnapshot();
-      } else if (hudState.activeGameId === 'archery') {
-        archeryGame.reset({ players: roster });
-        hudState.archerySnapshot = archeryGame.getSnapshot();
-      } else if (hudState.activeGameId === 'basketball') {
-        basketballGame.reset({ players: roster });
-        hudState.basketballSnapshot = basketballGame.getSnapshot();
-      } else if (hudState.activeGameId === 'chambara') {
-        chambaraGame.reset({ players: roster });
-        hudState.chambaraSnapshot = chambaraGame.getSnapshot();
-      } else if (hudState.activeGameId === 'baseball') {
-        baseballGame.reset({ players: roster });
-        hudState.baseballSnapshot = baseballGame.getSnapshot();
-      } else if (hudState.activeGameId === 'curling') {
-        curlingGame.reset({ players: roster });
-        hudState.curlingSnapshot = curlingGame.getSnapshot();
-      } else if (hudState.activeGameId === 'frisbee') {
-        frisbeeGame.reset({ players: roster });
-        hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
-      } else if (hudState.activeGameId === 'boxing') {
-        boxingGame.reset({ players: roster });
-        hudState.boxingSnapshot = boxingGame.getSnapshot();
-        audio.playBellDing();
-      } else if (hudState.activeGameId === 'pingpong') {
-        pingpongGame.reset({ players: roster });
-        hudState.pingpongSnapshot = pingpongGame.getSnapshot();
-      } else if (hudState.activeGameId === 'shuffleboard') {
-        shuffleboardGame.reset({ players: roster });
-        hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
-      } else {
-        game.applyInput({ type: 'RESET_GAME', players: roster });
-      }
-      lastTurnBuzzPlayerId = '';
-      lastTurnBroadcastKey = '';
-      hudDirty = true;
-    },
+    onResetGame: () => resetActiveGame(),
     onStartNewMatch: () => launchGame('bowling'),
     onAdvanceChambaraBracket: () => {
       audio.unlock();
