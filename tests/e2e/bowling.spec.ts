@@ -1805,6 +1805,9 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
   });
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
   await hostPage.waitForTimeout(220);
+  await expect(hostPage.locator('body')).toContainText('Watch the Green Halo!');
+  await expect(hostPage.locator('body')).not.toContainText('hook spin');
+  await expect(ctrl1Page.locator('.briefing-steps')).toContainText('Green Return Halo');
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-pingpong-briefing.png') });
 
   await ctrl1Page.click('#briefing-ready-btn');
@@ -1883,6 +1886,9 @@ test('Shuffleboard: Sunset Cruise Lido Deck, puck GLB & 10-zone glide, briefing,
   });
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
   await hostPage.waitForTimeout(220);
+  await expect(hostPage.locator('body')).toContainText('15pt Hanger');
+  await expect(hostPage.locator('body')).not.toContainText('hook spin');
+  await expect(ctrl1Page.locator('.briefing-steps')).toContainText('Maple Cruise Deck');
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-shuffleboard-briefing.png') });
 
   await ctrl1Page.click('#briefing-ready-btn');
@@ -1912,5 +1918,134 @@ test('Shuffleboard: Sunset Cruise Lido Deck, puck GLB & 10-zone glide, briefing,
   expect(ctrl1Errors).toEqual([]);
 
   await ctrl1Context.close();
+  await hostContext.close();
+});
+
+test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Crown & Non-Host Return', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+  const ctrl2Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => { if (msg.type() === 'error') hostErrors.push(msg.text()); });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  const ctrl2Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl2Page = await ctrl2Context.newPage();
+  ctrl2Page.on('console', (msg) => { if (msg.type() === 'error') ctrl2Errors.push(msg.text()); });
+  ctrl2Page.on('pageerror', (err) => ctrl2Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Kenji');
+  await ctrl1Page.click('[data-char-id="pizza"]');
+  await ctrl1Page.click('[data-theme-color="sky"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  await ctrl2Page.goto(controllerUrl);
+  await ctrl2Page.fill('#name-input', 'Yuki');
+  await ctrl2Page.click('[data-char-id="onigiri"]');
+  await ctrl2Page.click('[data-theme-color="coral"]');
+  await ctrl2Page.click('#connect-touch-btn');
+
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getConnectedPlayers().length === 2);
+  });
+
+  // Launch Chambara directly into briefing -> verify sport-specific phone instructions
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('chambara');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await expect(ctrl1Page.locator('.briefing-steps')).toContainText('Parry');
+  await expect(ctrl2Page.locator('.briefing-steps')).toContainText('Ring-Out');
+
+  // Both phones ready up -> 2P live Chambara duel (isAi === false!)
+  await ctrl1Page.click('#briefing-ready-btn');
+  await ctrl2Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#chambara-pad');
+  await ctrl2Page.waitForSelector('#chambara-pad');
+
+  const is2pHuman = await hostPage.evaluate(() => {
+    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ isAi: boolean; name: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    return !cs.fighters[0]!.isAi && !cs.fighters[1]!.isAi && cs.fighters[0]!.name === 'Kenji' && cs.fighters[1]!.name === 'Yuki';
+  });
+  expect(is2pHuman).toBe(true);
+
+  // Rapid simultaneous slashes from P2 to push P1 off the floating ring across 2 rounds!
+  for (let round = 1; round <= 2; round++) {
+    await hostPage.waitForFunction(() => {
+      const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+      return cs.phase === 'fighting';
+    }, undefined, { timeout: 6000 });
+
+    for (let s = 0; s < 10; s++) {
+      const done = await hostPage.evaluate(() => {
+        const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+        return cs.phase !== 'fighting';
+      });
+      if (done) break;
+      await ctrl2Page.evaluate(() => {
+        (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'down', power: 1.0 });
+      });
+      await hostPage.waitForTimeout(370);
+    }
+  }
+
+  // Verify game_over and Yuki awarded Chambara win + Party Crown!
+  await hostPage.waitForFunction(() => {
+    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string; winnerPlayerId: string | null } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    return cs.phase === 'game_over' && Boolean(cs.winnerPlayerId);
+  }, undefined, { timeout: 10000 });
+
+  const hubAfterWin = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getHubState: () => { leaderPlayerId: string | null; leaderboard: Array<{ name: string; totalWins: number; winsByGame: Record<string, number> }> } }>)['__AIRSPORTS_DEBUG__']!.getHubState();
+  });
+  expect(hubAfterWin.leaderboard[0]?.name).toBe('Yuki');
+  expect(hubAfterWin.leaderboard[0]?.totalWins).toBe(1);
+  expect(hubAfterWin.leaderboard[0]?.winsByGame['chambara']).toBe(1);
+  expect(hubAfterWin.leaderPlayerId).toBeTruthy();
+
+  // Verify UI golden crown renders on Yuki inside Chambara HUD!
+  await expect(hostPage.locator('body')).toContainText('👑 Yuki');
+
+  // Verify non-host (Yuki) can return to Hub once non-Bowling game_over is reached, WITHOUT "match not counted"!
+  await ctrl2Page.evaluate(() => {
+    (window as unknown as Record<string, { sendUiAction: (a: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendUiAction('RETURN_TO_HUB');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub', undefined, { timeout: 6000 });
+  await expect(hostPage.locator('body')).not.toContainText('match not counted');
+
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+  expect(ctrl2Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await ctrl2Context.close();
   await hostContext.close();
 });

@@ -6,6 +6,7 @@ interface BoxingHudProps {
   snapshot: BoxingSnapshot;
   roomCode: string;
   connectedPlayers: PlayerSummary[];
+  leaderPlayerId: string | null;
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
@@ -22,6 +23,7 @@ export function BoxingHud(props: BoxingHudProps) {
     snapshot,
     roomCode,
     connectedPlayers,
+    leaderPlayerId,
     muted,
     showTelemetry,
     telemetry,
@@ -83,7 +85,7 @@ export function BoxingHud(props: BoxingHudProps) {
             <span class="text-3xl leading-none">{c0.emoji}</span>
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between">
-                <span class="text-sm font-black truncate" style={{ color: t0.hex }}>{b0.name}</span>
+                <span class="text-sm font-black truncate" style={{ color: t0.hex }}>{leaderPlayerId === b0.playerId ? '👑 ' : ''}{b0.name}</span>
                 <span class="text-[11px] font-black text-amber-300">HP {b0.hp}%</span>
               </div>
               <div class="h-3 rounded-full bg-slate-800 overflow-hidden mt-1">
@@ -105,7 +107,7 @@ export function BoxingHud(props: BoxingHudProps) {
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between flex-row-reverse">
                 <span class="text-sm font-black truncate" style={{ color: t1.hex }}>
-                  {b1.name} {b1.isAi ? '(AI)' : ''}
+                  {leaderPlayerId === b1.playerId ? '👑 ' : ''}{b1.name} {b1.isAi ? '(AI)' : ''}
                 </span>
                 <span class="text-[11px] font-black text-amber-300">HP {b1.hp}%</span>
               </div>

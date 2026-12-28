@@ -347,6 +347,76 @@ function BoxingPunchIllustration() {
   );
 }
 
+function BoxingGuardIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <circle cx="88" cy="64" r="22" fill="#38bdf8" stroke="#0f172a" stroke-width="3" />
+      <circle cx="132" cy="64" r="22" fill="#38bdf8" stroke="#0f172a" stroke-width="3" />
+      <circle cx="110" cy="64" r="36" fill="none" stroke="#facc15" stroke-width="4" stroke-dasharray="6 4" class="anim-hold-pulse" />
+      <text x="110" y="18" text-anchor="middle" font-size="11" font-weight="900" fill="#0f172a">HOLD TO GUARD • WEAVE!</text>
+    </svg>
+  );
+}
+
+function PingPongTableIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <polygon points="44,32 176,32 204,114 16,114" fill="#0369a1" stroke="#f8fafc" stroke-width="3" />
+      <line x1="110" y1="32" x2="110" y2="114" stroke="#ffffff" stroke-width="2" opacity="0.8" />
+      <line x1="30" y1="70" x2="190" y2="70" stroke="#e2e8f0" stroke-width="4" stroke-dasharray="4 2" />
+      <g class="anim-ball-roll">
+        <circle cx="82" cy="54" r="10" fill="none" stroke="#4ade80" stroke-width="3" />
+        <circle cx="82" cy="54" r="6" fill="#fb923c" />
+      </g>
+    </svg>
+  );
+}
+
+function PingPongPaddleIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <path d="M 52 96 Q 112 24 184 54" fill="none" stroke="#fbbf24" stroke-width="3" stroke-dasharray="5 4" />
+      <g class="anim-arm-swing">
+        <rect x="66" y="76" width="9" height="28" rx="4" fill="#b45309" />
+        <ellipse cx="70" cy="60" rx="22" ry="20" fill="#ef4444" stroke="#f8fafc" stroke-width="2.5" />
+      </g>
+      <circle cx="174" cy="50" r="8" fill="#fb923c" stroke="#fef08a" stroke-width="2" />
+      <text x="160" y="96" text-anchor="middle" font-size="14" font-weight="900" fill="#ea580c">SMASH!</text>
+    </svg>
+  );
+}
+
+function ShuffleboardDeckIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <polygon points="72,14 148,14 176,120 44,120" fill="#fef3c7" stroke="#6b21a8" stroke-width="4" />
+      <rect x="74" y="16" width="72" height="12" fill="#facc15" />
+      <rect x="70" y="28" width="80" height="16" fill="#f43f5e" />
+      <rect x="65" y="44" width="90" height="16" fill="#c084fc" />
+      <rect x="60" y="60" width="100" height="16" fill="#38bdf8" />
+      <text x="110" y="25" text-anchor="middle" font-size="9" font-weight="900" fill="#0f172a">15 HANGER</text>
+      <text x="110" y="39" text-anchor="middle" font-size="9" font-weight="900" fill="#ffffff">10</text>
+      <g class="anim-aim-sweep">
+        <circle cx="110" cy="100" r="10" fill="#a855f7" stroke="#ffffff" stroke-width="2.5" />
+      </g>
+    </svg>
+  );
+}
+
+function ShuffleboardSlideIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <rect x="14" y="92" width="192" height="18" rx="6" fill="#fef3c7" stroke="#6b21a8" stroke-width="3" />
+      <rect x="148" y="94" width="38" height="14" fill="#f43f5e" />
+      <rect x="186" y="94" width="18" height="14" fill="#facc15" />
+      <g class="anim-ball-roll">
+        <ellipse cx="76" cy="88" rx="14" ry="7" fill="#a855f7" stroke="#ffffff" stroke-width="2" />
+      </g>
+      <text x="110" y="36" text-anchor="middle" font-size="14" font-weight="900" fill="#7e22ce">GLIDE &amp; KNOCK OFF!</text>
+    </svg>
+  );
+}
+
 export function GameBriefing(props: GameBriefingProps) {
   const {
     gameId,
@@ -419,7 +489,7 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 1 • Aim
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : <AimIllustration />}
+              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongTableIllustration /> : isShuffle ? <ShuffleboardDeckIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
               {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
@@ -454,12 +524,12 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 2 */}
           <div class="rounded-3xl bg-white/95 border-2 border-amber-300 shadow-[0_16px_45px_rgba(245,158,11,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              Step 2 • Lock
+              {isBoxing ? 'Step 2 • Defend' : isPingPong ? 'Step 2 • Timing' : 'Step 2 • Lock'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-amber-50 to-slate-100 border border-slate-200 p-2">
-              {isChambara ? <ChambaraGuardIllustration /> : isBaseball ? <BaseballPitchIllustration /> : <HoldLockIllustration />}
+              {isChambara ? <ChambaraGuardIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isBoxing ? <BoxingGuardIllustration /> : isPingPong ? <PingPongTableIllustration /> : <HoldLockIllustration />}
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isChambara ? 'Hold to Guard & Parry' : isBaseball ? 'Green Ring = Timing!' : 'Press & Hold Thumb'}</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isChambara ? 'Hold to Guard & Parry' : isBaseball ? 'Green Ring = Timing!' : isBoxing ? 'Guard & Weave!' : isPingPong ? 'Watch the Green Halo!' : 'Press & Hold Thumb'}</h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isGolf ? (
                 <>
@@ -477,6 +547,18 @@ export function GameBriefing(props: GameBriefingProps) {
                 <>
                   Hold your phone like a bat! The instant the strike-zone ring turns <strong>BRIGHT GREEN</strong>, unleash your swing!
                 </>
+              ) : isBoxing ? (
+                <>
+                  Hold the Guard pad to block heavy blows, or tap <strong>Weave</strong> to slip a punch and open a massive <strong>Counter Window</strong>!
+                </>
+              ) : isPingPong ? (
+                <>
+                  Wait for the orange ball to bounce on your side and light up with a <strong>GREEN HALO</strong> — that&apos;s your sweet spot to strike!
+                </>
+              ) : isShuffle ? (
+                <>
+                  Hold your thumb on the slide pad to <strong>lock your line</strong> down the waxed maple cruise deck before pushing forward!
+                </>
               ) : (
                 <>
                   Hold your thumb on the big pad before throwing. Your <strong>aim locks automatically</strong> so every throw stays dead-on!
@@ -488,13 +570,13 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 3 */}
           <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : isBaseball ? 'Step 3 • Smash' : isCurling ? 'Step 3 • Sweep!' : isFrisbee ? 'Step 3 • Glide' : isBoxing ? 'Step 3 • KO!' : 'Step 3 • Swing'}
+              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : isBaseball ? 'Step 3 • Smash' : isCurling ? 'Step 3 • Sweep!' : isFrisbee ? 'Step 3 • Glide' : isBoxing ? 'Step 3 • KO!' : isPingPong ? 'Step 3 • Rally' : isShuffle ? 'Step 3 • Slide' : 'Step 3 • Swing'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : <SwingIllustration />}
+              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongPaddleIllustration /> : isShuffle ? <ShuffleboardSlideIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : isPingPong ? 'Spin Shots & Smashes!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -515,7 +597,11 @@ export function GameBriefing(props: GameBriefingProps) {
                               ? 'Flick your wrist smoothly like a real backhand frisbee throw and release to land inside the 100pt Red Bullseye!'
                               : isBoxing
                                 ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO!'
-                                : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
+                                : isPingPong
+                                  ? 'Angle your swing left or right to place curving spin shots and fast smashes past your opponent — first to 7 points wins!'
+                                  : isShuffle
+                                    ? 'Glide smoothly onto the 7, 8, or 10 zone — stop right on the far gold lip for a 15pt Hanger, or bump rival pucks off the edge!'
+                                    : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>

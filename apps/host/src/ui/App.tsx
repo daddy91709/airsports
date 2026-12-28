@@ -236,6 +236,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.shuffleboardSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
@@ -256,6 +257,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.pingpongSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
@@ -275,6 +277,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.boxingSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
@@ -294,6 +297,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.frisbeeSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
@@ -314,6 +318,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.curlingSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
@@ -334,6 +339,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.baseballSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
@@ -353,6 +359,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         snapshot={state.chambaraSnapshot}
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}

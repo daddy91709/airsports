@@ -6,6 +6,7 @@ interface CurlingHudProps {
   snapshot: CurlingSnapshot;
   roomCode: string;
   connectedPlayers: PlayerSummary[];
+  leaderPlayerId: string | null;
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
@@ -23,6 +24,7 @@ export function CurlingHud(props: CurlingHudProps) {
     snapshot,
     roomCode,
     connectedPlayers,
+    leaderPlayerId,
     muted,
     showTelemetry,
     telemetry,
@@ -98,6 +100,7 @@ export function CurlingHud(props: CurlingHudProps) {
                 }`}
               >
                 <div class="flex items-center gap-1.5 truncate">
+                  {leaderPlayerId === p.playerId && <span title="Party Champion">👑</span>}
                   <span>{pc.emoji}</span>
                   <span class="truncate">{p.name}</span>
                 </div>
@@ -160,7 +163,7 @@ export function CurlingHud(props: CurlingHudProps) {
           <div>
             <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">Curler</div>
             <div class="text-sm font-black" style={{ color: activeColor.hex }}>
-              {active?.name ?? 'Player'}
+              {leaderPlayerId && active?.playerId === leaderPlayerId ? '👑 ' : ''}{active?.name ?? 'Player'}
             </div>
           </div>
           <div class="w-28">

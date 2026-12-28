@@ -6,6 +6,7 @@ interface BaseballHudProps {
   snapshot: BaseballSnapshot;
   roomCode: string;
   connectedPlayers: PlayerSummary[];
+  leaderPlayerId: string | null;
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
@@ -22,6 +23,7 @@ export function BaseballHud(props: BaseballHudProps) {
     snapshot,
     roomCode,
     connectedPlayers,
+    leaderPlayerId,
     muted,
     showTelemetry,
     telemetry,
@@ -104,6 +106,7 @@ export function BaseballHud(props: BaseballHudProps) {
                 }`}
               >
                 <div class="flex items-center gap-1.5 truncate">
+                  {leaderPlayerId === p.playerId && <span title="Party Champion">👑</span>}
                   <span>{pc.emoji}</span>
                   <span class="truncate">{p.name}</span>
                 </div>
@@ -160,7 +163,7 @@ export function BaseballHud(props: BaseballHudProps) {
           <div>
             <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">Up to Bat</div>
             <div class="text-sm font-black" style={{ color: activeColor.hex }}>
-              {active?.name ?? 'Player'}
+              {leaderPlayerId && active?.playerId === leaderPlayerId ? '👑 ' : ''}{active?.name ?? 'Player'}
             </div>
           </div>
           <button onClick={onQuickSwing} class="px-4 py-1.5 rounded-full bg-orange-500 hover:bg-orange-400 text-white font-black text-xs cursor-pointer">

@@ -305,22 +305,31 @@ export class BoxingScene {
       this.boxerMeshes[idx]!.position.copy(pose.bodyPos);
       this.boxerMeshes[idx]!.quaternion.copy(pose.bodyQuat);
       this.boxerMeshes[idx]!.scale.copy(pose.bodyScale);
-      this.writeShared(idx, pose);
 
-      // Attach plump Blender boxing gloves to Left & Right hands!
+      // Attach plump Blender boxing gloves directly to Left & Right hands,
+      // stretching the punching forearm seamlessly into the glove cuff & hiding the bare black mittens!
       const glL = this.gloveMeshes[idx * 2]!;
       const glR = this.gloveMeshes[idx * 2 + 1]!;
-      const punchReach = b.punchTimer > 0 ? Math.sin((1 - b.punchTimer / 0.26) * Math.PI) * 0.42 : 0;
+      const punchReach = b.punchTimer > 0 ? Math.sin((1 - b.punchTimer / 0.26) * Math.PI) * 0.38 : 0;
       const sign = idx === 0 ? 1 : -1;
       glL.position.copy(pose.extremities[0]!.pos);
       glR.position.copy(pose.extremities[1]!.pos);
-      if (b.punchKind === 'jab_left') glL.position.x += sign * punchReach;
+      if (b.punchKind === 'jab_left') {
+        glL.position.x += sign * punchReach;
+        pose.segments[1]!.end.copy(glL.position);
+      }
       if (b.punchKind === 'hook_right' || b.punchKind === 'uppercut') {
         glR.position.x += sign * punchReach;
-        if (b.punchKind === 'uppercut') glR.position.y += punchReach * 0.45;
+        if (b.punchKind === 'uppercut') glR.position.y += punchReach * 0.42;
+        pose.segments[3]!.end.copy(glR.position);
       }
+      // Hide bare black mitten spheres inside the boxing gloves
+      pose.extremities[0]!.scale.set(0.0001, 0.0001, 0.0001);
+      pose.extremities[1]!.scale.set(0.0001, 0.0001, 0.0001);
       glL.rotation.set(0, faceYaw, 0);
       glR.rotation.set(0, faceYaw, 0);
+
+      this.writeShared(idx, pose);
     }
 
     // 3D Golden Crown

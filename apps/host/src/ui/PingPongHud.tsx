@@ -6,6 +6,7 @@ interface PingPongHudProps {
   snapshot: PingPongSnapshot;
   roomCode: string;
   connectedPlayers: PlayerSummary[];
+  leaderPlayerId: string | null;
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
@@ -22,6 +23,7 @@ export function PingPongHud(props: PingPongHudProps) {
     snapshot,
     roomCode,
     connectedPlayers,
+    leaderPlayerId,
     muted,
     showTelemetry,
     telemetry,
@@ -81,7 +83,7 @@ export function PingPongHud(props: PingPongHudProps) {
         <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/82 backdrop-blur-md border border-amber-400/35 rounded-2xl px-5 py-2 shadow-2xl">
           <div class="flex items-center gap-2.5">
             <span class="text-2xl">{c0.emoji}</span>
-            <span class="text-sm font-black" style={{ color: t0.hex }}>{p0.name}</span>
+            <span class="text-sm font-black" style={{ color: t0.hex }}>{leaderPlayerId === p0.playerId ? '👑 ' : ''}{p0.name}</span>
           </div>
           <div class="text-3xl font-black font-mono text-white tracking-widest">
             <span class="text-amber-300">{p0.score}</span>
@@ -90,7 +92,7 @@ export function PingPongHud(props: PingPongHudProps) {
           </div>
           <div class="flex items-center gap-2.5">
             <span class="text-sm font-black" style={{ color: t1.hex }}>
-              {p1.name} {p1.isAi ? '(AI)' : ''}
+              {leaderPlayerId === p1.playerId ? '👑 ' : ''}{p1.name} {p1.isAi ? '(AI)' : ''}
             </span>
             <span class="text-2xl">{c1.emoji}</span>
           </div>

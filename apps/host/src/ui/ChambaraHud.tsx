@@ -6,6 +6,7 @@ interface ChambaraHudProps {
   snapshot: ChambaraSnapshot;
   roomCode: string;
   connectedPlayers: PlayerSummary[];
+  leaderPlayerId: string | null;
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
@@ -22,6 +23,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
     snapshot,
     roomCode,
     connectedPlayers,
+    leaderPlayerId,
     muted,
     showTelemetry,
     telemetry,
@@ -93,7 +95,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-sm font-black truncate" style={{ color: t0.hex }}>
-                  {f0.name}
+                  {leaderPlayerId === f0.playerId ? '👑 ' : ''}{f0.name}
                 </span>
                 <span class="flex gap-1">
                   {[0, 1].map((pip) => (
@@ -138,7 +140,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2 flex-row-reverse">
                 <span class="text-sm font-black truncate" style={{ color: t1.hex }}>
-                  {f1.name} {f1.isAi ? '(AI)' : ''}
+                  {leaderPlayerId === f1.playerId ? '👑 ' : ''}{f1.name} {f1.isAi ? '(AI)' : ''}
                 </span>
                 <span class="flex gap-1">
                   {[0, 1].map((pip) => (

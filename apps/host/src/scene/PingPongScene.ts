@@ -253,7 +253,8 @@ export class PingPongScene {
     }
 
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
-    this.haloRing.visible = snap.phase === 'rally' && snap.inReturnWindow && snap.hitterIndex === 0;
+    this.haloRing.visible =
+      snap.phase === 'rally' && snap.inReturnWindow && !snap.players[snap.hitterIndex].isAi;
     if (this.haloRing.visible) {
       this.haloRing.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
       this.haloRing.scale.setScalar(1 + Math.sin(this.clock * 18) * 0.14);
