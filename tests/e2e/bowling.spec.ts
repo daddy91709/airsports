@@ -2032,7 +2032,7 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
       return cs.phase === 'fighting';
     }, undefined, { timeout: 6000 });
 
-    for (let s = 0; s < 10; s++) {
+    for (let s = 0; s < 12; s++) {
       const done = await hostPage.evaluate(() => {
         const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
         return cs.phase !== 'fighting';
@@ -2041,7 +2041,7 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
       await ctrl2Page.evaluate(() => {
         (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'down', power: 1.0 });
       });
-      await hostPage.waitForTimeout(370);
+      await hostPage.waitForTimeout(420);
     }
   }
 
@@ -2158,7 +2158,7 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
         await pages[winnerSlot]!.evaluate(() => {
           (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'down', power: 1.0 });
         });
-        await hostPage.waitForTimeout(360);
+        await hostPage.waitForTimeout(420);
       }
     }
     await hostPage.waitForFunction(

@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { CHAMBARA_CONSTANTS, type ChambaraSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import type { RenderTelemetry } from './BowlingScene.js';
-import { buildChambaraEnvironment } from './chambaraEnvironment.js';
+import { buildChambaraEnvironment, CHAMBARA_SPECTATOR_SPOTS } from './chambaraEnvironment.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
   composeLimbSegmentMatrix,
+  createFoodBodyGeometry,
   createGoldenCrownGeometry,
   createSharedEyeballGeometry,
   getCharacterAnchor,
@@ -14,25 +15,7 @@ import {
   type CharacterReaction,
 } from './characters.js';
 
-interface PierNpcSpec {
-  characterId: CharacterId;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  seed: number;
-}
-
-const PIER_NPCS: readonly PierNpcSpec[] = [
-  { characterId: 'burger', x: -5.3, y: 0.08, z: -1.6, yaw: 1.45, seed: 0.3 },
-  { characterId: 'gyoza', x: -5.35, y: 0.08, z: 0.0, yaw: 1.57, seed: 1.1 },
-  { characterId: 'broccoli', x: -5.3, y: 0.08, z: 1.6, yaw: 1.72, seed: 2.0 },
-  { characterId: 'hotdog', x: 5.3, y: 0.08, z: -1.6, yaw: -1.45, seed: 2.8 },
-  { characterId: 'nigiri', x: 5.35, y: 0.08, z: 0.0, yaw: -1.57, seed: 3.6 },
-  { characterId: 'carrot', x: 5.3, y: 0.08, z: 1.6, yaw: -1.72, seed: 4.4 },
-];
-
-const NPC_COUNT = PIER_NPCS.length; // 6 pier spectators
+const NPC_COUNT = CHAMBARA_SPECTATOR_SPOTS.length; // 22 spectators across 4 stands & 2 piers
 const PARTICLE_COUNT = 96;
 const TRAIL_SAMPLES = 14;
 
@@ -158,7 +141,7 @@ export class ChambaraScene {
     private readonly charCache: CharacterAssetCache,
   ) {
     this.fighterPoses = [this.poseSolver.createOutput(), this.poseSolver.createOutput()];
-    this.npcPoses = PIER_NPCS.map(() => this.poseSolver.createOutput());
+    this.npcPoses = CHAMBARA_SPECTATOR_SPOTS.map(() => this.poseSolver.createOutput());
 
     const makeSwordState = (): SmoothSwordState => ({
       yaw: 0,
@@ -295,16 +278,16 @@ export class ChambaraScene {
     this.crownMesh.visible = false;
     this.scene.add(this.crownMesh);
 
-    // 4. Cheering Pier Food NPCs (remain fully batched & opaque!)
+    // 4. Cheering stand & pier food NPCs (lightweight low-poly bodies & limbs in 6 InstancedMeshes!)
     this.npcFoodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
     const byChar = new Map<CharacterId, number[]>();
-    PIER_NPCS.forEach((n, idx) => {
+    CHAMBARA_SPECTATOR_SPOTS.forEach((n, idx) => {
       const arr = byChar.get(n.characterId) ?? [];
       arr.push(idx);
       byChar.set(n.characterId, arr);
     });
     for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(charCache.getGeometry(cid), this.npcFoodMat, slots.length);
+      const im = new THREE.InstancedMesh(createFoodBodyGeometry(cid), this.npcFoodMat, slots.length);
       im.frustumCulled = false;
       this.scene.add(im);
       this.npcBodyGroups.set(cid, { mesh: im, slots });
@@ -312,15 +295,15 @@ export class ChambaraScene {
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.fighterCharIds[0] === cid) this.fighterMeshes[0].geometry = geo;
       if (this.fighterCharIds[1] === cid) this.fighterMeshes[1].geometry = geo;
-      const g = this.npcBodyGroups.get(cid);
-      if (g) g.mesh.geometry = geo;
     });
 
+    const npcUnitCyl = new THREE.CylinderGeometry(1, 1, 1, 6);
+    const npcUnitSphere = new THREE.SphereGeometry(1, 7, 6);
     const npcLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.npcLimbs = new THREE.InstancedMesh(unitCyl, npcLimbMat, NPC_COUNT * 8);
+    this.npcLimbs = new THREE.InstancedMesh(npcUnitCyl, npcLimbMat, NPC_COUNT * 8);
     this.npcLimbs.frustumCulled = false;
     this.scene.add(this.npcLimbs);
-    this.npcExtremities = new THREE.InstancedMesh(unitSphere, npcLimbMat, NPC_COUNT * 4);
+    this.npcExtremities = new THREE.InstancedMesh(npcUnitSphere, npcLimbMat, NPC_COUNT * 4);
     this.npcExtremities.frustumCulled = false;
     this.scene.add(this.npcExtremities);
     this.npcEyes = new THREE.InstancedMesh(
@@ -383,7 +366,7 @@ export class ChambaraScene {
           : ['#fb7185', '#facc15', '#fb923c', '#ffffff'];
     const pal = palHex.map((h) => new THREE.Color(h));
 
-    if (kind === 'splash') this.cheerTimer = 1.8;
+    this.cheerTimer = Math.max(this.cheerTimer, kind === 'splash' ? 1.8 : 0.95);
     this.shakeTimer = kind === 'hit' ? 0.18 : 0.12;
 
     const wz = -duelX;
@@ -812,10 +795,17 @@ export class ChambaraScene {
       this.crownMesh.quaternion.copy(pose.bodyQuat).multiply(this.tmpQuat);
     }
 
-    // Cheering pier spectators
+    // Cheering stand & pier spectators
     const excited = this.cheerTimer > 0 || !isDuelPlaying;
-    PIER_NPCS.forEach((n, idx) => {
+    CHAMBARA_SPECTATOR_SPOTS.forEach((n, idx) => {
       const pose = this.npcPoses[idx]!;
+      const reaction: CharacterReaction = n.seated
+        ? excited
+          ? 'seated_cheer'
+          : 'seated_idle'
+        : excited
+          ? 'standing_cheer'
+          : 'watching';
       this.poseSolver.solve(
         {
           characterId: n.characterId,
@@ -823,9 +813,9 @@ export class ChambaraScene {
           rootY: n.y,
           rootZ: n.z,
           baseYaw: n.yaw,
-          reaction: excited ? 'standing_cheer' : 'seated_idle',
+          reaction,
           reactionTime: this.clock,
-          clock: this.clock,
+          clock: this.clock + n.seed,
           swingProgress: 0,
           seedOffset: n.seed,
         },
