@@ -16,6 +16,7 @@ import {
   type DartReleasePayload,
   type FrisbeeThrowPayload,
   type GolfPuttPayload,
+  type PingPongHandedness,
   type PingPongStrokePayload,
   type ShuffleboardSlidePayload,
   type HostMode,
@@ -126,6 +127,8 @@ interface AppState {
   aimYaw: number;
   swingProgress: number;
   spinHint: number;
+  handedness: PingPongHandedness;
+  ppPowerMode: boolean;
   rawGyro: { alpha: number; beta: number; gamma: number };
   hub: HubClientState;
 }
@@ -197,7 +200,11 @@ const baseballEngine = new BaseballBatEngine();
 const curlingEngine = new CurlingSlideEngine();
 const frisbeeEngine = new FrisbeeThrowEngine();
 const boxingEngine = new BoxingPunchEngine();
-const pingpongEngine = new PingPongPaddleEngine();
+const pingpongEngine = new PingPongPaddleEngine({
+  platform,
+  rotationRateOrder,
+  handedness: savedPrefs.handedness,
+});
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -236,6 +243,8 @@ const state: AppState = {
   aimYaw: 0,
   swingProgress: 0,
   spinHint: 0,
+  handedness: savedPrefs.handedness,
+  ppPowerMode: false,
   rawGyro: { alpha: 0, beta: 0, gamma: 0 },
   hub: {
     mode: 'lobby',
@@ -508,6 +517,12 @@ const transport = new ControllerTransport({
           boxingEngine.reset();
         } else if (msg.mode === 'game' && msg.activeGameId === 'pingpong') {
           pingpongEngine.reset();
+          pingpongEngine.setHandedness(state.handedness);
+          transport.sendCtrl({
+            type: 'PINGPONG_HANDEDNESS',
+            v: PROTOCOL_VERSION,
+            handedness: state.handedness,
+          });
         } else if (msg.mode === 'game' && msg.activeGameId === 'shuffleboard') {
           curlingEngine.recenter();
         }
@@ -998,8 +1013,25 @@ function attachMotionListener(): void {
 
     if (state.hub.activeGameId === 'pingpong') {
       const ppo = pingpongEngine.processRawSample(sample);
+      const nowP = performance.now();
+      if (nowP - lastImuSendMs >= 16) {
+        lastImuSendMs = nowP;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowP,
+          phase: ppo.phase,
+          lateralOffset: ppo.paddleX,
+          aimYaw: ppo.paddleYaw,
+          pitch: ppo.paddlePitch,
+          roll: ppo.paddleRoll,
+          swingProgress: ppo.powerHeld ? 1 : 0,
+          spinHint: ppo.strokeSide === 'backhand' ? -1 : 1,
+        });
+      }
       if (ppo.stroke && state.canThrow) {
-        haptics.trigger('release');
+        haptics.trigger(ppo.stroke.powerModifier ? 'hold' : 'release');
         transport.sendCtrl({ type: 'PINGPONG_STROKE', v: PROTOCOL_VERSION, stroke: ppo.stroke });
       }
       updateDynamicHud();
@@ -1485,8 +1517,18 @@ function updateDynamicHud(): void {
         padBig.textContent = 'MATCH DONE!';
         padHint.textContent = 'Tap to Rematch!';
       } else {
-        padBig.textContent = state.inputMode === 'imu' ? '🏓 SWING PADDLE!' : '🏓 TAP / SWIPE TO HIT!';
-        padHint.textContent = 'Swipe Left/Right to place spin shots & smashes!';
+        padBig.textContent =
+          state.inputMode === 'imu'
+            ? state.holding
+              ? '🔥 POWER READY — SWING!'
+              : '🏓 MOVE & SWING!'
+            : state.ppPowerMode
+              ? '🔥 POWER DRAG & SWIPE!'
+              : '🏓 DRAG & SWIPE!';
+        padHint.textContent =
+          state.inputMode === 'imu'
+            ? 'Hold pad while swinging for Spin / Smash!'
+            : 'Drag to move paddle • Swipe to hit!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2159,9 +2201,9 @@ function render(): void {
         '3️⃣ Land <strong>Counter Smashes</strong> &amp; 2 KDs for TKO!',
       ],
       pingpong: [
-        '1️⃣ Swing (or tap) to <strong>Serve</strong> across the net',
-        '2️⃣ Watch for the ball&apos;s <strong>Green Return Halo</strong>',
-        '3️⃣ Swipe left/right to place <strong>Spin &amp; Smashes!</strong>',
+        '1️⃣ Pick <strong>Right / Left Hand</strong> &amp; move paddle freely',
+        '2️⃣ Watch the ball&apos;s <strong>Green Return Halo</strong>',
+        '3️⃣ <strong>Hold + Swing</strong> on perfect timing for Spin/Smash!',
       ],
       shuffleboard: [
         '1️⃣ Aim straight down the <strong>Maple Cruise Deck</strong>',
@@ -2941,6 +2983,7 @@ function render(): void {
   }
 
   if (state.hub.activeGameId === 'pingpong') {
+    const isRight = state.handedness === 'right';
     root.innerHTML = `
       <div class="screen">
         ${topbarHtml}
@@ -2948,18 +2991,59 @@ function render(): void {
           <div class="stat"><div class="k">Rally</div><div id="stat-frame" class="v">x${state.frame}</div></div>
           <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}/7</div></div>
         </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr;">
+          <button id="pp-hand-right" class="btn ${isRight ? '' : 'secondary'} small" style="${isRight ? 'background:#0ea5e9;color:#0f172a;font-weight:900;' : ''}">✋ Right</button>
+          <button id="pp-hand-left" class="btn ${!isRight ? '' : 'secondary'} small" style="${!isRight ? 'background:#0ea5e9;color:#0f172a;font-weight:900;' : ''}">🤚 Left</button>
+        </div>
         <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
         <div id="pingpong-pad" class="pointer-pad" role="button" aria-label="Ping Pong Paddle Pad">
           <div style="font-size:48px;line-height:1;margin-bottom:8px;">🏓</div>
-          <div id="pad-big" class="pad-big" style="font-size:21px;">🏓 TAP / SWIPE TO HIT!</div>
-          <div id="pad-hint" class="pad-hint">Swipe Left/Right to place spin shots &amp; smashes!</div>
+          <div id="pad-big" class="pad-big" style="font-size:20px;">${state.inputMode === 'imu' ? 'MOVE &amp; SWING!' : 'DRAG &amp; SWIPE!'}</div>
+          <div id="pad-hint" class="pad-hint">${state.inputMode === 'imu' ? 'Hold pad while swinging for Spin / Smash!' : 'Drag to position paddle • Swipe to hit!'}</div>
         </div>
-        <div class="nudge-row" style="grid-template-columns:1fr;">
-          <button id="pp-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Switch to Touch Paddle' : 'Switch to IMU Paddle'}</button>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <button id="pp-power-btn" class="btn ${state.ppPowerMode ? '' : 'secondary'} small" style="${state.ppPowerMode ? 'background:#f59e0b;color:#0f172a;font-weight:900;' : ''}">🔥 Smash/Spin</button>
+          <button id="pp-center-btn" class="btn secondary small">Center</button>
+          <button id="pp-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
         </div>
       </div>
     `;
     bindExitButton();
+    const applyHand = (h: PingPongHandedness) => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      state.handedness = h;
+      pingpongEngine.setHandedness(h);
+      saveUserPreferences({ handedness: h });
+      transport.sendCtrl({ type: 'PINGPONG_HANDEDNESS', v: PROTOCOL_VERSION, handedness: h });
+      render();
+    };
+    document.getElementById('pp-hand-right')?.addEventListener('click', () => applyHand('right'));
+    document.getElementById('pp-hand-left')?.addEventListener('click', () => applyHand('left'));
+    document.getElementById('pp-power-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      state.ppPowerMode = !state.ppPowerMode;
+      haptics.trigger(state.ppPowerMode ? 'hold' : 'calibrated');
+      render();
+    });
+    document.getElementById('pp-center-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      pingpongEngine.recenter();
+      transport.sendImu({
+        type: 'IMU_AIM_POSE',
+        v: PROTOCOL_VERSION,
+        seq: ++imuSeq,
+        t: performance.now(),
+        phase: 'aiming',
+        lateralOffset: 0,
+        aimYaw: 0,
+        pitch: 0,
+        roll: 0,
+        swingProgress: state.ppPowerMode ? 1 : 0,
+        spinHint: 1,
+      });
+    });
     document.getElementById('pp-mode-btn')?.addEventListener('click', async () => {
       if (state.inputMode === 'imu') {
         state.inputMode = 'touch';
@@ -2969,13 +3053,33 @@ function render(): void {
         saveUserPreferences({ inputMode: 'imu' });
         attachMotionListener();
         pingpongEngine.reset();
+        pingpongEngine.setHandedness(state.handedness);
       }
       render();
     });
     const pPad = document.getElementById('pingpong-pad');
     if (pPad) {
       let sx = 0;
+      let sy = 0;
+      let lastPaddleX = 0;
       let down = false;
+      const sendTouchPose = (px: number, yaw: number, powerHeld: boolean) => {
+        const handSign = state.handedness === 'right' ? 1 : -1;
+        const sideHint = px * handSign >= -0.08 ? 1 : -1;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: performance.now(),
+          phase: powerHeld ? 'downswing' : 'aiming',
+          lateralOffset: px,
+          aimYaw: yaw,
+          pitch: 0,
+          roll: yaw * 0.4,
+          swingProgress: powerHeld ? 1 : 0,
+          spinHint: sideHint,
+        });
+      };
       pPad.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         haptics.unlock();
@@ -2984,21 +3088,59 @@ function render(): void {
           return;
         }
         pPad.setPointerCapture(ev.pointerId);
+        if (state.inputMode === 'imu') {
+          state.holding = true;
+          haptics.trigger('hold');
+          updateDynamicHud();
+          return;
+        }
         down = true;
         sx = ev.clientX;
+        sy = ev.clientY;
+        const r = pPad.getBoundingClientRect();
+        lastPaddleX = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -0.95, 0.95);
+        sendTouchPose(lastPaddleX, 0, state.ppPowerMode);
+      });
+      pPad.addEventListener('pointermove', (ev) => {
+        if (!down || state.inputMode !== 'touch') return;
+        const r = pPad.getBoundingClientRect();
+        const px = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -0.95, 0.95);
+        const dx = ev.clientX - sx;
+        const now = performance.now();
+        lastPaddleX = px;
+        if (now - lastImuSendMs >= 16) {
+          lastImuSendMs = now;
+          sendTouchPose(px, clamp(dx / 180, -0.85, 0.85), state.ppPowerMode);
+        }
       });
       pPad.addEventListener('pointerup', (ev) => {
+        if (state.inputMode === 'imu') {
+          state.holding = false;
+          updateDynamicHud();
+          return;
+        }
         if (!down) return;
         down = false;
         const dx = ev.clientX - sx;
-        haptics.trigger('release');
+        const dy = sy - ev.clientY;
+        const handSign = state.handedness === 'right' ? 1 : -1;
+        const side = (Math.abs(dx) >= 24 ? dx * handSign >= 0 : lastPaddleX * handSign >= -0.08)
+          ? 'forehand'
+          : 'backhand';
+        const isPower = state.ppPowerMode || dy > 95;
+        haptics.trigger(isPower ? 'hold' : 'release');
         transport.sendCtrl({
           type: 'PINGPONG_STROKE',
           v: PROTOCOL_VERSION,
           stroke: {
-            aimX: clamp(dx / 150, -0.85, 0.85),
-            power: clamp(0.75 + Math.abs(dx) / 360, 0.75, 0.98),
-            spin: clamp(dx / 240, -0.8, 0.8),
+            aimX: clamp(dx / 140, -1.08, 1.08),
+            power: clamp(0.62 + Math.hypot(dx, dy) / 360, 0.55, 1.0),
+            spin: clamp(dx / 200, -0.95, 0.95),
+            topspin: isPower ? 0.82 : 0.3,
+            strokeSide: side,
+            powerModifier: isPower,
+            paddleX: lastPaddleX,
+            handedness: state.handedness,
             source: 'touch',
             clientTimestampMs: performance.now(),
           },
@@ -3006,6 +3148,7 @@ function render(): void {
       });
       pPad.addEventListener('pointercancel', () => {
         down = false;
+        state.holding = false;
       });
     }
     updateDynamicHud();
@@ -4327,10 +4470,35 @@ function bindExitButton(): void {
         aimX: stroke?.aimX ?? 0.3,
         power: stroke?.power ?? 0.82,
         spin: stroke?.spin ?? 0.25,
+        topspin: stroke?.topspin,
+        strokeSide: stroke?.strokeSide,
+        powerModifier: stroke?.powerModifier,
+        paddleX: stroke?.paddleX,
+        handedness: stroke?.handedness ?? state.handedness,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },
     });
+  },
+  simulatePingPongPose: (pose: { paddleX: number; paddleYaw?: number; paddlePitch?: number; paddleRoll?: number; powerHeld?: boolean }) => {
+    transport.sendImu({
+      type: 'IMU_AIM_POSE',
+      v: PROTOCOL_VERSION,
+      seq: ++imuSeq,
+      t: performance.now(),
+      phase: pose.powerHeld ? 'downswing' : 'aiming',
+      lateralOffset: pose.paddleX,
+      aimYaw: pose.paddleYaw ?? 0,
+      pitch: pose.paddlePitch ?? 0,
+      roll: pose.paddleRoll ?? 0,
+      swingProgress: pose.powerHeld ? 1 : 0,
+      spinHint: pose.paddleX * (state.handedness === 'right' ? 1 : -1) >= -0.08 ? 1 : -1,
+    });
+  },
+  setPingPongHandedness: (h: PingPongHandedness) => {
+    state.handedness = h;
+    pingpongEngine.setHandedness(h);
+    transport.sendCtrl({ type: 'PINGPONG_HANDEDNESS', v: PROTOCOL_VERSION, handedness: h });
   },
   simulateShuffleboardSlide: (s?: Partial<ShuffleboardSlidePayload>) => {
     transport.sendCtrl({

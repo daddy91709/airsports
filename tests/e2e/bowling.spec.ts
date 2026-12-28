@@ -1875,13 +1875,36 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
   await ctrl1Page.click('#briefing-ready-btn');
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
   await ctrl1Page.waitForSelector('#pingpong-pad');
+  await ctrl1Page.waitForSelector('#pp-hand-left');
   await hostPage.waitForTimeout(450);
+
+  // Verify Left/Right handedness setup syncs directly from phone to Host!
+  await ctrl1Page.click('#pp-hand-left');
+  await hostPage.waitForFunction(() => {
+    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ handedness: string }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    return pp.players[0]!.handedness === 'left';
+  }, undefined, { timeout: 4000 });
+  await ctrl1Page.click('#pp-hand-right');
+  await hostPage.waitForFunction(() => {
+    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ handedness: string }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    return pp.players[0]!.handedness === 'right';
+  }, undefined, { timeout: 4000 });
+
+  // Move 3D paddle freely before serving
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulatePingPongPose: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongPose({ paddleX: 0.45, paddleYaw: 0.25, paddleRoll: 0.2 });
+  });
+  await hostPage.waitForFunction(() => {
+    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ paddleX: number }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    return pp.players[0]!.paddleX > 0.3;
+  }, undefined, { timeout: 4000 });
+
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-pingpong-loft.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-pingpong.png') });
 
   // Serve & verify live rally!
   await ctrl1Page.evaluate(() => {
-    (window as unknown as Record<string, { simulatePingPongStroke: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongStroke({ aimX: 0.35, power: 0.78, spin: 0.3 });
+    (window as unknown as Record<string, { simulatePingPongStroke: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongStroke({ aimX: 0.35, power: 0.72, spin: 0.25 });
   });
   await hostPage.waitForFunction(() => {
     const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { phase: string; rallyCount: number } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();

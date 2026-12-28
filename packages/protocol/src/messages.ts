@@ -159,13 +159,26 @@ export interface BoxingActionPayload {
   clientTimestampMs: number;
 }
 
+export type PingPongHandedness = 'right' | 'left';
+export type PingPongStrokeSide = 'forehand' | 'backhand';
+
 export interface PingPongStrokePayload {
   /** Horizontal placement across opponent table (-1 left .. +1 right). */
   aimX: number;
   /** Stroke speed / smash power (0.35..1.0). */
   power: number;
-  /** Spin bias (-1..+1). */
+  /** Sidespin bias (-1..+1). */
   spin: number;
+  /** Optional topspin/backspin bias (-1..+1). */
+  topspin?: number;
+  /** Optional forehand vs backhand swing classification. */
+  strokeSide?: PingPongStrokeSide;
+  /** True when player holds the phone button during swing to attempt Smash/Spin. */
+  powerModifier?: boolean;
+  /** Optional normalized lateral paddle position (-1..+1) at contact time. */
+  paddleX?: number;
+  /** Optional player handedness setup ('right' | 'left'). */
+  handedness?: PingPongHandedness;
   source: 'imu' | 'touch' | 'keyboard';
   clientTimestampMs: number;
 }
@@ -315,6 +328,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       stroke: PingPongStrokePayload;
+    }
+  | {
+      type: 'PINGPONG_HANDEDNESS';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      handedness: PingPongHandedness;
     }
   | {
       type: 'SHUFFLEBOARD_SLIDE';
@@ -602,6 +621,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'FRISBEE_THROW',
   'BOXING_ACTION',
   'PINGPONG_STROKE',
+  'PINGPONG_HANDEDNESS',
   'SHUFFLEBOARD_SLIDE',
   'UI_ACTION',
   'HUB_STATE',

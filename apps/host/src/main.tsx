@@ -1851,6 +1851,19 @@ async function bootstrap(): Promise<void> {
         });
         return;
       }
+      if (hudState.activeGameId === 'pingpong') {
+        pingpongGame.applyInput({
+          type: 'PADDLE_POSE',
+          playerId,
+          paddleX: pose.lateralOffset * 0.92,
+          paddleYaw: pose.aimYaw,
+          paddlePitch: pose.pitch,
+          paddleRoll: pose.roll,
+          powerHeld: pose.swingProgress > 0.5,
+          strokeSide: pose.spinHint < 0 ? 'backhand' : 'forehand',
+        });
+        return;
+      }
       if (hudState.activeGameId === 'shuffleboard') {
         shuffleboardGame.applyInput({
           type: 'AIM_UPDATE',
@@ -2021,6 +2034,10 @@ async function bootstrap(): Promise<void> {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'pingpong' || !isActiveController(playerId)) return;
         audio.unlock();
         pingpongGame.applyInput({ type: 'PINGPONG_STROKE', playerId, stroke: msg.stroke });
+        hudDirty = true;
+      } else if (msg.type === 'PINGPONG_HANDEDNESS') {
+        if (!isActiveController(playerId) && hudState.activeGameId !== 'pingpong') return;
+        pingpongGame.applyInput({ type: 'SET_HANDEDNESS', playerId, handedness: msg.handedness });
         hudDirty = true;
       } else if (msg.type === 'SHUFFLEBOARD_SLIDE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'shuffleboard' || !isActiveController(playerId)) return;
@@ -2632,9 +2649,20 @@ async function bootstrap(): Promise<void> {
         hudDirty = true;
         if (ev.type === 'PADDLE_HIT') {
           audio.playPingPongPop(false);
-          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: ev.isSmash ? 'strike' : 'pin_hit' });
+          transport.broadcastCtrl({
+            type: 'HAPTIC',
+            v: PROTOCOL_VERSION,
+            pattern: ev.isSmash ? 'strike' : ev.shotKind === 'spin' ? 'spare' : 'pin_hit',
+          });
         } else if (ev.type === 'TABLE_BOUNCE') {
           audio.playPingPongPop(true);
+        } else if (ev.type === 'NET_HIT') {
+          audio.playRimClank();
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'fumble' });
+        } else if (ev.type === 'SWING_MISS') {
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'fumble' });
+        } else if (ev.type === 'BALL_OUT') {
+          audio.playRimClank();
         } else if (ev.type === 'POINT_AWARDED') {
           audio.playSpare();
           pingpongScene.triggerCheer();

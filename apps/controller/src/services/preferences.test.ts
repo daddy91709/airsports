@@ -28,13 +28,14 @@ describe('controller user preferences persistence', () => {
     const store = createMemoryStorage();
     saveUserPreferences({ playerName: '  Davide  ' }, store);
     saveUserPreferences({ characterId: 'gyoza', themeColor: 'emerald' }, store);
-    saveUserPreferences({ inputMode: 'touch' }, store);
+    saveUserPreferences({ inputMode: 'touch', handedness: 'left' }, store);
 
     expect(loadUserPreferences(store)).toEqual({
       playerName: 'Davide',
       characterId: 'gyoza',
       themeColor: 'emerald',
       inputMode: 'touch',
+      handedness: 'left',
     });
     expect(store.data[USER_PREFS_STORAGE_KEY]).toBeTruthy();
   });
@@ -50,6 +51,7 @@ describe('controller user preferences persistence', () => {
       characterId: 'nigiri',
       themeColor: 'violet',
       inputMode: 'imu',
+      handedness: 'right',
     });
   });
 
@@ -65,6 +67,7 @@ describe('controller user preferences persistence', () => {
         characterId: 'unicorn',
         themeColor: 'invisible',
         inputMode: 'telepathy',
+        handedness: 'ambidextrous',
       }),
     });
     expect(loadUserPreferences(badValues)).toEqual({
@@ -72,6 +75,7 @@ describe('controller user preferences persistence', () => {
       characterId: 'pizza',
       themeColor: 'sky',
       inputMode: 'imu',
+      handedness: 'right',
     });
   });
 });

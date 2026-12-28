@@ -1121,5 +1121,77 @@ describe('PingPongPaddleEngine', () => {
     expect(out.stroke).not.toBeNull();
     expect(out.stroke!.aimX).toBeGreaterThan(0.3);
     expect(out.stroke!.spin).toBeGreaterThan(0.2);
+    expect(out.stroke!.powerModifier).toBe(false);
+  });
+
+  it('tracks live 3D paddle pose, mirrors forehand/backhand for left-handed players, and flags powerModifier', () => {
+    const right = new PingPongPaddleEngine({ platform: 'android', rotationRateOrder: 'chromium-xyz', handedness: 'right' });
+    const left = new PingPongPaddleEngine({ platform: 'ios', rotationRateOrder: 'w3c', handedness: 'left' });
+
+    // Seed center reference
+    right.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    left.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+
+    // Move paddle right (+X): forehand for right-handed, backhand for left-handed!
+    let rPose = right.processRawSample({
+      timestampMs: 32,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 82, beta: 26, gamma: 18 },
+      holdButton: true,
+    });
+    let lPose = left.processRawSample({
+      timestampMs: 32,
+      accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 82, beta: 26, gamma: 18 },
+      holdButton: true,
+    });
+    for (let i = 2; i <= 8; i++) {
+      rPose = right.processRawSample({
+        timestampMs: i * 32,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 82, beta: 26, gamma: 18 },
+        holdButton: true,
+      });
+      lPose = left.processRawSample({
+        timestampMs: i * 32,
+        accelIncludingGravity: { x: 0, y: -9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 82, beta: 26, gamma: 18 },
+        holdButton: true,
+      });
+    }
+    expect(rPose.paddleX).toBeGreaterThan(0.4);
+    expect(rPose.strokeSide).toBe('forehand');
+    expect(lPose.strokeSide).toBe('backhand');
+    expect(rPose.powerHeld).toBe(true);
+    expect(rPose.paddleRoll).toBeGreaterThan(0.15);
+
+    // Swing while holding -> powerModifier: true
+    const rSwing = right.processRawSample({
+      timestampMs: 400,
+      accelIncludingGravity: { x: 3, y: 12, z: 3 },
+      rotationRateDegPerSec: { alpha: 20, beta: 60, gamma: -180 },
+      orientationDeg: { alpha: 82, beta: 26, gamma: 18 },
+      holdButton: true,
+    });
+    expect(rSwing.stroke).not.toBeNull();
+    expect(rSwing.stroke!.powerModifier).toBe(true);
+    expect(rSwing.stroke!.handedness).toBe('right');
+    expect(rSwing.stroke!.paddleX).toBeGreaterThan(0.3);
   });
 });

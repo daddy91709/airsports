@@ -1,5 +1,6 @@
 import {
   type CharacterId,
+  type PingPongHandedness,
   type ThemeColorId,
   isValidCharacterId,
   isValidThemeColorId,
@@ -12,6 +13,7 @@ export interface UserPreferences {
   characterId: CharacterId;
   themeColor: ThemeColorId;
   inputMode: InputMode;
+  handedness: PingPongHandedness;
 }
 
 export const USER_PREFS_STORAGE_KEY = 'airsports_user_prefs';
@@ -27,6 +29,7 @@ export const DEFAULT_USER_PREFERENCES: Readonly<UserPreferences> = {
   characterId: 'pizza',
   themeColor: 'sky',
   inputMode: 'imu',
+  handedness: 'right',
 };
 
 export interface StorageLike {
@@ -47,6 +50,10 @@ function getDefaultStorage(): StorageLike | null {
 
 function isValidInputMode(value: unknown): value is InputMode {
   return value === 'imu' || value === 'touch';
+}
+
+function isValidHandedness(value: unknown): value is PingPongHandedness {
+  return value === 'right' || value === 'left';
 }
 
 function sanitizeName(value: unknown): string {
@@ -77,6 +84,9 @@ export function loadUserPreferences(storage: StorageLike | null = getDefaultStor
         }
         if (isValidInputMode(parsed['inputMode'])) {
           result.inputMode = parsed['inputMode'];
+        }
+        if (isValidHandedness(parsed['handedness'])) {
+          result.handedness = parsed['handedness'];
         }
         return result;
       }
@@ -129,6 +139,10 @@ export function saveUserPreferences(
       partial.inputMode !== undefined && isValidInputMode(partial.inputMode)
         ? partial.inputMode
         : current.inputMode,
+    handedness:
+      partial.handedness !== undefined && isValidHandedness(partial.handedness)
+        ? partial.handedness
+        : current.handedness,
   };
 
   if (storage) {

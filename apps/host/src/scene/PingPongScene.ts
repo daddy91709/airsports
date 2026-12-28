@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type { PingPongSnapshot } from '@airsports/game-core';
+import { PINGPONG_CONSTANTS, type PingPongSnapshot } from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
 import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
   composeLimbSegmentMatrix,
+  createFoodBodyGeometry,
   createGoldenCrownGeometry,
   createSharedEyeballGeometry,
   getCharacterAnchor,
@@ -32,31 +33,48 @@ const LOFT_NPCS: readonly LoftNpcSpec[] = [
   { characterId: 'onigiri', x: 3.85, y: 0.52, z: 1.1, yaw: -1.7, seed: 4.8 },
 ];
 
-const TOTAL_CHARS = 2 + LOFT_NPCS.length;
+const NPC_COUNT = LOFT_NPCS.length;
+const TRAIL_SAMPLES = 14;
 
 /**
- * Stylized 3D Ping Pong set in "Arcade Neon Table Tennis Loft".
- * Features Blender `pingpong_paddle.glb` in both players' hands, bright orange ball
- * with pulsing return-window halo, cheering lounge spectators, and < 26 draw calls!
+ * Stylized 3D Ping Pong set in "Arcade Neon Table Tennis Loft":
+ * - Translucent behind-player POV for Player 0 so the live 3D paddle & ball are 100% unobstructed.
+ * - Free live 3D paddle motion mirroring Right-Handed / Left-Handed setup & Forehand / Backhand sweeps.
+ * - Dynamic ball trail colored by shot type (orange normal, cyan spin, gold smash).
+ * - Two-tier return halo (sky = normal window, bright emerald = perfect Smash/Spin timing!).
  */
 export class PingPongScene {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildPingPongEnvironment>;
 
-  private foodMat: THREE.MeshStandardMaterial;
-  private playerMeshes: [THREE.Mesh, THREE.Mesh];
-  private playerCharIds: [CharacterId, CharacterId] = ['pizza', 'nigiri'];
-  private paddleMeshes: [THREE.Mesh, THREE.Mesh];
-  private ballMesh: THREE.Mesh;
-  private haloRing: THREE.Mesh;
-  private crownMesh: THREE.Mesh;
-  private leaderPlayerId: string | null = null;
+  // Independent translucent hero materials (Player 0)
+  private heroBodyMat: THREE.MeshStandardMaterial;
+  private heroLimbMat: THREE.MeshStandardMaterial;
+  private heroEyeMat: THREE.MeshStandardMaterial;
+  private heroBodyMesh: THREE.Mesh;
+  private heroLimbs: THREE.InstancedMesh;
+  private heroExtremities: THREE.InstancedMesh;
+  private heroEyes: THREE.InstancedMesh;
 
+  // Opaque opponent + lightweight low-poly spectators
+  private foodMat: THREE.MeshStandardMaterial;
+  private oppMesh: THREE.Mesh;
+  private playerCharIds: [CharacterId, CharacterId] = ['pizza', 'nigiri'];
   private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
   private sharedLimbs: THREE.InstancedMesh;
   private sharedExtremities: THREE.InstancedMesh;
   private sharedEyes: THREE.InstancedMesh;
+
+  private paddleMeshes: [THREE.Mesh, THREE.Mesh];
+  private ballMesh: THREE.Mesh;
+  private ballTrail: THREE.Line;
+  private ballTrailPositions: Float32Array;
+  private ballTrailHistory: THREE.Vector3[] = [];
+  private haloRing: THREE.Mesh;
+  private crownMesh: THREE.Mesh;
+  private leaderPlayerId: string | null = null;
+
   private poseSolver = new CharacterPoseSolver();
   private playerPoses: [CharacterFrameOutput, CharacterFrameOutput];
   private npcPoses: CharacterFrameOutput[];
@@ -90,8 +108,8 @@ export class PingPongScene {
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 70);
-    this.camera.position.set(0, 2.38, 4.15);
-    this.camera.lookAt(0, 0.85, -0.35);
+    this.camera.position.set(0, 2.18, 3.65);
+    this.camera.lookAt(0, 0.9, -0.35);
 
     this.scene.add(new THREE.HemisphereLight('#fef9c3', '#312e81', 1.3));
     const lamp = new THREE.DirectionalLight('#ffffff', 1.55);
@@ -101,16 +119,88 @@ export class PingPongScene {
     this.envBuild = buildPingPongEnvironment();
     this.scene.add(this.envBuild.staticMesh, this.envBuild.emissiveMesh);
 
-    this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    this.playerMeshes = [
-      new THREE.Mesh(charCache.getGeometry('pizza'), this.foodMat),
-      new THREE.Mesh(charCache.getGeometry('nigiri'), this.foodMat),
-    ];
-    this.scene.add(this.playerMeshes[0], this.playerMeshes[1]);
+    // 1. Translucent Player 0 hero (ghosted so paddle & incoming ball are crystal clear)
+    this.heroBodyMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.48,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    this.heroLimbMat = new THREE.MeshStandardMaterial({
+      color: '#111827',
+      roughness: 0.46,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    this.heroEyeMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.16,
+      metalness: 0.06,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
+    this.heroBodyMesh.renderOrder = 5;
+    this.heroLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 10), this.heroLimbMat, 8);
+    this.heroExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), this.heroLimbMat, 4);
+    const eyeGeo = createSharedEyeballGeometry();
+    this.heroEyes = new THREE.InstancedMesh(eyeGeo, this.heroEyeMat, 2);
+    this.heroLimbs.renderOrder = 5;
+    this.heroExtremities.renderOrder = 5;
+    this.heroEyes.renderOrder = 5;
+    this.heroLimbs.frustumCulled = false;
+    this.heroExtremities.frustumCulled = false;
+    this.heroEyes.frustumCulled = false;
+    this.scene.add(this.heroBodyMesh, this.heroLimbs, this.heroExtremities, this.heroEyes);
 
+    // 2. Opaque Opponent (Player 1 / AI) + Lightweight low-poly spectators
+    this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
+    this.oppMesh = new THREE.Mesh(charCache.getGeometry('nigiri'), this.foodMat);
+    this.scene.add(this.oppMesh);
+
+    const byChar = new Map<CharacterId, number[]>();
+    LOFT_NPCS.forEach((n, idx) => {
+      const a = byChar.get(n.characterId) ?? [];
+      a.push(idx);
+      byChar.set(n.characterId, a);
+    });
+    for (const [cid, slots] of byChar.entries()) {
+      const im = new THREE.InstancedMesh(createFoodBodyGeometry(cid), this.foodMat, slots.length);
+      im.frustumCulled = false;
+      this.scene.add(im);
+      this.npcBodyGroups.set(cid, { mesh: im, slots });
+    }
+    this.unsubChars = charCache.subscribe((cid, geo) => {
+      if (this.playerCharIds[0] === cid) this.heroBodyMesh.geometry = geo;
+      if (this.playerCharIds[1] === cid) this.oppMesh.geometry = geo;
+    });
+
+    const limbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
+    const totalOpaque = 1 + NPC_COUNT;
+    this.sharedLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8), limbMat, totalOpaque * 8);
+    this.sharedLimbs.frustumCulled = false;
+    this.scene.add(this.sharedLimbs);
+    this.sharedExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), limbMat, totalOpaque * 4);
+    this.sharedExtremities.frustumCulled = false;
+    this.scene.add(this.sharedExtremities);
+    this.sharedEyes = new THREE.InstancedMesh(
+      eyeGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
+      totalOpaque * 2,
+    );
+    this.sharedEyes.frustumCulled = false;
+    this.scene.add(this.sharedEyes);
+
+    // 3. Paddles (solid & crisp, renderOrder = 3 so they pop past ghost hero!)
     const padMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 });
     const fbGeo = new THREE.BoxGeometry(0.16, 0.22, 0.02);
     this.paddleMeshes = [new THREE.Mesh(fbGeo, padMat), new THREE.Mesh(fbGeo, padMat)];
+    this.paddleMeshes[0].renderOrder = 3;
     this.scene.add(this.paddleMeshes[0], this.paddleMeshes[1]);
     void loadSingleGlbGeometry('/assets/pingpong_paddle.glb').then((g) => {
       if (!g) return;
@@ -119,15 +209,31 @@ export class PingPongScene {
       this.paddleMeshes[1].geometry = g;
     });
 
+    // 4. Ball & Dynamic Shot Trail
     this.ballMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.045, 14, 10),
-      new THREE.MeshStandardMaterial({ color: '#fb923c', emissive: '#f97316', emissiveIntensity: 0.45, roughness: 0.2 }),
+      new THREE.SphereGeometry(PINGPONG_CONSTANTS.BALL_RADIUS * 1.35, 14, 10),
+      new THREE.MeshStandardMaterial({ color: '#fb923c', emissive: '#f97316', emissiveIntensity: 0.48, roughness: 0.2 }),
     );
+    this.ballMesh.renderOrder = 4;
     this.scene.add(this.ballMesh);
 
+    this.ballTrailPositions = new Float32Array(TRAIL_SAMPLES * 3);
+    for (let i = 0; i < TRAIL_SAMPLES; i++) {
+      this.ballTrailHistory.push(new THREE.Vector3(0, 1.04, 1.38));
+    }
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(this.ballTrailPositions, 3));
+    this.ballTrail = new THREE.Line(
+      trailGeo,
+      new THREE.LineBasicMaterial({ color: '#fb923c', transparent: true, opacity: 0.72 }),
+    );
+    this.ballTrail.frustumCulled = false;
+    this.scene.add(this.ballTrail);
+
+    // 5. Two-tier Return Window Halo (sky = normal, emerald = perfect Smash/Spin timing!)
     this.haloRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.14, 0.19, 20),
-      new THREE.MeshBasicMaterial({ color: '#4ade80', side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+      new THREE.RingGeometry(0.13, 0.185, 22),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
     );
     this.haloRing.visible = false;
     this.scene.add(this.haloRing);
@@ -138,40 +244,6 @@ export class PingPongScene {
     );
     this.crownMesh.visible = false;
     this.scene.add(this.crownMesh);
-
-    const byChar = new Map<CharacterId, number[]>();
-    LOFT_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(charCache.getGeometry(cid), this.foodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
-    this.unsubChars = charCache.subscribe((cid, geo) => {
-      if (this.playerCharIds[0] === cid) this.playerMeshes[0].geometry = geo;
-      if (this.playerCharIds[1] === cid) this.playerMeshes[1].geometry = geo;
-      const g = this.npcBodyGroups.get(cid);
-      if (g) g.mesh.geometry = geo;
-    });
-
-    const limbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.sharedLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 12), limbMat, TOTAL_CHARS * 8);
-    this.sharedLimbs.frustumCulled = false;
-    this.scene.add(this.sharedLimbs);
-    this.sharedExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), limbMat, TOTAL_CHARS * 4);
-    this.sharedExtremities.frustumCulled = false;
-    this.scene.add(this.sharedExtremities);
-    this.sharedEyes = new THREE.InstancedMesh(
-      createSharedEyeballGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
-      TOTAL_CHARS * 2,
-    );
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedEyes);
   }
 
   public setLeaderPlayerId(id: string | null): void {
@@ -185,6 +257,26 @@ export class PingPongScene {
   public resize(w: number, h: number): void {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
+  }
+
+  private writeHeroShared(pose: CharacterFrameOutput): void {
+    for (let i = 0; i < 8; i++) {
+      const s = pose.segments[i]!;
+      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
+      this.heroLimbs.setMatrixAt(i, this.tmpMat);
+    }
+    for (let i = 0; i < 4; i++) {
+      const e = pose.extremities[i]!;
+      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
+      this.heroExtremities.setMatrixAt(i, this.tmpMat);
+    }
+    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
+    this.heroEyes.setMatrixAt(0, this.tmpMat);
+    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
+    this.heroEyes.setMatrixAt(1, this.tmpMat);
+    this.heroLimbs.instanceMatrix.needsUpdate = true;
+    this.heroExtremities.instanceMatrix.needsUpdate = true;
+    this.heroEyes.instanceMatrix.needsUpdate = true;
   }
 
   private writeShared(slot: number, pose: CharacterFrameOutput): void {
@@ -216,7 +308,9 @@ export class PingPongScene {
       const p = snap.players[idx]!;
       if (p.characterId !== this.playerCharIds[idx]) {
         this.playerCharIds[idx] = p.characterId;
-        this.playerMeshes[idx]!.geometry = this.charCache.getGeometry(p.characterId);
+        const geo = this.charCache.getGeometry(p.characterId);
+        if (idx === 0) this.heroBodyMesh.geometry = geo;
+        else this.oppMesh.geometry = geo;
       }
       if (this.leaderPlayerId && p.playerId === this.leaderPlayerId) crownIdx = idx;
 
@@ -232,38 +326,94 @@ export class PingPongScene {
           characterId: p.characterId,
           rootX: p.x,
           rootY: 0,
-          rootZ: idx === 0 ? 1.82 : -1.82,
+          rootZ: idx === 0 ? 1.88 : -1.86,
           baseYaw: idx === 0 ? Math.PI : 0,
           reaction: react,
-          reactionTime: p.swingTimer > 0 ? 0.28 - p.swingTimer : this.clock,
+          reactionTime: p.swingTimer > 0 ? 0.3 - p.swingTimer : this.clock,
           clock: this.clock,
-          swingProgress: 0,
+          swingProgress: p.powerHeld ? 1 : 0,
           seedOffset: idx * 1.9,
         },
         pose,
       );
-      this.playerMeshes[idx]!.position.copy(pose.bodyPos);
-      this.playerMeshes[idx]!.quaternion.copy(pose.bodyQuat);
-      this.playerMeshes[idx]!.scale.copy(pose.bodyScale);
-      this.writeShared(idx, pose);
+      if (idx === 0) {
+        this.heroBodyMesh.position.copy(pose.bodyPos);
+        this.heroBodyMesh.quaternion.copy(pose.bodyQuat);
+        this.heroBodyMesh.scale.copy(pose.bodyScale);
+        this.writeHeroShared(pose);
 
-      const pad = this.paddleMeshes[idx]!;
-      pad.position.copy(pose.rightHandWorld);
-      pad.rotation.set(0.25, idx === 0 ? Math.PI : 0, p.swingTimer > 0 ? 0.9 : 0.2);
+        // Free live 3D paddle for P0 (mirrored by handedness + distinct Forehand/Backhand sweep!)
+        const handSign = p.handedness === 'right' ? 1 : -1;
+        const sideSign = p.strokeSide === 'forehand' ? 1 : -1;
+        const swingProg = p.swingTimer > 0 ? 1 - p.swingTimer / 0.3 : 0;
+        const sweepZ = p.swingTimer > 0 ? -Math.sin(swingProg * Math.PI) * 0.24 : 0;
+        const sweepYaw = p.swingTimer > 0 ? Math.sin(swingProg * Math.PI) * 0.85 * handSign * sideSign : 0;
+        const padX = p.paddleX * 0.92 + handSign * sideSign * 0.12;
+        const padY = 1.04 + (p.powerHeld ? 0.08 : 0) - p.paddlePitch * 0.16;
+        const padZ = 1.48 + sweepZ;
+        const pad = this.paddleMeshes[0]!;
+        pad.position.set(padX, padY, padZ);
+        pad.rotation.set(
+          0.22 + p.paddlePitch * 0.55 + (p.powerHeld ? -0.18 : 0),
+          Math.PI + p.paddleYaw * 0.65 + sweepYaw,
+          (p.paddleRoll * 0.55 + 0.24 * sideSign) * handSign,
+        );
+      } else {
+        this.oppMesh.position.copy(pose.bodyPos);
+        this.oppMesh.quaternion.copy(pose.bodyQuat);
+        this.oppMesh.scale.copy(pose.bodyScale);
+        this.writeShared(0, pose);
+        const pad = this.paddleMeshes[1]!;
+        pad.position.set(p.paddleX * 0.86, 1.06, -1.48);
+        pad.rotation.set(0.2, 0, p.swingTimer > 0 ? -0.85 : 0.2);
+      }
     }
 
+    // Ball & Dynamic Trail
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
-    this.haloRing.visible =
-      snap.phase === 'rally' && snap.inReturnWindow && !snap.players[snap.hitterIndex].isAi;
-    if (this.haloRing.visible) {
-      this.haloRing.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
-      this.haloRing.scale.setScalar(1 + Math.sin(this.clock * 18) * 0.14);
+    for (let i = TRAIL_SAMPLES - 1; i > 0; i--) {
+      this.ballTrailHistory[i]!.copy(this.ballTrailHistory[i - 1]!);
+    }
+    this.ballTrailHistory[0]!.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
+    for (let i = 0; i < TRAIL_SAMPLES; i++) {
+      const pt = this.ballTrailHistory[i]!;
+      this.ballTrailPositions[i * 3] = pt.x;
+      this.ballTrailPositions[i * 3 + 1] = pt.y;
+      this.ballTrailPositions[i * 3 + 2] = pt.z;
+    }
+    this.ballTrail.geometry.attributes['position']!.needsUpdate = true;
+    const trailMat = this.ballTrail.material as THREE.LineBasicMaterial;
+    if (snap.phase === 'rally') {
+      this.ballTrail.visible = true;
+      trailMat.color.set(
+        snap.lastShotKind === 'smash'
+          ? '#facc15'
+          : snap.lastShotKind === 'spin'
+            ? '#38bdf8'
+            : '#fb923c',
+      );
+      trailMat.opacity = snap.lastShotKind === 'smash' ? 0.92 : 0.65;
+    } else {
+      this.ballTrail.visible = false;
     }
 
-    this.crownMesh.visible = crownIdx !== null;
-    if (crownIdx !== null) {
-      const p = snap.players[crownIdx]!;
-      const pose = this.playerPoses[crownIdx]!;
+    // Two-tier return window halo
+    const showHalo =
+      snap.phase === 'rally' && snap.inReturnWindow && !snap.players[snap.hitterIndex].isAi;
+    this.haloRing.visible = showHalo;
+    if (showHalo) {
+      this.haloRing.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
+      this.haloRing.scale.setScalar(1 + Math.sin(this.clock * (snap.inPerfectWindow ? 24 : 14)) * 0.14);
+      (this.haloRing.material as THREE.MeshBasicMaterial).color.set(
+        snap.inPerfectWindow ? '#4ade80' : '#38bdf8',
+      );
+    }
+
+    // Hide crown on translucent P0 so it never floats awkwardly; show on P1 leader
+    this.crownMesh.visible = crownIdx === 1;
+    if (crownIdx === 1) {
+      const p = snap.players[1]!;
+      const pose = this.playerPoses[1]!;
       const anchor = getCharacterAnchor(p.characterId);
       const bob = Math.sin(this.clock * 4.2) * 0.012;
       this.tmpPos.set(0, (anchor.crownY + bob) * pose.bodyScale.y, 0);
@@ -292,7 +442,7 @@ export class PingPongScene {
         },
         pose,
       );
-      this.writeShared(2 + idx, pose);
+      this.writeShared(1 + idx, pose);
     });
     for (const grp of this.npcBodyGroups.values()) {
       for (let i = 0; i < grp.slots.length; i++) {
@@ -306,8 +456,9 @@ export class PingPongScene {
     this.sharedExtremities.instanceMatrix.needsUpdate = true;
     this.sharedEyes.instanceMatrix.needsUpdate = true;
 
-    this.camera.position.x += (snap.ballPos.x * 0.35 - this.camera.position.x) * Math.min(1, dt * 4);
-    this.camera.lookAt(snap.ballPos.x * 0.25, 0.88, -0.35);
+    const targetCamX = snap.players[0].paddleX * 0.25 + snap.ballPos.x * 0.22;
+    this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 4.5);
+    this.camera.lookAt(snap.ballPos.x * 0.2, 0.9, -0.35);
 
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

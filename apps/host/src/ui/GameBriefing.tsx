@@ -630,7 +630,7 @@ export function GameBriefing(props: GameBriefingProps) {
                               : isBoxing
                                 ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO!'
                                 : isPingPong
-                                  ? 'Angle your swing left or right to place curving spin shots and fast smashes past your opponent — first to 7 points wins!'
+                                  ? 'Pick Right/Left hand on your phone, move your paddle freely for forehand & backhand, and HOLD + SWING on the green halo for high-risk Spin & Smashes!'
                                   : isShuffle
                                     ? 'Glide smoothly onto the 7, 8, or 10 zone — stop right on the far gold lip for a 15pt Hanger, or bump rival pucks off the edge!'
                                     : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
