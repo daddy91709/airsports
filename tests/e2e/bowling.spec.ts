@@ -1658,10 +1658,15 @@ test('Curling: Alpine Cozy Ice Hall, slide & live broom sweep, briefing, < 35 DC
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-curling-rink.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-curling.png') });
 
-  // Slide stone & trigger live broom sweep!
+  // Slide stone & capture behind-the-back skating release before teammate sweeping!
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateCurlingThrow: (t: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateCurlingThrow({ aimAngleRad: 0, power: 0.65, curlSpin: 0.2 });
   });
+  await hostPage.waitForFunction(() => {
+    const cs = (window as unknown as Record<string, { getCurlingSnapshot: () => { phase: string; stones: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCurlingSnapshot();
+    return cs.phase === 'sliding' && cs.stones.length === 1 && cs.stones[0]!.z < 6.4;
+  }, undefined, { timeout: 6000 });
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-curling-release.png') });
   await hostPage.waitForFunction(() => {
     const cs = (window as unknown as Record<string, { getCurlingSnapshot: () => { phase: string; stones: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCurlingSnapshot();
     return cs.phase === 'sliding' && cs.stones.length === 1 && cs.stones[0]!.z < 4.5;

@@ -32,7 +32,7 @@ const RINK_NPCS: readonly RinkNpcSpec[] = [
   { characterId: 'onigiri', x: 3.55, y: 0.66, z: -1.4, yaw: -1.58, seed: 4.8 },
 ];
 
-const TOTAL_CHARS = 1 + RINK_NPCS.length;
+const TOTAL_CHARS = 2 + RINK_NPCS.length; // Thrower/Skater + Teammate Sweeper + 6 NPCs
 const MAX_STONES = 12;
 const PARTICLE_COUNT = 72;
 
@@ -56,6 +56,7 @@ export class CurlingScene {
 
   private foodMat: THREE.MeshStandardMaterial;
   private heroBodyMesh: THREE.Mesh;
+  private sweeperBodyMesh: THREE.Mesh;
   private heroCrownMesh: THREE.Mesh;
   private activeHeroCharId: CharacterId = 'pizza';
   private leaderPlayerId: string | null = null;
@@ -65,6 +66,7 @@ export class CurlingScene {
   private sharedEyes: THREE.InstancedMesh;
   private poseSolver = new CharacterPoseSolver();
   private heroPose: CharacterFrameOutput;
+  private sweeperPose: CharacterFrameOutput;
   private npcPoses: CharacterFrameOutput[];
   private unsubChars: () => void;
 
@@ -75,9 +77,14 @@ export class CurlingScene {
 
   private clock = 0;
   private cheerTimer = 0;
-  private camCurrentLook = new THREE.Vector3(0, 0.35, CURLING_CONSTANTS.HOUSE_Z);
-  private camTargetPos = new THREE.Vector3(0, 2.75, 11.4);
-  private camTargetLook = new THREE.Vector3(0, 0.35, CURLING_CONSTANTS.HOUSE_Z);
+  private prevPhase: CurlingSnapshot['phase'] = 'aiming';
+  private skaterPos = new THREE.Vector3(0, 0, CURLING_CONSTANTS.HACK_Z + 0.58);
+  private skaterAimRad = 0;
+  private skaterReleased = false;
+  private sweeperPos = new THREE.Vector3(1.18, 0, 2.2);
+  private camCurrentLook = new THREE.Vector3(0, 0.35, -1.8);
+  private camTargetPos = new THREE.Vector3(0, 2.22, 11.95);
+  private camTargetLook = new THREE.Vector3(0, 0.35, -1.8);
 
   private lastDrawCalls = 0;
   private lastTriangles = 0;
@@ -98,6 +105,7 @@ export class CurlingScene {
     private readonly charCache: CharacterAssetCache,
   ) {
     this.heroPose = this.poseSolver.createOutput();
+    this.sweeperPose = this.poseSolver.createOutput();
     this.npcPoses = RINK_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
@@ -158,12 +166,14 @@ export class CurlingScene {
       aimGeo,
       new THREE.LineBasicMaterial({ color: '#0284c7', transparent: true, opacity: 0.85 }),
     );
+    this.aimLine.frustumCulled = false;
     this.scene.add(this.aimLine);
 
-    // 5. Food Characters
+    // 5. Food Characters (Thrower/Skater + Matching Teammate Sweeper + Spectators)
     this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.foodMat);
-    this.scene.add(this.heroBodyMesh);
+    this.sweeperBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.foodMat);
+    this.scene.add(this.heroBodyMesh, this.sweeperBodyMesh);
 
     this.heroCrownMesh = new THREE.Mesh(
       createGoldenCrownGeometry(),
@@ -185,7 +195,10 @@ export class CurlingScene {
       this.npcBodyGroups.set(cid, { mesh: im, slots });
     }
     this.unsubChars = charCache.subscribe((cid, geo) => {
-      if (this.activeHeroCharId === cid) this.heroBodyMesh.geometry = geo;
+      if (this.activeHeroCharId === cid) {
+        this.heroBodyMesh.geometry = geo;
+        this.sweeperBodyMesh.geometry = geo;
+      }
       const g = this.npcBodyGroups.get(cid);
       if (g) g.mesh.geometry = geo;
     });
@@ -284,7 +297,9 @@ export class CurlingScene {
     const desiredChar = active?.characterId ?? 'pizza';
     if (desiredChar !== this.activeHeroCharId) {
       this.activeHeroCharId = desiredChar;
-      this.heroBodyMesh.geometry = this.charCache.getGeometry(desiredChar);
+      const geo = this.charCache.getGeometry(desiredChar);
+      this.heroBodyMesh.geometry = geo;
+      this.sweeperBodyMesh.geometry = geo;
     }
 
     // Active stones instanced rendering
@@ -313,26 +328,54 @@ export class CurlingScene {
       this.previewStoneMat.color.set(getThemeColorById(active.themeColor).hex);
     }
 
-    // Hero food character crouches at hack during aiming, or runs beside stone sweeping!
-    const heroX = activeStone ? activeStone.x + 0.62 : 0.45;
-    const heroZ = activeStone ? activeStone.z - 0.15 : CURLING_CONSTANTS.HACK_Z + 0.65;
-    const heroReact: CharacterReaction =
-      snap.phase === 'game_over'
-        ? 'strike'
-        : snap.phase === 'sliding'
-          ? 'curling_sweep'
-          : 'curling_slide';
+    if (snap.phase !== this.prevPhase) {
+      if (snap.phase === 'aiming') {
+        this.skaterPos.set(0, 0, CURLING_CONSTANTS.HACK_Z + 0.58);
+        this.skaterReleased = false;
+        this.sweeperPos.set(1.18, 0, 2.2);
+      } else if (snap.phase === 'sliding') {
+        this.skaterAimRad = snap.aimAngleRad;
+        this.skaterReleased = false;
+      }
+      this.prevPhase = snap.phase;
+    }
+
+    // 1. Thrower / Skater (slot 0) — seen from behind crouching & gliding forward to release stone!
+    let skaterYaw = Math.PI - snap.aimAngleRad;
+    let skaterReact: CharacterReaction = 'curling_slide';
+    if (snap.phase === 'aiming') {
+      this.skaterPos.set(0, 0, CURLING_CONSTANTS.HACK_Z + 0.58);
+      skaterYaw = Math.PI - snap.aimAngleRad;
+      skaterReact = 'curling_slide';
+    } else if (snap.phase === 'sliding' && activeStone) {
+      skaterYaw = Math.PI - this.skaterAimRad;
+      if (activeStone.z > 4.4 && !this.skaterReleased) {
+        this.skaterPos.x += (activeStone.x - this.skaterPos.x) * Math.min(1, dt * 16);
+        this.skaterPos.z += (activeStone.z + 0.58 - this.skaterPos.z) * Math.min(1, dt * 16);
+      } else {
+        this.skaterReleased = true;
+        this.skaterPos.z += (3.4 - this.skaterPos.z) * Math.min(1, dt * 2.4);
+      }
+      skaterReact = 'curling_slide';
+    } else if (snap.phase === 'game_over') {
+      skaterYaw = 0.2;
+      skaterReact = 'strike';
+    } else {
+      skaterYaw = Math.PI;
+      skaterReact = 'standing_cheer';
+    }
+
     this.poseSolver.solve(
       {
         characterId: this.activeHeroCharId,
-        rootX: heroX,
+        rootX: this.skaterPos.x,
         rootY: 0,
-        rootZ: heroZ,
-        baseYaw: activeStone ? -Math.PI * 0.6 : Math.PI,
-        reaction: heroReact,
+        rootZ: this.skaterPos.z,
+        baseYaw: skaterYaw,
+        reaction: skaterReact,
         reactionTime: this.clock,
         clock: this.clock,
-        swingProgress: snap.powerPreview,
+        swingProgress: snap.phase === 'sliding' && this.skaterReleased ? 0.15 : snap.powerPreview,
         seedOffset: 0,
       },
       this.heroPose,
@@ -342,12 +385,62 @@ export class CurlingScene {
     this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
     this.writeShared(0, this.heroPose);
 
-    // Broom animates scrubbing vigorously ahead of sliding stone!
-    this.broomMesh.visible = snap.phase === 'sliding' && Boolean(activeStone);
-    if (this.broomMesh.visible && activeStone) {
-      const scrub = Math.sin(this.clock * (snap.sweepHeat > 0.1 ? 32 : 10)) * (snap.sweepHeat > 0.1 ? 0.28 : 0.08);
+    // 2. Matching Teammate Sweeper (slot 1) — waits down-ice, then scrubs vigorously ahead of the stone!
+    let sweeperYaw = -Math.PI * 0.55;
+    let sweeperReact: CharacterReaction = 'watching';
+    if (snap.phase === 'aiming') {
+      this.sweeperPos.lerp(this.tmpPos.set(1.18, 0, 2.2), Math.min(1, dt * 8));
+      sweeperYaw = -Math.PI * 0.55;
+      sweeperReact = 'watching';
+    } else if (snap.phase === 'sliding' && activeStone) {
+      const targetSwX = activeStone.x + 0.64;
+      const targetSwZ = Math.min(2.6, activeStone.z - 0.12);
+      this.sweeperPos.x += (targetSwX - this.sweeperPos.x) * Math.min(1, dt * 8.5);
+      this.sweeperPos.z += (targetSwZ - this.sweeperPos.z) * Math.min(1, dt * 8.5);
+      sweeperYaw = -Math.PI * 0.62;
+      sweeperReact = activeStone.z < 4.8 ? 'curling_sweep' : 'watching';
+    } else if (snap.phase === 'game_over') {
+      sweeperYaw = 0;
+      sweeperReact = 'strike';
+    } else {
+      sweeperYaw = -Math.PI * 0.3;
+      sweeperReact = 'standing_cheer';
+    }
+
+    this.poseSolver.solve(
+      {
+        characterId: this.activeHeroCharId,
+        rootX: this.sweeperPos.x,
+        rootY: 0,
+        rootZ: this.sweeperPos.z,
+        baseYaw: sweeperYaw,
+        reaction: sweeperReact,
+        reactionTime: this.clock,
+        clock: this.clock,
+        swingProgress: 0,
+        seedOffset: 1.7,
+      },
+      this.sweeperPose,
+    );
+    this.sweeperBodyMesh.position.copy(this.sweeperPose.bodyPos);
+    this.sweeperBodyMesh.quaternion.copy(this.sweeperPose.bodyQuat);
+    this.sweeperBodyMesh.scale.copy(this.sweeperPose.bodyScale);
+    this.writeShared(1, this.sweeperPose);
+
+    // Broom rests with waiting sweeper, then scrubs vigorously ahead of the sliding stone!
+    if (snap.phase === 'sliding' && activeStone && activeStone.z < 4.8) {
+      this.broomMesh.visible = true;
+      const scrub =
+        Math.sin(this.clock * (snap.sweepHeat > 0.1 ? 32 : 10)) *
+        (snap.sweepHeat > 0.1 ? 0.28 : 0.08);
       this.broomMesh.position.set(activeStone.x + scrub, 0.02, activeStone.z - 0.52);
       this.broomMesh.rotation.set(0.32, 0, -0.45);
+    } else if (snap.phase === 'aiming' || (snap.phase === 'sliding' && activeStone)) {
+      this.broomMesh.visible = true;
+      this.broomMesh.position.set(this.sweeperPos.x - 0.25, 0.06, this.sweeperPos.z - 0.25);
+      this.broomMesh.rotation.set(0.18, 0.25, -0.22);
+    } else {
+      this.broomMesh.visible = false;
     }
 
     // 3D Golden Crown
@@ -398,7 +491,7 @@ export class CurlingScene {
         },
         pose,
       );
-      this.writeShared(1 + idx, pose);
+      this.writeShared(2 + idx, pose);
     });
     for (const grp of this.npcBodyGroups.values()) {
       for (let i = 0; i < grp.slots.length; i++) {
@@ -438,13 +531,30 @@ export class CurlingScene {
       }
     }
 
-    // Dynamic ice-sheet camera: frames hack & House on aiming, glides smoothly behind stone, then overlooks House!
+    // Dynamic ice-sheet camera: frames behind-the-back skater + stone + House, glides during release & sweep!
     if (snap.phase === 'aiming') {
-      this.camTargetPos.set(0, 2.85, 11.4);
-      this.camTargetLook.set(0, 0.25, CURLING_CONSTANTS.HOUSE_Z);
+      this.camTargetPos.set(0, 2.22, 11.95);
+      this.camTargetLook.set(0, 0.35, -1.8);
     } else if (snap.phase === 'sliding' && activeStone) {
-      this.camTargetPos.set(activeStone.x * 0.45 + 1.15, 2.95, Math.max(-2.6, activeStone.z + 4.4));
-      this.camTargetLook.set(activeStone.x * 0.5, 0.2, Math.min(activeStone.z - 2.2, CURLING_CONSTANTS.HOUSE_Z));
+      if (activeStone.z > 4.2) {
+        this.camTargetPos.set(
+          activeStone.x * 0.4 + 0.45,
+          2.35,
+          activeStone.z + 3.6,
+        );
+        this.camTargetLook.set(activeStone.x * 0.5, 0.25, activeStone.z - 4.5);
+      } else {
+        this.camTargetPos.set(
+          activeStone.x * 0.45 + 1.15,
+          2.85,
+          Math.max(-2.6, activeStone.z + 4.3),
+        );
+        this.camTargetLook.set(
+          activeStone.x * 0.5,
+          0.2,
+          Math.min(activeStone.z - 2.2, CURLING_CONSTANTS.HOUSE_Z),
+        );
+      }
     } else {
       this.camTargetPos.set(0, 5.2, -3.1);
       this.camTargetLook.set(0, 0.1, CURLING_CONSTANTS.HOUSE_Z);
