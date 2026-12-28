@@ -91,6 +91,17 @@ export interface ArcheryReleasePayload {
   clientTimestampMs: number;
 }
 
+export interface BasketballShotPayload {
+  /** Horizontal aim offset in radians relative to hoop center (0 = dead-on rim). */
+  aimAngleRad: number;
+  /** Normalized shot power (0.3..1.0; ~0.72 drops clean swish through hoop). */
+  power: number;
+  /** Normalized arc loft (0.3..1.0). */
+  arc: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -169,6 +180,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       release: ArcheryReleasePayload;
+    }
+  | {
+      type: 'BASKETBALL_SHOT';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      shot: BasketballShotPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -438,6 +455,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'DART_RELEASE',
   'GOLF_PUTT',
   'ARCHERY_RELEASE',
+  'BASKETBALL_SHOT',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

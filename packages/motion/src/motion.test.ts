@@ -5,6 +5,7 @@ import {
   HoldToDartEngine,
   HoldToDrawEngine,
   HoldToPuttEngine,
+  HoldToShootEngine,
   PointerTracker,
   detectMotionPlatform,
   detectRotationRateOrder,
@@ -554,5 +555,43 @@ describe('HoldToDrawEngine', () => {
     expect(out.release).not.toBeNull();
     expect(out.release!.drawPower).toBeGreaterThan(0.75);
     expect(out.release!.stability).toBe(1);
+  });
+});
+
+describe('HoldToShootEngine', () => {
+  it('locks aim on hold and emits jump shot payload on upward flick release', () => {
+    const engine = new HoldToShootEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    engine.nudgeAim(0.06);
+    engine.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: true,
+    });
+    engine.processRawSample({
+      timestampMs: 110,
+      accelIncludingGravity: { x: 0, y: 15, z: 5 },
+      rotationRateDegPerSec: { alpha: 180, beta: 40, gamma: 0 },
+      orientationDeg: { alpha: 130, beta: 40, gamma: 0 },
+      holdButton: true,
+    });
+    const out = engine.processRawSample({
+      timestampMs: 150,
+      accelIncludingGravity: { x: 0, y: 11, z: 2 },
+      rotationRateDegPerSec: { alpha: 60, beta: 10, gamma: 0 },
+      orientationDeg: { alpha: 135, beta: 50, gamma: 0 },
+      holdButton: false,
+    });
+    expect(out.shot).not.toBeNull();
+    expect(out.shot!.aimAngleRad).toBeCloseTo(0.06, 2);
+    expect(out.shot!.power).toBeGreaterThan(0.5);
   });
 });

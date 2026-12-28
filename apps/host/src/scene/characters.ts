@@ -22,7 +22,9 @@ export type CharacterReaction =
   | 'golf_aim'
   | 'golf_swing'
   | 'archery_aim'
-  | 'archery_shoot';
+  | 'archery_shoot'
+  | 'basketball_aim'
+  | 'basketball_shoot';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1263,6 +1265,35 @@ export class CharacterPoseSolver {
         rElbowBend = 1.25;
         lLegPitch = 0.05;
         rLegPitch = -0.05;
+        break;
+      }
+
+      case 'basketball_aim': {
+        const ch = Math.max(0, Math.min(1, p.swingProgress));
+        bodyY = spec.legLength - ch * 0.08;
+        pitch = 0.06 - ch * 0.08;
+        lArmPitch = 1.65 + ch * 0.65;
+        rArmPitch = 1.65 + ch * 0.65;
+        lArmFlare = -0.22;
+        rArmFlare = -0.22;
+        lElbowBend = 0.55;
+        rElbowBend = 0.55;
+        lKneeBend = 0.14 + ch * 0.35;
+        rKneeBend = 0.14 + ch * 0.35;
+        break;
+      }
+
+      case 'basketball_shoot': {
+        const f = Math.min(1, t / 0.32);
+        const hop = Math.sin(Math.min(1, t / 0.45) * Math.PI) * 0.22;
+        bodyY = spec.legLength + hop;
+        pitch = -0.06;
+        lArmPitch = 2.45 + f * 0.25;
+        rArmPitch = 2.55 + f * 0.25;
+        lArmFlare = -0.14;
+        rArmFlare = -0.14;
+        lElbowBend = 0.12;
+        rElbowBend = 0.08;
         break;
       }
 

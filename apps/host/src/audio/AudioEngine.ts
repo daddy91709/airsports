@@ -666,6 +666,76 @@ export class AudioEngine {
     }
   }
 
+  public playBasketballShoot(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(140, now);
+    o.frequency.exponentialRampToValueAtTime(320, now + 0.14);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.18);
+  }
+
+  public playRimClank(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [320, 485].forEach((freq) => {
+      const o = this.ctx!.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(freq, now);
+      o.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.18);
+      const g = this.ctx!.createGain();
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.2);
+      o.connect(g);
+      g.connect(this.ctx!.destination);
+      o.start(now);
+      o.stop(now + 0.22);
+    });
+  }
+
+  public playSwish(isMoney: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2800, now);
+      bp.frequency.exponentialRampToValueAtTime(1100, now + 0.24);
+      bp.Q.value = 1.4;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.18, now);
+      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(now, 0.04, 0.28);
+    }
+    const notes = isMoney ? [587.33, 739.99, 880, 1174.66] : [523.25, 659.25, 783.99];
+    notes.forEach((f, i) => {
+      const o = this.ctx!.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const g = this.ctx!.createGain();
+      const t0 = now + 0.05 + i * 0.055;
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(0.12, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.34);
+      o.connect(g);
+      g.connect(this.ctx!.destination);
+      o.start(t0);
+      o.stop(t0 + 0.36);
+    });
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

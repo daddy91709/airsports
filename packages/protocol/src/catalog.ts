@@ -287,7 +287,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'basketball',
     name: 'Basketball',
     emoji: '🏀',
-    playable: false,
+    playable: true,
     tagline: '3-point arc shootout',
     accentHex: '#f59e0b',
     bgFrom: '#ea580c',
