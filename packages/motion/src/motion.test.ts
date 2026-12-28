@@ -486,6 +486,28 @@ describe('HoldToDartEngine', () => {
     expect(throwOut.release).not.toBeNull();
     expect(throwOut.release!.power).toBeGreaterThan(0.5);
   });
+
+  it('uses heightened aiming sensitivity so small wrist tilts move the crosshair noticeably', () => {
+    const engine = new HoldToDartEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    // Small 6 deg tilt right
+    for (let i = 1; i <= 10; i++) {
+      engine.processRawSample({
+        timestampMs: i * 16,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 94, beta: 20, gamma: 0 },
+        holdButton: false,
+      });
+    }
+    expect(engine.getAim().aimX).toBeGreaterThan(0.09);
+  });
 });
 
 describe('HoldToPuttEngine', () => {

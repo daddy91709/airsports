@@ -92,9 +92,10 @@ export class DartsScene {
   private heroReactionTime = 0;
   private prevPhase: DartsSnapshot['phase'] = 'aiming';
 
-  private camTargetPos = new THREE.Vector3(0.18, 1.92, 0.95);
-  private camTargetLook = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
-  private camCurrentLook = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
+  private camTargetPos = new THREE.Vector3(0.06, DARTS_CONSTANTS.BULL_Y - 0.01, -0.58);
+  private camTargetLook = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y - 0.015, DARTS_CONSTANTS.BOARD_Z);
+  private camCurrentLook = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y - 0.015, DARTS_CONSTANTS.BOARD_Z);
+  private camTargetFov = 42;
   private cameraMode: RenderTelemetry['cameraMode'] = 'aiming';
   private lastDrawCalls = 0;
   private lastTriangles = 0;
@@ -124,7 +125,7 @@ export class DartsScene {
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 40);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 40);
     this.camera.position.copy(this.camTargetPos);
     this.camera.lookAt(this.camTargetLook);
 
@@ -202,7 +203,7 @@ export class DartsScene {
     });
 
     // 4. Glowing Aiming Crosshair Ring
-    const retGeo = new THREE.RingGeometry(0.015, 0.023, 24);
+    const retGeo = new THREE.RingGeometry(0.011, 0.017, 24);
     const retMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
@@ -560,25 +561,44 @@ export class DartsScene {
       }
     }
 
-    // Dynamic pub broadcast camera
+    // Dynamic pub broadcast camera (zoomed in when aiming, extra focus while holding!)
     if (snap.phase === 'aiming') {
       this.cameraMode = 'aiming';
-      // Framed warmly to showcase hero thrower, bar stools, booth NPCs, hanging lamps, marquee & dartboard!
-      this.camTargetPos.set(0.32 + snap.aimX * 0.25, 1.48, 2.38);
-      this.camTargetLook.set(snap.aimX * 0.35 - 0.08, 1.28, DARTS_CONSTANTS.BOARD_Z);
+      this.camTargetPos.set(
+        0.06 + snap.aimX * 0.28,
+        DARTS_CONSTANTS.BULL_Y - 0.01 + snap.aimY * 0.22,
+        snap.isHolding ? -0.82 : -0.58,
+      );
+      this.camTargetLook.set(
+        snap.aimX * 0.42,
+        DARTS_CONSTANTS.BULL_Y + snap.aimY * 0.32 - 0.015,
+        DARTS_CONSTANTS.BOARD_Z,
+      );
+      this.camTargetFov = snap.isHolding ? 39 : 42;
     } else if (snap.phase === 'flying') {
       this.cameraMode = 'follow';
-      this.camTargetPos.set(0.05, 1.82, -0.45);
+      this.camTargetPos.set(0.04, DARTS_CONSTANTS.BULL_Y + 0.05, -0.95);
       this.camTargetLook.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
-    } else {
-      this.cameraMode = snap.phase === 'turn_end' ? 'celebration' : 'impact';
+      this.camTargetFov = 44;
+    } else if (snap.phase === 'impact') {
+      this.cameraMode = 'impact';
       this.camTargetPos.set(0.0, DARTS_CONSTANTS.BULL_Y + 0.04, DARTS_CONSTANTS.BOARD_Z + 1.05);
       this.camTargetLook.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
+      this.camTargetFov = 46;
+    } else {
+      this.cameraMode = 'celebration';
+      this.camTargetPos.set(0.32, 1.48, 2.05);
+      this.camTargetLook.set(-0.08, 1.32, DARTS_CONSTANTS.BOARD_Z);
+      this.camTargetFov = 50;
     }
     const lerp = Math.min(1, dt * 6);
     this.camera.position.lerp(this.camTargetPos, lerp);
     this.camCurrentLook.lerp(this.camTargetLook, lerp);
     this.camera.lookAt(this.camCurrentLook);
+    if (Math.abs(this.camera.fov - this.camTargetFov) > 0.02) {
+      this.camera.fov += (this.camTargetFov - this.camera.fov) * lerp;
+      this.camera.updateProjectionMatrix();
+    }
 
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

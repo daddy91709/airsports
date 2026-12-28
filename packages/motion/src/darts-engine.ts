@@ -25,7 +25,12 @@ const COOLDOWN_MS = 320;
  * forward wrist flick + thumb release (with anti-fumble protection).
  */
 export class HoldToDartEngine {
-  private pointer = new PointerTracker();
+  private pointer = new PointerTracker({
+    headingHalfRangeRad: 0.21,
+    pitchHalfRangeRad: 0.17,
+    emaAlpha: 0.56,
+    deadband: 0.0005,
+  });
   private aimX = 0;
   private aimY = 0;
   private lockedAimX = 0;

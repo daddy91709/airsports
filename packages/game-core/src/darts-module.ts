@@ -78,6 +78,7 @@ export interface DartsSnapshot {
   players: DartsPlayerSnapshot[];
   aimX: number;
   aimY: number;
+  isHolding: boolean;
   powerPreview: number;
   flyingDart: FlyingDart | null;
   stuckDarts: StuckDart[];
@@ -92,6 +93,7 @@ export type DartsInput =
       aimX: number;
       aimY: number;
       powerPreview?: number;
+      isHolding?: boolean;
     }
   | {
       type: 'DART_RELEASE';
@@ -148,6 +150,7 @@ export class DartsSportModule
   private flyingDart: FlyingDart | null = null;
   private aimX = 0;
   private aimY = 0;
+  private isHolding = false;
   private powerPreview = 0;
   private phaseTimer = 0;
   private lastHit: DartHitScore | null = null;
@@ -185,6 +188,7 @@ export class DartsSportModule
     this.flyingDart = null;
     this.aimX = 0;
     this.aimY = 0;
+    this.isHolding = false;
     this.powerPreview = 0;
     this.phaseTimer = 0;
     this.lastHit = null;
@@ -213,6 +217,9 @@ export class DartsSportModule
       if (this.phase !== 'aiming') return;
       this.aimX = clamp(input.aimX, -0.24, 0.24);
       this.aimY = clamp(input.aimY, -0.24, 0.24);
+      if (input.isHolding !== undefined) {
+        this.isHolding = input.isHolding;
+      }
       if (input.powerPreview !== undefined) {
         this.powerPreview = clamp(input.powerPreview, 0, 1);
       }
@@ -233,6 +240,7 @@ export class DartsSportModule
 
       this.aimX = clamp(r.aimX, -0.24, 0.24);
       this.aimY = clamp(r.aimY, -0.24, 0.24);
+      this.isHolding = false;
       this.powerPreview = 0;
 
       this.flyingDart = {
@@ -435,6 +443,7 @@ export class DartsSportModule
       })),
       aimX: this.aimX,
       aimY: this.aimY,
+      isHolding: this.isHolding,
       powerPreview: this.powerPreview,
       flyingDart: this.flyingDart ? { ...this.flyingDart } : null,
       stuckDarts: this.stuckDarts.map((d) => ({ ...d })),

@@ -2447,8 +2447,8 @@ function render(): void {
         } else {
           dragging = true;
           const r = dPad.getBoundingClientRect();
-          const nx = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -1, 1);
-          const ny = clamp(1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2, -1, 1);
+          const nx = clamp((((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1) * 1.45, -1, 1);
+          const ny = clamp((1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2) * 1.45, -1, 1);
           dartEngine.setManualAim(nx, ny);
           transport.sendImu({
             type: 'IMU_AIM_POSE',
@@ -2470,8 +2470,8 @@ function render(): void {
       dPad.addEventListener('pointermove', (ev) => {
         if (!dragging || state.inputMode !== 'touch') return;
         const r = dPad.getBoundingClientRect();
-        const nx = clamp(((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -1, 1);
-        const ny = clamp(1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2, -1, 1);
+        const nx = clamp((((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1) * 1.45, -1, 1);
+        const ny = clamp((1 - ((ev.clientY - r.top) / Math.max(1, r.height)) * 2) * 1.45, -1, 1);
         dartEngine.setManualAim(nx, ny);
         const now = performance.now();
         if (now - lastImuSendMs >= 26) {

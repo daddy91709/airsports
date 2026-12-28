@@ -8,6 +8,13 @@ export interface PointerOutput {
   visible: boolean;
 }
 
+export interface PointerTrackerConfig {
+  headingHalfRangeRad?: number;
+  pitchHalfRangeRad?: number;
+  emaAlpha?: number;
+  deadband?: number;
+}
+
 const DEG_TO_RAD = Math.PI / 180;
 const EMA_ALPHA = 0.28;
 const DEADBAND = 0.002;
@@ -26,6 +33,10 @@ function wrapAngle(rad: number): number {
  * angles (`alpha`, `beta`, `gamma`) with smooth EMA filtering and a manual touchpad mode.
  */
 export class PointerTracker {
+  private readonly headingHalfRangeRad: number;
+  private readonly pitchHalfRangeRad: number;
+  private readonly emaAlpha: number;
+  private readonly deadband: number;
   private refHeadingRad: number | null = null;
   private refPitchRad: number | null = null;
   private lastHeadingRad: number | null = null;
@@ -33,6 +44,13 @@ export class PointerTracker {
   private x = 0.5;
   private y = 0.5;
   private tiltRad = 0;
+
+  constructor(config?: PointerTrackerConfig) {
+    this.headingHalfRangeRad = config?.headingHalfRangeRad ?? HEADING_HALF_RANGE_RAD;
+    this.pitchHalfRangeRad = config?.pitchHalfRangeRad ?? PITCH_HALF_RANGE_RAD;
+    this.emaAlpha = config?.emaAlpha ?? EMA_ALPHA;
+    this.deadband = config?.deadband ?? DEADBAND;
+  }
 
   public getPosition(): PointerOutput {
     return { x: this.x, y: this.y, tiltRad: this.tiltRad, visible: true };
@@ -85,21 +103,21 @@ export class PointerTracker {
     let rawX = this.x;
     if (this.lastHeadingRad !== null && this.refHeadingRad !== null) {
       const deltaHeading = wrapAngle(this.lastHeadingRad - this.refHeadingRad);
-      rawX = clamp(0.5 - (deltaHeading / HEADING_HALF_RANGE_RAD) * 0.48, 0.02, 0.98);
+      rawX = clamp(0.5 - (deltaHeading / this.headingHalfRangeRad) * 0.48, 0.02, 0.98);
     }
 
     const deltaPitch = wrapAngle(betaRad - this.refPitchRad);
-    const rawY = clamp(0.5 - (deltaPitch / PITCH_HALF_RANGE_RAD) * 0.48, 0.02, 0.98);
+    const rawY = clamp(0.5 - (deltaPitch / this.pitchHalfRangeRad) * 0.48, 0.02, 0.98);
     const rawTilt = clamp(gammaRad * 0.55, -0.5, 0.5);
 
-    if (Math.abs(rawX - this.x) > DEADBAND) {
-      this.x += EMA_ALPHA * (rawX - this.x);
+    if (Math.abs(rawX - this.x) > this.deadband) {
+      this.x += this.emaAlpha * (rawX - this.x);
     }
-    if (Math.abs(rawY - this.y) > DEADBAND) {
-      this.y += EMA_ALPHA * (rawY - this.y);
+    if (Math.abs(rawY - this.y) > this.deadband) {
+      this.y += this.emaAlpha * (rawY - this.y);
     }
-    if (Math.abs(rawTilt - this.tiltRad) > DEADBAND) {
-      this.tiltRad += EMA_ALPHA * (rawTilt - this.tiltRad);
+    if (Math.abs(rawTilt - this.tiltRad) > this.deadband) {
+      this.tiltRad += this.emaAlpha * (rawTilt - this.tiltRad);
     }
 
     return this.getPosition();

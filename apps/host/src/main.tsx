@@ -1794,6 +1794,7 @@ async function bootstrap(): Promise<void> {
           aimX: pose.aimYaw * 0.24,
           aimY: (pose.aimY ?? 0) * 0.24,
           powerPreview: pose.swingProgress,
+          isHolding: pose.phase === 'backswing' || pose.phase === 'downswing',
         });
         return;
       }
