@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   BowlingSportModule,
   DartsSportModule,
+  GolfSportModule,
   HUB_COUNTDOWN_SECONDS,
   computePartyLeaderboard,
   evaluateBriefingReady,
@@ -12,6 +13,7 @@ import {
   resolvePartyHostId,
   type BowlingSnapshot,
   type DartsSnapshot,
+  type GolfSnapshot,
 } from '@airsports/game-core';
 import {
   DEFAULT_PORTS,
@@ -20,6 +22,7 @@ import {
   PROTOCOL_VERSION,
   type BowlReleasePayload,
   type DartReleasePayload,
+  type GolfPuttPayload,
   type HostMode,
   type MinigameId,
   type MinigameSpec,
@@ -34,6 +37,7 @@ import { BowlingScene } from './scene/BowlingScene.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
 import type { CharacterReaction } from './scene/characters.js';
 import { DartsScene } from './scene/DartsScene.js';
+import { GolfScene } from './scene/GolfScene.js';
 import { App, type HostHudState } from './ui/App.js';
 import type { HubPointerView } from './ui/PartyHub.js';
 
@@ -102,8 +106,10 @@ async function bootstrap(): Promise<void> {
   const audio = new AudioEngine();
   const game = new BowlingSportModule();
   const dartsGame = new DartsSportModule();
+  const golfGame = new GolfSportModule();
   await game.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await golfGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const sharedRenderer = new THREE.WebGLRenderer({
@@ -126,19 +132,25 @@ async function bootstrap(): Promise<void> {
 
   const scene = new BowlingScene(canvasRoot, sharedRenderer, charCache);
   const dartsScene = new DartsScene(sharedRenderer, canvasRoot, charCache);
+  const golfScene = new GolfScene(sharedRenderer, canvasRoot, charCache);
 
   window.addEventListener('resize', () => {
     const w = canvasRoot.clientWidth || window.innerWidth;
     const h = Math.max(1, canvasRoot.clientHeight || window.innerHeight);
     sharedRenderer.setSize(w, h);
     dartsScene.resize(w, h);
+    golfScene.resize(w, h);
   });
 
   const signalingUrl = resolveSignalingUrl();
   const params = new URLSearchParams(window.location.search);
   const initialSportParam = params.get('sport');
   const initialGameId: MinigameId =
-    initialSportParam === 'darts' ? 'darts' : 'bowling';
+    initialSportParam === 'darts'
+      ? 'darts'
+      : initialSportParam === 'golf'
+        ? 'golf'
+        : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -159,6 +171,7 @@ async function bootstrap(): Promise<void> {
     activeGameId: initialGameId,
     snapshot: game.getSnapshot(),
     dartsSnapshot: dartsGame.getSnapshot(),
+    golfSnapshot: golfGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -260,6 +273,7 @@ async function bootstrap(): Promise<void> {
     hudState.leaderPlayerId = leaderPlayerId;
     scene.setLeaderPlayerId(leaderPlayerId);
     dartsScene.setLeaderPlayerId(leaderPlayerId);
+    golfScene.setLeaderPlayerId(leaderPlayerId);
   };
 
   const recomputeVotesAndCountdown = () => {
@@ -392,6 +406,9 @@ async function bootstrap(): Promise<void> {
     if (gameId === 'darts') {
       dartsGame.reset({ players: roster });
       hudState.dartsSnapshot = dartsGame.getSnapshot();
+    } else if (gameId === 'golf') {
+      golfGame.reset({ players: roster });
+      hudState.golfSnapshot = golfGame.getSnapshot();
     } else {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -502,6 +519,9 @@ async function bootstrap(): Promise<void> {
     if (hudState.activeGameId === 'darts') {
       return playerId === dartsGame.getSnapshot().activePlayerId;
     }
+    if (hudState.activeGameId === 'golf') {
+      return playerId === golfGame.getSnapshot().activePlayerId;
+    }
     return playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -509,12 +529,44 @@ async function bootstrap(): Promise<void> {
     const activeId =
       hudState.activeGameId === 'darts'
         ? dartsGame.getSnapshot().activePlayerId
-        : game.getSnapshot().activePlayerId;
+        : hudState.activeGameId === 'golf'
+          ? golfGame.getSnapshot().activePlayerId
+          : game.getSnapshot().activePlayerId;
     if (hudState.connectedPlayers.some((p) => p.playerId === activeId && p.connected)) {
       transport.sendCtrlToPeer(activeId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     } else {
       transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     }
+  };
+
+  const pushGolfTurnStateToPeer = (playerId: string, gSnap: GolfSnapshot) => {
+    const active = gSnap.players[gSnap.activePlayerIndex];
+    if (!active) return;
+    const isMyTurn = playerId === active.playerId;
+    const myScore = gSnap.players.find((pl) => pl.playerId === playerId);
+    const mappedPhase =
+      hudState.mode !== 'game'
+        ? 'lobby'
+        : gSnap.phase === 'game_over'
+          ? 'game_over'
+          : gSnap.phase === 'aiming'
+            ? 'aiming'
+            : gSnap.phase === 'rolling'
+              ? 'rolling'
+              : 'resetting';
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'golf',
+      activePlayerId: active.playerId,
+      activePlayerName: active.name,
+      frame: gSnap.holeNumber,
+      roll: active.currentHoleStrokes + 1,
+      canThrow: hudState.mode === 'game' && gSnap.phase === 'aiming' && isMyTurn,
+      phase: mappedPhase,
+      totalScore: myScore?.totalStrokes ?? 0,
+      lastCallout: gSnap.lastCallout ?? undefined,
+    });
   };
 
   const pushDartsTurnStateToPeer = (playerId: string, dSnap: DartsSnapshot) => {
@@ -554,6 +606,10 @@ async function bootstrap(): Promise<void> {
   const pushTurnStateToPeer = (playerId: string, snap: BowlingSnapshot) => {
     if (hudState.activeGameId === 'darts') {
       pushDartsTurnStateToPeer(playerId, dartsGame.getSnapshot());
+      return;
+    }
+    if (hudState.activeGameId === 'golf') {
+      pushGolfTurnStateToPeer(playerId, golfGame.getSnapshot());
       return;
     }
     const active = snap.players[snap.activePlayerIndex];
@@ -598,7 +654,34 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'golf') {
+      const gs = golfGame.getSnapshot();
+      const active = gs.players[gs.activePlayerIndex];
+      if (!active) return;
+      const key = `golf:${hudState.mode}:${gs.holeNumber}:${active.currentHoleStrokes}:${gs.phase}:${active.playerId}:${gs.lastCallout ?? ''}:${gs.players.map((p) => p.totalStrokes).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushGolfTurnStateToPeer(peer.playerId, gs);
+      }
+      return;
+    }
     broadcastTurnState(game.getSnapshot());
+  };
+
+  const awardGolfWins = (gs: GolfSnapshot) => {
+    if (matchWinAwarded || gs.players.length === 0) return;
+    matchWinAwarded = true;
+    const minStrokes = Math.min(...gs.players.map((p) => p.totalStrokes));
+    for (const p of gs.players) {
+      if (p.totalStrokes === minStrokes) {
+        winStore[p.playerId] ??= {};
+        winStore[p.playerId]!['golf'] = (winStore[p.playerId]!['golf'] ?? 0) + 1;
+      }
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const awardDartsWins = (ds: DartsSnapshot) => {
@@ -734,6 +817,20 @@ async function bootstrap(): Promise<void> {
         }
         hudState.dartsSnapshot = dartsGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'golf') {
+        if (golfGame.getSnapshot().players.every((p) => p.totalStrokes === 0) && golfGame.getSnapshot().holeIndex === 0) {
+          golfGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            golfGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.golfSnapshot = golfGame.getSnapshot();
+      }
       if (game.getSnapshot().throwLog.length === 0) {
         game.reset({ players: buildRosterFromConnected(players) });
         hudState.snapshot = game.getSnapshot();
@@ -788,6 +885,14 @@ async function bootstrap(): Promise<void> {
           type: 'AIM_UPDATE',
           aimX: pose.aimYaw * 0.24,
           aimY: (pose.aimY ?? 0) * 0.24,
+          powerPreview: pose.swingProgress,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'golf') {
+        golfGame.applyInput({
+          type: 'AIM_UPDATE',
+          aimAngleRad: pose.aimYaw,
           powerPreview: pose.swingProgress,
         });
         return;
@@ -866,6 +971,11 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         dartsGame.applyInput({ type: 'DART_RELEASE', release: msg.release });
         hudDirty = true;
+      } else if (msg.type === 'GOLF_PUTT') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'golf' || !isActiveController(playerId)) return;
+        audio.unlock();
+        golfGame.applyInput({ type: 'GOLF_PUTT', putt: msg.putt });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !isActiveController(playerId)) return;
         audio.unlock();
@@ -909,6 +1019,12 @@ async function bootstrap(): Promise<void> {
           if (hudState.mode !== 'game' || !isActiveController(playerId)) return;
           if (hudState.activeGameId === 'darts') {
             dartsGame.applyInput({ type: 'AIM_UPDATE', aimX: 0, aimY: 0, powerPreview: 0 });
+          } else if (hudState.activeGameId === 'golf') {
+            golfGame.applyInput({
+              type: 'AIM_UPDATE',
+              aimAngleRad: golfGame.getSnapshot().holeDef.defaultAimRad,
+              powerPreview: 0,
+            });
           } else {
             game.applyInput({
               type: 'AIM_UPDATE',
@@ -933,7 +1049,9 @@ async function bootstrap(): Promise<void> {
           const isOver =
             hudState.activeGameId === 'darts'
               ? dartsGame.getSnapshot().phase === 'game_over'
-              : snap.phase === 'game_over';
+              : hudState.activeGameId === 'golf'
+                ? golfGame.getSnapshot().phase === 'game_over'
+                : snap.phase === 'game_over';
           if (!isOver && !isActiveController(playerId)) return;
           audio.unlock();
           matchWinAwarded = false;
@@ -941,6 +1059,9 @@ async function bootstrap(): Promise<void> {
           if (hudState.activeGameId === 'darts') {
             dartsGame.reset({ players: roster });
             hudState.dartsSnapshot = dartsGame.getSnapshot();
+          } else if (hudState.activeGameId === 'golf') {
+            golfGame.reset({ players: roster });
+            hudState.golfSnapshot = golfGame.getSnapshot();
           } else {
             game.applyInput({ type: 'RESET_GAME', players: roster });
           }
@@ -973,6 +1094,19 @@ async function bootstrap(): Promise<void> {
         clientTimestampMs: performance.now(),
       };
       dartsGame.applyInput({ type: 'DART_RELEASE', release });
+      hudDirty = true;
+      return;
+    }
+    if (hudState.activeGameId === 'golf') {
+      const gs = golfGame.getSnapshot();
+      if (gs.phase !== 'aiming') return;
+      const putt: GolfPuttPayload = {
+        aimAngleRad: gs.aimAngleRad,
+        power: clamp(powerNorm, 0.25, 1),
+        source: 'keyboard',
+        clientTimestampMs: performance.now(),
+      };
+      golfGame.applyInput({ type: 'GOLF_PUTT', putt });
       hudDirty = true;
       return;
     }
@@ -1038,6 +1172,9 @@ async function bootstrap(): Promise<void> {
       if (hudState.activeGameId === 'darts') {
         dartsGame.reset({ players: roster });
         hudState.dartsSnapshot = dartsGame.getSnapshot();
+      } else if (hudState.activeGameId === 'golf') {
+        golfGame.reset({ players: roster });
+        hudState.golfSnapshot = golfGame.getSnapshot();
       } else {
         game.applyInput({ type: 'RESET_GAME', players: roster });
       }
@@ -1187,6 +1324,32 @@ async function bootstrap(): Promise<void> {
         }
       }
     }
+    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'golf') {
+      const gs = golfGame.getSnapshot();
+      if (gs.phase === 'aiming') {
+        let da = 0;
+        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da += 1.05 * dt;
+        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da -= 1.05 * dt;
+        if (da !== 0) {
+          golfGame.applyInput({
+            type: 'AIM_UPDATE',
+            aimAngleRad: gs.aimAngleRad + da,
+            powerPreview: hudState.keyboardPower,
+          });
+        }
+        if (spaceCharging) {
+          const elapsed = (now - spaceChargeStart) / 1000;
+          const wave = 1 - Math.abs(((elapsed * 1.1) % 2) - 1);
+          hudState.keyboardPower = clamp(0.18 + wave * 0.82, 0.18, 1);
+          golfGame.applyInput({
+            type: 'AIM_UPDATE',
+            aimAngleRad: gs.aimAngleRad + da,
+            powerPreview: hudState.keyboardPower,
+          });
+          hudDirty = true;
+        }
+      }
+    }
     const currentSnap = game.getSnapshot();
     if (
       hudState.mode === 'game' &&
@@ -1262,6 +1425,42 @@ async function bootstrap(): Promise<void> {
         hudRefreshAccum = 0;
         hudDirty = false;
         hudState.telemetry = dartsScene.getTelemetry();
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+      }
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (activeSceneSport === 'golf' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      if (hudState.mode === 'game') {
+        golfGame.step(dt);
+      }
+      const gSnap = golfGame.getSnapshot();
+      hudState.golfSnapshot = gSnap;
+      for (const ev of golfGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'BALL_PUTTED') {
+          audio.playGolfPutt(ev.power);
+        } else if (ev.type === 'RAIL_BOUNCE') {
+          audio.playGolfBounce(ev.speed);
+        } else if (ev.type === 'WATER_HAZARD') {
+          audio.playWaterSplash();
+          sendHapticToActive('gutter');
+        } else if (ev.type === 'CUP_SUNK') {
+          audio.playGolfCup();
+          golfScene.triggerCupCelebration(gSnap.holeDef.cupPos.x, gSnap.holeDef.cupPos.z);
+          sendHapticToActive('strike');
+        } else if (ev.type === 'GAME_OVER') {
+          awardGolfWins(gSnap);
+        }
+      }
+      golfScene.update(gSnap, dt);
+      broadcastActiveTurnState();
+      hudRefreshAccum += dt;
+      if (hudDirty || hudRefreshAccum >= 0.25) {
+        hudRefreshAccum = 0;
+        hudDirty = false;
+        hudState.telemetry = golfScene.getTelemetry();
         render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
       }
       requestAnimationFrame(tick);
@@ -1382,8 +1581,34 @@ async function bootstrap(): Promise<void> {
     getTelemetry: () =>
       hudState.activeGameId === 'darts'
         ? dartsScene.getTelemetry()
-        : scene.getRenderTelemetry(),
+        : hudState.activeGameId === 'golf'
+          ? golfScene.getTelemetry()
+          : scene.getRenderTelemetry(),
     getDartsSnapshot: () => dartsGame.getSnapshot(),
+    getGolfSnapshot: () => golfGame.getSnapshot(),
+    loadGolfHole: (holeIndex: number) => {
+      hudState.mode = 'game';
+      hudState.activeGameId = 'golf';
+      hudState.qrModalOpen = false;
+      golfGame.loadHole(holeIndex);
+      hudState.golfSnapshot = golfGame.getSnapshot();
+      hudDirty = true;
+    },
+    triggerGolfPutt: (putt?: Partial<GolfPuttPayload>) => {
+      hudState.mode = 'game';
+      hudState.activeGameId = 'golf';
+      hudState.qrModalOpen = false;
+      golfGame.applyInput({
+        type: 'GOLF_PUTT',
+        putt: {
+          aimAngleRad: putt?.aimAngleRad ?? golfGame.getSnapshot().holeDef.defaultAimRad,
+          power: putt?.power ?? 0.65,
+          source: 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+    },
     triggerDartThrow: (release?: Partial<DartReleasePayload>) => {
       hudState.mode = 'game';
       hudState.activeGameId = 'darts';

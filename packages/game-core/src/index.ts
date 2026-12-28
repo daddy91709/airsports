@@ -6,3 +6,5 @@ export * from './bowling-module.js';
 export * from './hub-state.js';
 export * from './darts-scoring.js';
 export * from './darts-module.js';
+export * from './golf-courses.js';
+export * from './golf-module.js';

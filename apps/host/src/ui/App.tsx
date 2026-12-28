@@ -2,6 +2,7 @@ import type {
   BowlingCallout,
   BowlingSnapshot,
   DartsSnapshot,
+  GolfSnapshot,
   PlayerWinRecord,
 } from '@airsports/game-core';
 import {
@@ -15,6 +16,7 @@ import {
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { DartsHud } from './DartsHud.js';
 import { GameBriefing } from './GameBriefing.js';
+import { GolfHud } from './GolfHud.js';
 import { type HubPointerView, PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
 
@@ -23,6 +25,7 @@ export interface HostHudState {
   activeGameId: MinigameId;
   snapshot: BowlingSnapshot | null;
   dartsSnapshot: DartsSnapshot | null;
+  golfSnapshot: GolfSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -196,6 +199,34 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onStartMatch={actions.onStartFromBriefing}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
+      />
+    );
+  }
+
+  if (state.activeGameId === 'golf' && state.golfSnapshot) {
+    return (
+      <GolfHud
+        snapshot={state.golfSnapshot}
+        roomCode={state.roomCode}
+        controllerUrl={state.controllerUrl}
+        signalingStatus={state.signalingStatus}
+        connectedPlayers={state.connectedPlayers}
+        partyHostId={state.partyHostId}
+        leaderPlayerId={state.leaderPlayerId}
+        qrModalOpen={state.qrModalOpen}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        keyboardPower={state.keyboardPower}
+        exitVotes={state.exitVotes}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onOpenQrModal={actions.onOpenQrModal}
+        onCloseQrModal={actions.onCloseQrModal}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+        onQuickPutt={actions.onQuickThrow}
       />
     );
   }

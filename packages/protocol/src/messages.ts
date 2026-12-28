@@ -69,6 +69,15 @@ export interface DartReleasePayload {
   clientTimestampMs: number;
 }
 
+export interface GolfPuttPayload {
+  /** Horizontal aim direction in radians (0 = straight down -Z, negative = left, positive = right). */
+  aimAngleRad: number;
+  /** Normalized putt power (0.12..1.0). */
+  power: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -135,6 +144,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       release: DartReleasePayload;
+    }
+  | {
+      type: 'GOLF_PUTT';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      putt: GolfPuttPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -402,6 +417,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'CALIBRATED',
   'BOWL_RELEASE',
   'DART_RELEASE',
+  'GOLF_PUTT',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

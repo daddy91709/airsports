@@ -8,6 +8,7 @@ import {
   type CharacterId,
   type CtrlMessage,
   type DartReleasePayload,
+  type GolfPuttPayload,
   type HostMode,
   type MinigameId,
   type ThemeColorId,
@@ -23,6 +24,7 @@ import {
 import {
   HoldToBowlEngine,
   HoldToDartEngine,
+  HoldToPuttEngine,
   PointerTracker,
   detectMotionPlatform,
   detectRotationRateOrder,
@@ -168,6 +170,7 @@ const platform = detectMotionPlatform(navigator.userAgent);
 const rotationRateOrder = detectRotationRateOrder(navigator.userAgent);
 const motionEngine = new HoldToBowlEngine({ platform, rotationRateOrder });
 const dartEngine = new HoldToDartEngine();
+const golfEngine = new HoldToPuttEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -457,6 +460,8 @@ const transport = new ControllerTransport({
           pointerTracker.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'darts') {
           dartEngine.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'golf') {
+          golfEngine.recenter(0);
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -685,6 +690,44 @@ function attachMotionListener(): void {
           pitch: 0,
           roll: 0,
           swingProgress: dout.powerPreview,
+          spinHint: 0,
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
+
+    if (state.hub.activeGameId === 'golf') {
+      const gout = golfEngine.processRawSample(sample);
+      state.aimYaw = gout.aimAngleRad;
+      state.swingProgress = gout.powerPreview;
+      if (gout.fumbled) {
+        haptics.trigger('fumble');
+        state.callout = 'Swing gently back & forward to putt!';
+      }
+      if (gout.putt) {
+        haptics.trigger('release');
+        state.holding = false;
+        transport.sendCtrl({
+          type: 'GOLF_PUTT',
+          v: PROTOCOL_VERSION,
+          putt: gout.putt,
+        });
+      }
+      const nowG = performance.now();
+      if (nowG - lastImuSendMs >= 26) {
+        lastImuSendMs = nowG;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowG,
+          phase: gout.phase,
+          lateralOffset: 0,
+          aimYaw: gout.aimAngleRad,
+          pitch: 0,
+          roll: 0,
+          swingProgress: gout.powerPreview,
           spinHint: 0,
         });
       }
@@ -991,52 +1034,6 @@ function updateDynamicHud(): void {
         : `✅ I'M READY! (${state.hub.briefingReadyCount}/${state.hub.briefingTotalPlayers})`;
     }
     syncExitButtonDom();
-
-  if (state.hub.activeGameId === 'darts') {
-    const fVal = document.getElementById('stat-frame');
-    if (fVal) fVal.textContent = `${state.frame}/5`;
-    const rVal = document.getElementById('stat-roll');
-    if (rVal) rVal.textContent = `Dart ${state.roll || 1}/3`;
-    const sVal = document.getElementById('stat-score');
-    if (sVal) sVal.textContent = String(state.totalScore);
-    const dot = document.getElementById('dart-cursor-dot');
-    if (dot) {
-      const aim = dartEngine.getAim();
-      dot.style.left = `${(0.5 + aim.normX * 0.44) * 100}%`;
-      dot.style.top = `${(0.5 - aim.normY * 0.44) * 100}%`;
-    }
-    const pad = document.getElementById('dart-pad');
-    const padBig = document.getElementById('pad-big');
-    const padHint = document.getElementById('pad-hint');
-    if (pad && padBig && padHint) {
-      const waitingOther = Boolean(
-        state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId,
-      );
-      pad.classList.toggle('active', state.holding);
-      if (state.turnPhase === 'game_over') {
-        padBig.textContent = 'DARTS COMPLETE!';
-        padHint.textContent = `Final Score: ${state.totalScore} • Tap to Play Again`;
-      } else if (waitingOther) {
-        pad.style.opacity = '0.62';
-        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S TURN`;
-        padHint.textContent = 'Watch the board — your darts are next!';
-      } else if (state.holding) {
-        pad.style.opacity = '1';
-        padBig.textContent = 'AIM LOCKED • FLICK!';
-        padHint.textContent = 'Flick forward toward the board & release!';
-      } else {
-        pad.style.opacity = '1';
-        padBig.textContent = state.inputMode === 'imu' ? 'HOLD & FLICK DART' : 'DRAG & TAP TO THROW';
-        padHint.textContent =
-          state.inputMode === 'imu'
-            ? 'Point to aim crosshair • Hold & flick to throw!'
-            : 'Drag thumb to aim • Tap / lift to throw dart!';
-      }
-    }
-    const calloutEl = document.getElementById('callout-text');
-    if (calloutEl) calloutEl.textContent = state.callout;
-    return;
-  }
     return;
   }
 
@@ -1045,6 +1042,54 @@ function updateDynamicHud(): void {
   }
 
   syncExitButtonDom();
+
+  if (state.hub.activeGameId === 'golf') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `H${state.frame}/5`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `Putt ${state.roll || 1}`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const aimDot = document.getElementById('aim-dot');
+    if (aimDot) {
+      aimDot.style.left = `${50 + clamp(state.aimYaw / 0.9, -1, 1) * 44}%`;
+    }
+    const pFill = document.getElementById('swing-fill');
+    if (pFill) {
+      pFill.style.width = `${Math.round(state.swingProgress * 100)}%`;
+    }
+    const pad = document.getElementById('golf-pad');
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (pad && padBig && padHint) {
+      const waitingOther = Boolean(
+        state.activePlayerId && state.playerId && state.activePlayerId !== state.playerId,
+      );
+      pad.classList.toggle('active', state.holding);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'ROUND COMPLETE!';
+        padHint.textContent = `Total Strokes: ${state.totalScore} • Tap to Play Again`;
+      } else if (waitingOther) {
+        pad.style.opacity = '0.62';
+        padBig.textContent = `${(state.activePlayerName || 'PLAYER').toUpperCase()}'S TURN`;
+        padHint.textContent = 'Watch the green — your putt is next!';
+      } else if (state.holding) {
+        pad.style.opacity = '1';
+        padBig.textContent = 'AIM LOCKED • PUTT!';
+        padHint.textContent = 'Swing forward smoothly & lift thumb to putt!';
+      } else {
+        pad.style.opacity = '1';
+        padBig.textContent = state.inputMode === 'imu' ? 'HOLD & PUTT SWING' : 'HOLD & RELEASE TO PUTT';
+        padHint.textContent =
+          state.inputMode === 'imu'
+            ? 'Tilt/turn to aim • Hold & swing gently like a putter!'
+            : 'Drag left/right to aim • Pull back & lift to putt!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
 
   if (state.hub.activeGameId === 'darts') {
     const fVal = document.getElementById('stat-frame');
@@ -1800,6 +1845,167 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'golf') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Hole</div><div id="stat-frame" class="v">H${state.frame}/5</div></div>
+          <div class="stat"><div class="k">Stroke</div><div id="stat-roll" class="v">Putt ${state.roll}</div></div>
+          <div class="stat"><div class="k">Total</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div class="meters">
+          <div class="meter-row">
+            <span>AIM</span>
+            <div class="bar"><div id="aim-dot" class="aim-dot" style="left:50%"></div></div>
+          </div>
+          <div class="meter-row">
+            <span>POWER</span>
+            <div class="bar"><div id="swing-fill" class="bar-fill" style="width:0%"></div></div>
+          </div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="golf-pad" class="pointer-pad" role="button" aria-label="Mini Golf Putt Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">⛳</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">${state.inputMode === 'imu' ? 'HOLD &amp; PUTT SWING' : 'HOLD &amp; RELEASE TO PUTT'}</div>
+          <div id="pad-hint" class="pad-hint">Drag left/right to aim • Pull back &amp; lift to putt!</div>
+        </div>
+        <div class="nudge-row">
+          <button id="golf-left-btn" class="btn secondary small">&#9664; Aim L</button>
+          <button id="golf-center-btn" class="btn secondary small">Center</button>
+          <button id="golf-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
+          <button id="golf-right-btn" class="btn secondary small">Aim R &#9654;</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    const sendGolfAim = () => {
+      transport.sendImu({
+        type: 'IMU_AIM_POSE',
+        v: PROTOCOL_VERSION,
+        seq: ++imuSeq,
+        t: performance.now(),
+        phase: state.holding ? 'downswing' : 'aiming',
+        lateralOffset: 0,
+        aimYaw: golfEngine.getAimAngle(),
+        pitch: 0,
+        roll: 0,
+        swingProgress: state.swingProgress,
+        spinHint: 0,
+      });
+    };
+    document.getElementById('golf-left-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('hold');
+      state.aimYaw = golfEngine.nudgeAim(0.14);
+      sendGolfAim();
+      updateDynamicHud();
+    });
+    document.getElementById('golf-right-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('hold');
+      state.aimYaw = golfEngine.nudgeAim(-0.14);
+      sendGolfAim();
+      updateDynamicHud();
+    });
+    document.getElementById('golf-center-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      golfEngine.recenter(0);
+      state.aimYaw = 0;
+      transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' });
+      updateDynamicHud();
+    });
+    document.getElementById('golf-mode-btn')?.addEventListener('click', async () => {
+      haptics.unlock();
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else {
+        const perm = await requestMotionPermissionsIfNeeded();
+        if (perm === 'granted') {
+          state.inputMode = 'imu';
+          saveUserPreferences({ inputMode: 'imu' });
+          attachMotionListener();
+          golfEngine.recenter(0);
+        }
+      }
+      render();
+    });
+    const gPad = document.getElementById('golf-pad');
+    if (gPad) {
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let startAim = 0;
+      gPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (!state.canThrow) return;
+        gPad.setPointerCapture(ev.pointerId);
+        state.holding = true;
+        haptics.trigger('hold');
+        if (state.inputMode === 'touch') {
+          dragging = true;
+          startX = ev.clientX;
+          startY = ev.clientY;
+          startAim = golfEngine.getAimAngle();
+          state.swingProgress = 0.25;
+        }
+        updateDynamicHud();
+      });
+      gPad.addEventListener('pointermove', (ev) => {
+        if (!dragging || state.inputMode !== 'touch') return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const nextAim = startAim - (dx / 180) * 0.65;
+        golfEngine.setAimAngle(nextAim);
+        state.aimYaw = nextAim;
+        state.swingProgress = clamp(0.2 + Math.abs(dy) / 160, 0.2, 1);
+        const now = performance.now();
+        if (now - lastImuSendMs >= 26) {
+          lastImuSendMs = now;
+          sendGolfAim();
+        }
+        updateDynamicHud();
+      });
+      gPad.addEventListener('pointerup', () => {
+        state.holding = false;
+        if (dragging && state.inputMode === 'touch') {
+          dragging = false;
+          const power = clamp(state.swingProgress, 0.25, 1);
+          state.swingProgress = 0;
+          if (state.canThrow) {
+            haptics.trigger('release');
+            transport.sendCtrl({
+              type: 'GOLF_PUTT',
+              v: PROTOCOL_VERSION,
+              putt: {
+                aimAngleRad: golfEngine.getAimAngle(),
+                power,
+                source: 'touch',
+                clientTimestampMs: performance.now(),
+              },
+            });
+          }
+        }
+        updateDynamicHud();
+      });
+      gPad.addEventListener('pointercancel', () => {
+        state.holding = false;
+        dragging = false;
+        state.swingProgress = 0;
+        updateDynamicHud();
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   root.innerHTML = `
     <div class="screen">
       ${topbarHtml}
@@ -2156,6 +2362,18 @@ function bindExitButton(): void {
         aimY: release?.aimY ?? 0,
         power: release?.power ?? 0.74,
         stability: release?.stability ?? 0.95,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateGolfPutt: (putt?: Partial<GolfPuttPayload>) => {
+    transport.sendCtrl({
+      type: 'GOLF_PUTT',
+      v: PROTOCOL_VERSION,
+      putt: {
+        aimAngleRad: putt?.aimAngleRad ?? 0,
+        power: putt?.power ?? 0.65,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },

@@ -20,6 +20,7 @@
     "assets:generate": "npm run generate -w @airsports/asset-pipeline",
     "assets:characters": "npm run generate:blender:characters -w @airsports/asset-pipeline",
     "assets:darts": "npm run generate:blender:darts -w @airsports/asset-pipeline",
+    "assets:golf": "npm run generate:blender:golf -w @airsports/asset-pipeline",
     "assets:pin:blender": "npm run generate:blender:pin -w @airsports/asset-pipeline",
     "assets:optimize": "npm run optimize -w @airsports/asset-pipeline",
     "assets:validate": "npm run validate -w @airsports/asset-pipeline",

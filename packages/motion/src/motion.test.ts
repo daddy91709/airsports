@@ -3,6 +3,7 @@ import {
   ComplementaryOrientationFilter,
   HoldToBowlEngine,
   HoldToDartEngine,
+  HoldToPuttEngine,
   PointerTracker,
   detectMotionPlatform,
   detectRotationRateOrder,
@@ -476,5 +477,43 @@ describe('HoldToDartEngine', () => {
     });
     expect(throwOut.release).not.toBeNull();
     expect(throwOut.release!.power).toBeGreaterThan(0.5);
+  });
+});
+
+describe('HoldToPuttEngine', () => {
+  it('locks aim during hold and emits putt power on pendulum stroke release', () => {
+    const engine = new HoldToPuttEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    engine.nudgeAim(0.18);
+    engine.processRawSample({
+      timestampMs: 40,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: true,
+    });
+    engine.processRawSample({
+      timestampMs: 80,
+      accelIncludingGravity: { x: 0, y: 12.5, z: 3 },
+      rotationRateDegPerSec: { alpha: 90, beta: 100, gamma: 0 },
+      orientationDeg: { alpha: 130, beta: 20, gamma: 0 },
+      holdButton: true,
+    });
+    const out = engine.processRawSample({
+      timestampMs: 120,
+      accelIncludingGravity: { x: 0, y: 10.5, z: 1 },
+      rotationRateDegPerSec: { alpha: 40, beta: 40, gamma: 0 },
+      orientationDeg: { alpha: 140, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    expect(out.putt).not.toBeNull();
+    expect(out.putt!.aimAngleRad).toBeCloseTo(0.18, 2);
+    expect(out.putt!.power).toBeGreaterThan(0.2);
   });
 });
