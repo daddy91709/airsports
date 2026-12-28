@@ -15,6 +15,7 @@
     "generate:blender:baseball": ".venv/bin/python scripts/generate_baseball_assets.py",
     "generate:blender:curling": ".venv/bin/python scripts/generate_curling_assets.py",
     "generate:blender:frisbee": ".venv/bin/python scripts/generate_frisbee_assets.py",
+    "generate:blender:boxing": ".venv/bin/python scripts/generate_boxing_assets.py",
     "optimize": "node scripts/optimize.mjs",
     "validate": "node scripts/validate-budget.mjs"
   },

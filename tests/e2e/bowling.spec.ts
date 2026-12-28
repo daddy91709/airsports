@@ -1680,3 +1680,81 @@ test('Frisbee: Tropical Beach Cove disc glide & floating sandbar target, briefin
   await ctrl1Context.close();
   await hostContext.close();
 });
+
+test('Boxing: Neon Candy Boxing Arena, gloves, punches & HP damage, briefing, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Rocky');
+  await ctrl1Page.click('[data-char-id="pizza"]');
+  await ctrl1Page.click('[data-theme-color="sky"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('boxing');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-boxing-briefing.png') });
+
+  await ctrl1Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#boxing-pad');
+  await hostPage.waitForTimeout(450);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-boxing-ring.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-boxing.png') });
+
+  // Throw uppercut from mobile controller and verify HP drops!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateBoxingAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBoxingAction({ kind: 'uppercut', power: 0.96 });
+  });
+  await hostPage.waitForFunction(() => {
+    const bx = (window as unknown as Record<string, { getBoxingSnapshot: () => { boxers: Array<{ hp: number; punchesLanded: number }> } }>)['__AIRSPORTS_DEBUG__']!.getBoxingSnapshot();
+    return bx.boxers[1]!.hp < 100;
+  }, undefined, { timeout: 6000 });
+  await hostPage.waitForTimeout(140);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-boxing-punch.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Boxing Neon Arena telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await hostContext.close();
+});

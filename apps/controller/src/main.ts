@@ -8,6 +8,7 @@ import {
   type BaseballSwingPayload,
   type BasketballShotPayload,
   type BowlReleasePayload,
+  type BoxingActionPayload,
   type ChambaraActionPayload,
   type CharacterId,
   type CtrlMessage,
@@ -29,6 +30,7 @@ import {
 } from '@airsports/protocol';
 import {
   BaseballBatEngine,
+  BoxingPunchEngine,
   ChambaraDuelEngine,
   CurlingSlideEngine,
   FrisbeeThrowEngine,
@@ -189,6 +191,7 @@ const chambaraEngine = new ChambaraDuelEngine();
 const baseballEngine = new BaseballBatEngine();
 const curlingEngine = new CurlingSlideEngine();
 const frisbeeEngine = new FrisbeeThrowEngine();
+const boxingEngine = new BoxingPunchEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -492,6 +495,8 @@ const transport = new ControllerTransport({
           curlingEngine.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'frisbee') {
           frisbeeEngine.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'boxing') {
+          boxingEngine.reset();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -943,6 +948,16 @@ function attachMotionListener(): void {
       return;
     }
 
+    if (state.hub.activeGameId === 'boxing') {
+      const bxo = boxingEngine.processRawSample(sample);
+      if (bxo.action) {
+        haptics.trigger(bxo.action.kind === 'guard' ? 'hold' : 'release');
+        transport.sendCtrl({ type: 'BOXING_ACTION', v: PROTOCOL_VERSION, action: bxo.action });
+      }
+      updateDynamicHud();
+      return;
+    }
+
     const out = motionEngine.processRawSample(sample);
     state.calibrated = out.calibrated;
     state.calProgress = out.calibrationProgress;
@@ -1340,6 +1355,30 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'boxing') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `${state.frame || 45}s`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = `${state.totalScore}%`;
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'BOUT COMPLETE!';
+        padHint.textContent = 'Tap to Rematch!';
+      } else if (state.holding) {
+        padBig.textContent = '🛡️ GUARD UP!';
+        padHint.textContent = 'Blocking incoming hooks!';
+      } else {
+        padBig.textContent = state.inputMode === 'imu' ? '🥊 PUNCH & WEAVE!' : '🥊 TAP / SWIPE TO PUNCH!';
+        padHint.textContent = 'Tap = Jab • Swipe L/R = Hook • Swipe UP = Uppercut!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2575,6 +2614,102 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'boxing') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Bell</div><div id="stat-frame" class="v">${state.frame || 45}s</div></div>
+          <div class="stat"><div class="k">Health</div><div id="stat-score" class="v">${state.totalScore}%</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="boxing-pad" class="pointer-pad" role="button" aria-label="Boxing Ring Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">🥊</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">🥊 TAP / SWIPE TO PUNCH!</div>
+          <div id="pad-hint" class="pad-hint">Tap = Jab • Swipe L/R = Hook • Swipe UP = Uppercut!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <button id="bx-dodge-btn" class="btn secondary small">💨 Weave</button>
+          <button id="bx-guard-btn" class="btn secondary small">🛡️ Guard</button>
+          <button id="bx-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    const sendBox = (action: BoxingActionPayload) =>
+      transport.sendCtrl({ type: 'BOXING_ACTION', v: PROTOCOL_VERSION, action });
+    document.getElementById('bx-dodge-btn')?.addEventListener('click', () => {
+      haptics.trigger('hold');
+      sendBox({ kind: 'dodge_left', source: 'touch', clientTimestampMs: performance.now() });
+    });
+    const gBtn = document.getElementById('bx-guard-btn');
+    if (gBtn) {
+      gBtn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        state.holding = true;
+        sendBox({ kind: 'guard', guardActive: true, source: 'touch', clientTimestampMs: performance.now() });
+        updateDynamicHud();
+      });
+      const rel = () => {
+        if (!state.holding) return;
+        state.holding = false;
+        sendBox({ kind: 'guard', guardActive: false, source: 'touch', clientTimestampMs: performance.now() });
+        updateDynamicHud();
+      };
+      gBtn.addEventListener('pointerup', rel);
+      gBtn.addEventListener('pointercancel', rel);
+    }
+    document.getElementById('bx-mode-btn')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        boxingEngine.reset();
+      }
+      render();
+    });
+    const bPad = document.getElementById('boxing-pad');
+    if (bPad) {
+      let sx = 0;
+      let sy = 0;
+      let down = false;
+      bPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        bPad.setPointerCapture(ev.pointerId);
+        if (state.inputMode === 'imu') {
+          state.holding = true;
+        } else {
+          down = true;
+          sx = ev.clientX;
+          sy = ev.clientY;
+        }
+      });
+      bPad.addEventListener('pointerup', (ev) => {
+        if (state.inputMode === 'imu') {
+          state.holding = false;
+          return;
+        }
+        if (!down) return;
+        down = false;
+        const dx = ev.clientX - sx;
+        const dy = sy - ev.clientY;
+        const kind = dy > 28 ? 'uppercut' : Math.abs(dx) > 22 ? 'hook_right' : 'jab_left';
+        haptics.trigger('release');
+        sendBox({ kind, power: 0.92, source: 'touch', clientTimestampMs: performance.now() });
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'frisbee') {
     root.innerHTML = `
       <div class="screen">
@@ -3509,6 +3644,19 @@ function bindExitButton(): void {
         aimAngleRad: t?.aimAngleRad ?? 0,
         power: t?.power ?? 0.62,
         tiltRad: t?.tiltRad ?? 0,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateBoxingAction: (action?: Partial<BoxingActionPayload>) => {
+    transport.sendCtrl({
+      type: 'BOXING_ACTION',
+      v: PROTOCOL_VERSION,
+      action: {
+        kind: action?.kind ?? 'uppercut',
+        power: action?.power ?? 0.95,
+        guardActive: action?.guardActive,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },

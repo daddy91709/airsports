@@ -137,6 +137,7 @@ async function main() {
     ['curling_stone.glb', 80 * 1024, 1500],
     ['curling_broom.glb', 80 * 1024, 1200],
     ['frisbee_disc.glb', 60 * 1024, 800],
+    ['boxing_glove.glb', 80 * 1024, 1500],
   ]) {
     const fpath = path.join(ASSETS_DIR, fname);
     if (!fs.existsSync(fpath)) continue;

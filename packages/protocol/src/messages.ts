@@ -145,6 +145,16 @@ export interface FrisbeeThrowPayload {
   clientTimestampMs: number;
 }
 
+export type BoxingActionKind = 'jab_left' | 'hook_right' | 'uppercut' | 'guard' | 'dodge_left' | 'dodge_right';
+
+export interface BoxingActionPayload {
+  kind: BoxingActionKind;
+  power?: number;
+  guardActive?: boolean;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -259,6 +269,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       throwPayload: FrisbeeThrowPayload;
+    }
+  | {
+      type: 'BOXING_ACTION';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      action: BoxingActionPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -534,6 +550,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'CURLING_THROW',
   'CURLING_SWEEP',
   'FRISBEE_THROW',
+  'BOXING_ACTION',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

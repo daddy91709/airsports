@@ -887,6 +887,39 @@ export class AudioEngine {
     src.start(now, 0.02, 0.14);
   }
 
+  public playBellDing(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [987.77, 1975.5, 2960].forEach((f, idx) => {
+      const o = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      o.type = idx === 0 ? 'triangle' : 'sine';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(idx === 0 ? 0.16 : 0.06, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.65);
+      o.connect(g);
+      g.connect(this.ctx!.destination);
+      o.start(now);
+      o.stop(now + 0.68);
+    });
+  }
+
+  public playPunchImpact(isHeavy: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(isHeavy ? 175 : 135, now);
+    o.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+    g.gain.setValueAtTime(isHeavy ? 0.34 : 0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.18);
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

@@ -14,3 +14,4 @@ export * from './chambara-module.js';
 export * from './baseball-module.js';
 export * from './curling-module.js';
 export * from './frisbee-module.js';
+export * from './boxing-module.js';

@@ -334,6 +334,19 @@ function FrisbeeGlideIllustration() {
   );
 }
 
+function BoxingPunchIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <line x1="20" y1="108" x2="200" y2="108" stroke="#ef4444" stroke-width="5" />
+      <circle cx="78" cy="58" r="18" fill="#38bdf8" stroke="#0f172a" stroke-width="3" />
+      <g class="anim-ball-roll">
+        <circle cx="122" cy="56" r="15" fill="#f43f5e" stroke="#fef08a" stroke-width="3" />
+      </g>
+      <text x="166" y="42" text-anchor="middle" font-size="16" font-weight="900" fill="#ef4444">POW!</text>
+    </svg>
+  );
+}
+
 export function GameBriefing(props: GameBriefingProps) {
   const {
     gameId,
@@ -359,6 +372,7 @@ export function GameBriefing(props: GameBriefingProps) {
   const isBaseball = gameId === 'baseball';
   const isCurling = gameId === 'curling';
   const isFrisbee = gameId === 'frisbee';
+  const isBoxing = gameId === 'boxing';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -403,10 +417,10 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 1 • Aim
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : <AimIllustration />}
+              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -425,7 +439,9 @@ export function GameBriefing(props: GameBriefingProps) {
                             ? 'Line up the glowing curve toward the center Button! Twist your wrist slightly to add curling break around guards!'
                             : isFrisbee
                               ? 'Aim toward the floating tropical target sandbar and tilt your wrist to bank your frisbee smoothly against the sea breeze!'
-                              : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
+                              : isBoxing
+                                ? 'Punch forward for fast jabs, hook sideways, or flick upward for massive uppercuts (or tap/swipe the Ring Pad)!'
+                                : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -466,13 +482,13 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 3 */}
           <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : isBaseball ? 'Step 3 • Smash' : isCurling ? 'Step 3 • Sweep!' : isFrisbee ? 'Step 3 • Glide' : 'Step 3 • Swing'}
+              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : isBaseball ? 'Step 3 • Smash' : isCurling ? 'Step 3 • Sweep!' : isFrisbee ? 'Step 3 • Glide' : isBoxing ? 'Step 3 • KO!' : 'Step 3 • Swing'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : <SwingIllustration />}
+              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -491,7 +507,9 @@ export function GameBriefing(props: GameBriefingProps) {
                             ? 'Slide the stone forward, then furiously shake your phone (or tap SWEEP!) to melt the ice and glide dead onto the Button!'
                             : isFrisbee
                               ? 'Flick your wrist smoothly like a real backhand frisbee throw and release to land inside the 100pt Red Bullseye!'
-                              : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
+                              : isBoxing
+                                ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO!'
+                                : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>
@@ -515,7 +533,9 @@ export function GameBriefing(props: GameBriefingProps) {
                           ? '👆 Touch Mode: Pull & lift to slide stone • Rapidly tap SWEEP! while sliding!'
                           : isFrisbee
                             ? '👆 Touch Mode: Drag left/right to aim & set distance, lift to glide!'
-                            : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
+                            : isBoxing
+                              ? '👆 Touch Mode: Tap/Swipe pad to Jab, Hook & Uppercut • Hold Guard button to block!'
+                              : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
             🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)

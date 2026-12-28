@@ -5,6 +5,7 @@ import {
   ComplementaryOrientationFilter,
   CurlingSlideEngine,
   FrisbeeThrowEngine,
+  BoxingPunchEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -751,5 +752,38 @@ describe('FrisbeeThrowEngine', () => {
     expect(rel.throwPayload).not.toBeNull();
     expect(rel.throwPayload!.tiltRad).toBeGreaterThan(0.2);
     expect(rel.throwPayload!.power).toBeGreaterThan(0.6);
+  });
+});
+
+describe('BoxingPunchEngine', () => {
+  it('toggles guard on hold and detects punch flicks with cooldown', () => {
+    const engine = new BoxingPunchEngine();
+    const gOn = engine.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      holdButton: true,
+    });
+    expect(gOn.action?.kind).toBe('guard');
+    expect(gOn.action?.guardActive).toBe(true);
+
+    engine.processRawSample({
+      timestampMs: 120,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      holdButton: false,
+    });
+
+    const up = engine.processRawSample({
+      timestampMs: 420,
+      accelIncludingGravity: { x: 2, y: 15, z: 4 },
+      rotationRateDegPerSec: { alpha: 30, beta: 210, gamma: 10 },
+      orientationDeg: { alpha: 0, beta: 60, gamma: 0 },
+      holdButton: false,
+    });
+    expect(up.action?.kind).toBe('uppercut');
+    expect(up.action?.power).toBeGreaterThan(0.5);
   });
 });

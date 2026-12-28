@@ -35,7 +35,11 @@ export type CharacterReaction =
   | 'curling_slide'
   | 'curling_sweep'
   | 'frisbee_aim'
-  | 'frisbee_throw';
+  | 'frisbee_throw'
+  | 'boxing_guard'
+  | 'boxing_punch_l'
+  | 'boxing_punch_r'
+  | 'boxing_hit';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1467,6 +1471,60 @@ export class CharacterPoseSolver {
         rElbowBend = 0.1;
         lArmPitch = 0.45;
         lArmFlare = 0.6;
+        break;
+      }
+
+      case 'boxing_guard': {
+        const bob = Math.sin(clk * 7.2 + p.seedOffset) * 0.03;
+        bodyY = spec.legLength - 0.04 + bob;
+        pitch = 0.1;
+        lArmPitch = 1.75;
+        rArmPitch = 1.75;
+        lArmFlare = -0.35;
+        rArmFlare = -0.35;
+        lElbowBend = 1.25;
+        rElbowBend = 1.25;
+        lKneeBend = 0.22;
+        rKneeBend = 0.22;
+        break;
+      }
+
+      case 'boxing_punch_l': {
+        const f = Math.sin(Math.min(1, t / 0.24) * Math.PI);
+        bodyY = spec.legLength - 0.02;
+        pitch = 0.16 * f;
+        yaw = p.baseYaw - 0.38 * f;
+        lArmPitch = 1.65;
+        lArmFlare = -0.05;
+        lElbowBend = 1.15 - f * 1.05;
+        rArmPitch = 1.7;
+        rArmFlare = -0.3;
+        rElbowBend = 1.2;
+        break;
+      }
+
+      case 'boxing_punch_r': {
+        const f = Math.sin(Math.min(1, t / 0.24) * Math.PI);
+        bodyY = spec.legLength - 0.02;
+        pitch = 0.18 * f;
+        yaw = p.baseYaw + 0.42 * f;
+        rArmPitch = 1.68;
+        rArmFlare = -0.05;
+        rElbowBend = 1.15 - f * 1.05;
+        lArmPitch = 1.7;
+        lArmFlare = -0.3;
+        lElbowBend = 1.2;
+        break;
+      }
+
+      case 'boxing_hit': {
+        bodyY = spec.legLength - 0.05;
+        pitch = -0.34;
+        roll = Math.sin(clk * 22) * 0.22;
+        lArmPitch = 1.3;
+        rArmPitch = 1.3;
+        lArmFlare = 0.55;
+        rArmFlare = 0.55;
         break;
       }
 

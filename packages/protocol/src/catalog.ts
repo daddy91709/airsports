@@ -266,7 +266,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'boxing',
     name: 'Boxing',
     emoji: '🥊',
-    playable: false,
+    playable: true,
     tagline: 'Rhythm jabs & hooks',
     accentHex: '#f87171',
     bgFrom: '#ef4444',

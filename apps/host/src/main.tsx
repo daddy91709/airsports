@@ -6,6 +6,7 @@ import {
   BaseballSportModule,
   BasketballSportModule,
   BowlingSportModule,
+  BoxingSportModule,
   ChambaraSportModule,
   CurlingSportModule,
   DartsSportModule,
@@ -21,6 +22,7 @@ import {
   type BaseballSnapshot,
   type BasketballSnapshot,
   type BowlingSnapshot,
+  type BoxingSnapshot,
   type ChambaraSnapshot,
   type CurlingSnapshot,
   type DartsSnapshot,
@@ -36,6 +38,7 @@ import {
   type BaseballSwingPayload,
   type BasketballShotPayload,
   type BowlReleasePayload,
+  type BoxingActionPayload,
   type ChambaraActionPayload,
   type CurlingThrowPayload,
   type DartReleasePayload,
@@ -55,6 +58,7 @@ import { ArcheryScene } from './scene/ArcheryScene.js';
 import { BaseballScene } from './scene/BaseballScene.js';
 import { BasketballScene } from './scene/BasketballScene.js';
 import { BowlingScene } from './scene/BowlingScene.js';
+import { BoxingScene } from './scene/BoxingScene.js';
 import { ChambaraScene } from './scene/ChambaraScene.js';
 import { CurlingScene } from './scene/CurlingScene.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
@@ -137,6 +141,7 @@ async function bootstrap(): Promise<void> {
   const baseballGame = new BaseballSportModule();
   const curlingGame = new CurlingSportModule();
   const frisbeeGame = new FrisbeeSportModule();
+  const boxingGame = new BoxingSportModule();
   await game.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await golfGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
@@ -146,6 +151,7 @@ async function bootstrap(): Promise<void> {
   await baseballGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await curlingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await frisbeeGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await boxingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const sharedRenderer = new THREE.WebGLRenderer({
@@ -175,6 +181,7 @@ async function bootstrap(): Promise<void> {
   const baseballScene = new BaseballScene(sharedRenderer, canvasRoot, charCache);
   const curlingScene = new CurlingScene(sharedRenderer, canvasRoot, charCache);
   const frisbeeScene = new FrisbeeScene(sharedRenderer, canvasRoot, charCache);
+  const boxingScene = new BoxingScene(sharedRenderer, canvasRoot, charCache);
 
   window.addEventListener('resize', () => {
     const w = canvasRoot.clientWidth || window.innerWidth;
@@ -188,6 +195,7 @@ async function bootstrap(): Promise<void> {
     baseballScene.resize(w, h);
     curlingScene.resize(w, h);
     frisbeeScene.resize(w, h);
+    boxingScene.resize(w, h);
   });
 
   const signalingUrl = resolveSignalingUrl();
@@ -210,7 +218,9 @@ async function bootstrap(): Promise<void> {
                   ? 'curling'
                   : initialSportParam === 'frisbee'
                     ? 'frisbee'
-                    : 'bowling';
+                    : initialSportParam === 'boxing'
+                      ? 'boxing'
+                      : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -238,6 +248,7 @@ async function bootstrap(): Promise<void> {
     baseballSnapshot: baseballGame.getSnapshot(),
     curlingSnapshot: curlingGame.getSnapshot(),
     frisbeeSnapshot: frisbeeGame.getSnapshot(),
+    boxingSnapshot: boxingGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -346,6 +357,7 @@ async function bootstrap(): Promise<void> {
     baseballScene.setLeaderPlayerId(leaderPlayerId);
     curlingScene.setLeaderPlayerId(leaderPlayerId);
     frisbeeScene.setLeaderPlayerId(leaderPlayerId);
+    boxingScene.setLeaderPlayerId(leaderPlayerId);
   };
 
   const recomputeVotesAndCountdown = () => {
@@ -499,6 +511,10 @@ async function bootstrap(): Promise<void> {
     } else if (gameId === 'frisbee') {
       frisbeeGame.reset({ players: roster });
       hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
+    } else if (gameId === 'boxing') {
+      boxingGame.reset({ players: roster });
+      hudState.boxingSnapshot = boxingGame.getSnapshot();
+      audio.playBellDing();
     } else {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -631,6 +647,10 @@ async function bootstrap(): Promise<void> {
     if (hudState.activeGameId === 'frisbee') {
       return playerId === frisbeeGame.getSnapshot().activePlayerId;
     }
+    if (hudState.activeGameId === 'boxing') {
+      const bx = boxingGame.getSnapshot();
+      return bx.boxers.some((b) => b.playerId === playerId) || bx.boxers[1].isAi;
+    }
     return playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -656,6 +676,31 @@ async function bootstrap(): Promise<void> {
     } else {
       transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     }
+  };
+
+  const pushBoxingTurnStateToPeer = (playerId: string, bxSnap: BoxingSnapshot) => {
+    const me = bxSnap.boxers.find((b) => b.playerId === playerId) ?? bxSnap.boxers[0];
+    const isBoxer = bxSnap.boxers.some((b) => b.playerId === playerId) || bxSnap.boxers[1].isAi;
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'boxing',
+      activePlayerId: isBoxer ? playerId : bxSnap.boxers[0].playerId,
+      activePlayerName: me.name,
+      frame: Math.ceil(bxSnap.timeLeft),
+      roll: me.hp,
+      canThrow: hudState.mode === 'game' && bxSnap.phase === 'fighting' && isBoxer,
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : bxSnap.phase === 'game_over'
+            ? 'game_over'
+            : bxSnap.phase === 'fighting'
+              ? 'aiming'
+              : 'resetting',
+      totalScore: me.hp,
+      lastCallout: bxSnap.lastCallout ?? undefined,
+    });
   };
 
   const pushFrisbeeTurnStateToPeer = (playerId: string, fSnap: FrisbeeSnapshot) => {
@@ -926,6 +971,10 @@ async function bootstrap(): Promise<void> {
       pushFrisbeeTurnStateToPeer(playerId, frisbeeGame.getSnapshot());
       return;
     }
+    if (hudState.activeGameId === 'boxing') {
+      pushBoxingTurnStateToPeer(playerId, boxingGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -1050,7 +1099,30 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'boxing') {
+      const bx = boxingGame.getSnapshot();
+      const key = `boxing:${hudState.mode}:${bx.phase}:${bx.boxers[0].hp}-${bx.boxers[1].hp}:${bx.lastCallout ?? ''}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushBoxingTurnStateToPeer(peer.playerId, bx);
+      }
+      return;
+    }
     broadcastTurnState(game.getSnapshot());
+  };
+
+  const awardBoxingWins = (bx: BoxingSnapshot) => {
+    if (matchWinAwarded || !bx.winnerPlayerId) return;
+    matchWinAwarded = true;
+    const win = bx.boxers.find((b) => b.playerId === bx.winnerPlayerId);
+    if (win && !win.isAi) {
+      winStore[win.playerId] ??= {};
+      winStore[win.playerId]!['boxing'] = (winStore[win.playerId]!['boxing'] ?? 0) + 1;
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const awardFrisbeeWins = (fs: FrisbeeSnapshot) => {
@@ -1388,6 +1460,21 @@ async function bootstrap(): Promise<void> {
         }
         hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'boxing') {
+        const bx = boxingGame.getSnapshot();
+        if (bx.boxers[0].punchesLanded === 0 && bx.boxers[1].punchesLanded === 0) {
+          boxingGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            boxingGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.boxingSnapshot = boxingGame.getSnapshot();
+      }
       if (game.getSnapshot().throwLog.length === 0) {
         game.reset({ players: buildRosterFromConnected(players) });
         hudState.snapshot = game.getSnapshot();
@@ -1611,6 +1698,11 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         frisbeeGame.applyInput({ type: 'FRISBEE_THROW', throwPayload: msg.throwPayload });
         hudDirty = true;
+      } else if (msg.type === 'BOXING_ACTION') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'boxing' || !isActiveController(playerId)) return;
+        audio.unlock();
+        boxingGame.applyInput({ type: 'BOXING_ACTION', playerId, action: msg.action });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !isActiveController(playerId)) return;
         audio.unlock();
@@ -1702,7 +1794,9 @@ async function bootstrap(): Promise<void> {
                           ? curlingGame.getSnapshot().phase === 'game_over'
                           : hudState.activeGameId === 'frisbee'
                             ? frisbeeGame.getSnapshot().phase === 'game_over'
-                            : snap.phase === 'game_over';
+                            : hudState.activeGameId === 'boxing'
+                              ? boxingGame.getSnapshot().phase === 'game_over'
+                              : snap.phase === 'game_over';
           if (!isOver && !isActiveController(playerId)) return;
           audio.unlock();
           matchWinAwarded = false;
@@ -1731,6 +1825,10 @@ async function bootstrap(): Promise<void> {
           } else if (hudState.activeGameId === 'frisbee') {
             frisbeeGame.reset({ players: roster });
             hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
+          } else if (hudState.activeGameId === 'boxing') {
+            boxingGame.reset({ players: roster });
+            hudState.boxingSnapshot = boxingGame.getSnapshot();
+            audio.playBellDing();
           } else {
             game.applyInput({ type: 'RESET_GAME', players: roster });
           }
@@ -1870,6 +1968,17 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
       return;
     }
+    if (hudState.activeGameId === 'boxing') {
+      const bx = boxingGame.getSnapshot();
+      if (bx.phase !== 'fighting') return;
+      boxingGame.applyInput({
+        type: 'BOXING_ACTION',
+        playerId: bx.boxers[0].playerId,
+        action: { kind: 'uppercut', power: 0.92, source: 'keyboard', clientTimestampMs: performance.now() },
+      });
+      hudDirty = true;
+      return;
+    }
     const snap = game.getSnapshot();
     if (snap.phase !== 'aiming') return;
     const speedMps = clamp(4.6 + powerNorm * 6.2, 4.6, 10.8);
@@ -1953,6 +2062,10 @@ async function bootstrap(): Promise<void> {
       } else if (hudState.activeGameId === 'frisbee') {
         frisbeeGame.reset({ players: roster });
         hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
+      } else if (hudState.activeGameId === 'boxing') {
+        boxingGame.reset({ players: roster });
+        hudState.boxingSnapshot = boxingGame.getSnapshot();
+        audio.playBellDing();
       } else {
         game.applyInput({ type: 'RESET_GAME', players: roster });
       }
@@ -1994,6 +2107,24 @@ async function bootstrap(): Promise<void> {
         });
       }
     }
+    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'boxing') {
+      const bx = boxingGame.getSnapshot();
+      const pid = bx.boxers[0].playerId;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        boxingGame.applyInput({ type: 'BOXING_ACTION', playerId: pid, action: { kind: 'guard', guardActive: true, source: 'keyboard', clientTimestampMs: performance.now() } });
+      } else if (!ev.repeat && (code === 'KeyA' || code === 'KeyD' || code === 'KeyW' || code === 'KeyS')) {
+        boxingGame.applyInput({
+          type: 'BOXING_ACTION',
+          playerId: pid,
+          action: {
+            kind: code === 'KeyA' ? 'jab_left' : code === 'KeyD' ? 'hook_right' : code === 'KeyW' ? 'dodge_left' : 'dodge_right',
+            power: 0.88,
+            source: 'keyboard',
+            clientTimestampMs: performance.now(),
+          },
+        });
+      }
+    }
 
     if (code === 'Space' && !spaceCharging && hudState.mode === 'game' && !hudState.qrModalOpen) {
       ev.preventDefault();
@@ -2022,6 +2153,18 @@ async function bootstrap(): Promise<void> {
         type: 'CHAMBARA_ACTION',
         playerId: cs.fighters[0].playerId,
         action: { kind: 'guard', guardAngle: 'none', source: 'keyboard', clientTimestampMs: performance.now() },
+      });
+    }
+    if (
+      hudState.mode === 'game' &&
+      hudState.activeGameId === 'boxing' &&
+      (ev.code === 'ShiftLeft' || ev.code === 'ShiftRight')
+    ) {
+      const bx = boxingGame.getSnapshot();
+      boxingGame.applyInput({
+        type: 'BOXING_ACTION',
+        playerId: bx.boxers[0].playerId,
+        action: { kind: 'guard', guardActive: false, source: 'keyboard', clientTimestampMs: performance.now() },
       });
     }
     if (ev.code === 'Space' && spaceCharging) {
@@ -2590,6 +2733,42 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (activeSceneSport === 'boxing' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      if (hudState.mode === 'game') {
+        boxingGame.step(dt);
+      }
+      const bxSnap = boxingGame.getSnapshot();
+      hudState.boxingSnapshot = bxSnap;
+      for (const ev of boxingGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'PUNCH_SWING') {
+          audio.playSwordWhoosh();
+        } else if (ev.type === 'PUNCH_HIT') {
+          audio.playPunchImpact(!ev.blocked && (ev.isCounter || ev.damage >= 16));
+          if (!ev.blocked) boxingScene.triggerPunchSparks(ev.defenderIndex, ev.isCounter || ev.damage >= 16);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: ev.isCounter ? 'strike' : 'pin_hit' });
+        } else if (ev.type === 'KNOCKDOWN') {
+          audio.playBellDing();
+          boxingScene.triggerPunchSparks(ev.loserIndex, true);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
+        } else if (ev.type === 'GAME_OVER') {
+          audio.playBellDing();
+          awardBoxingWins(bxSnap);
+        }
+      }
+      boxingScene.update(bxSnap, dt);
+      broadcastActiveTurnState();
+      hudRefreshAccum += dt;
+      if (hudDirty || hudRefreshAccum >= 0.25) {
+        hudRefreshAccum = 0;
+        hudDirty = false;
+        hudState.telemetry = boxingScene.getTelemetry();
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+      }
+      requestAnimationFrame(tick);
+      return;
+    }
+
     if (hudState.mode === 'game') {
       game.step(dt);
     }
@@ -2718,7 +2897,10 @@ async function bootstrap(): Promise<void> {
                     ? curlingScene.getTelemetry()
                     : hudState.activeGameId === 'frisbee'
                       ? frisbeeScene.getTelemetry()
-                      : scene.getRenderTelemetry(),
+                      : hudState.activeGameId === 'boxing'
+                        ? boxingScene.getTelemetry()
+                        : scene.getRenderTelemetry(),
+    getBoxingSnapshot: () => boxingGame.getSnapshot(),
     getFrisbeeSnapshot: () => frisbeeGame.getSnapshot(),
     getCurlingSnapshot: () => curlingGame.getSnapshot(),
     getBaseballSnapshot: () => baseballGame.getSnapshot(),

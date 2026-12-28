@@ -27,6 +27,7 @@
     "assets:baseball": "npm run generate:blender:baseball -w @airsports/asset-pipeline",
     "assets:curling": "npm run generate:blender:curling -w @airsports/asset-pipeline",
     "assets:frisbee": "npm run generate:blender:frisbee -w @airsports/asset-pipeline",
+    "assets:boxing": "npm run generate:blender:boxing -w @airsports/asset-pipeline",
     "assets:pin:blender": "npm run generate:blender:pin -w @airsports/asset-pipeline",
     "assets:optimize": "npm run optimize -w @airsports/asset-pipeline",
     "assets:validate": "npm run validate -w @airsports/asset-pipeline",
