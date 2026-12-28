@@ -111,6 +111,8 @@ export class GolfScene {
   private heroReaction: CharacterReaction = 'golf_aim';
   private heroReactionTime = 0;
   private prevPhase: GolfSnapshot['phase'] = 'aiming';
+  private golferAnchorPos = new THREE.Vector3(0, 0, 2.8);
+  private golferAnchorAim = 0;
 
   private camTargetPos = new THREE.Vector3(0.4, 4.2, 6.2);
   private camTargetLook = new THREE.Vector3(0, 0.2, -0.5);
@@ -201,7 +203,7 @@ export class GolfScene {
     this.flagGroup.add(pole, banner);
     this.scene.add(this.flagGroup);
 
-    // 6. Dotted aiming guide line
+    // 6. Dotted aiming guide line (never frustum-culled as ball travels down the fairway!)
     this.aimPositions = new Float32Array(24 * 3);
     const aimGeo = new THREE.BufferGeometry();
     aimGeo.setAttribute('position', new THREE.BufferAttribute(this.aimPositions, 3));
@@ -209,6 +211,8 @@ export class GolfScene {
       aimGeo,
       new THREE.LineBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.92 }),
     );
+    this.aimLine.frustumCulled = false;
+    this.aimLine.renderOrder = 3;
     this.scene.add(this.aimLine);
 
     // 7. Food characters + putter + golden crown + 7 cheering island NPCs
@@ -435,6 +439,11 @@ export class GolfScene {
     });
 
     this.flagGroup.position.set(hole.cupPos.x, hole.cupPos.y, hole.cupPos.z);
+    this.golferAnchorPos.set(hole.teePos.x, hole.teePos.y, hole.teePos.z);
+    this.golferAnchorAim = Math.atan2(
+      hole.cupPos.x - hole.teePos.x,
+      -(hole.cupPos.z - hole.teePos.z),
+    );
   }
 
   public resize(w: number, h: number): void {
@@ -507,16 +516,29 @@ export class GolfScene {
       this.prevPhase = snap.phase;
     }
 
-    // Stand hero food golfer beside the ball facing perpendicular to aim line!
-    const perpX = -Math.cos(snap.aimAngleRad) * 0.56;
-    const perpZ = -Math.sin(snap.aimAngleRad) * 0.56;
-    const golferYaw = snap.phase === 'cup_drop' || snap.phase === 'game_over' ? 0.2 : -snap.aimAngleRad + Math.PI / 2;
+    // Keep golfer planted at the stroke origin while the ball rolls; only advance on next 'aiming' stroke!
+    if (snap.phase === 'aiming') {
+      this.golferAnchorPos.set(
+        snap.ballPos.x,
+        Math.max(0, snap.ballPos.y - GOLF_CONSTANTS.BALL_RADIUS),
+        snap.ballPos.z,
+      );
+      this.golferAnchorAim = snap.aimAngleRad;
+    }
+
+    // Stand hero food golfer beside the anchored shot spot facing perpendicular to aim line
+    const perpX = -Math.cos(this.golferAnchorAim) * 0.56;
+    const perpZ = -Math.sin(this.golferAnchorAim) * 0.56;
+    const golferYaw =
+      snap.phase === 'cup_drop' || snap.phase === 'game_over'
+        ? 0.2
+        : -this.golferAnchorAim + Math.PI / 2;
     this.poseSolver.solve(
       {
         characterId: this.activeHeroCharId,
-        rootX: snap.ballPos.x + perpX,
-        rootY: 0,
-        rootZ: snap.ballPos.z + perpZ,
+        rootX: this.golferAnchorPos.x + perpX,
+        rootY: this.golferAnchorPos.y,
+        rootZ: this.golferAnchorPos.z + perpZ,
         baseYaw: golferYaw,
         reaction: snap.phase === 'game_over' ? 'strike' : this.heroReaction,
         reactionTime: this.heroReactionTime,
@@ -534,7 +556,7 @@ export class GolfScene {
     // Attach putter cleanly to golfer's right hand!
     this.putterMesh.visible = snap.phase !== 'cup_drop' && snap.phase !== 'game_over';
     this.putterMesh.position.copy(this.heroPose.rightHandWorld);
-    this.tmpEuler.set(0, -snap.aimAngleRad, snap.phase === 'rolling' ? 0.35 : -snap.powerPreview * 0.45);
+    this.tmpEuler.set(0, -this.golferAnchorAim, snap.phase === 'rolling' ? 0.35 : -snap.powerPreview * 0.45);
     this.putterMesh.quaternion.setFromEuler(this.tmpEuler);
 
     // 3D Golden Crown
@@ -591,13 +613,15 @@ export class GolfScene {
       const dirX = Math.sin(snap.aimAngleRad);
       const dirZ = -Math.cos(snap.aimAngleRad);
       const len = 1.4 + snap.powerPreview * 2.2;
+      const lineY = Math.max(0.05, snap.ballPos.y + 0.01);
       for (let i = 0; i < 24; i++) {
         const u = i / 23;
         this.aimPositions[i * 3] = snap.ballPos.x + dirX * u * len;
-        this.aimPositions[i * 3 + 1] = 0.04;
+        this.aimPositions[i * 3 + 1] = lineY;
         this.aimPositions[i * 3 + 2] = snap.ballPos.z + dirZ * u * len;
       }
       this.aimLine.geometry.attributes['position']!.needsUpdate = true;
+      this.aimLine.geometry.computeBoundingSphere();
       (this.aimLine.material as THREE.LineBasicMaterial).color.set(theme.hex);
     }
 
@@ -627,17 +651,39 @@ export class GolfScene {
       }
     }
 
-    // Sunny cinematic camera
+    // Sunny cinematic camera (always oriented toward cup/aim line before every shot!)
     if (snap.phase === 'aiming') {
       this.cameraMode = 'aiming';
-      const backX = -Math.sin(snap.aimAngleRad) * 4.0;
-      const backZ = Math.cos(snap.aimAngleRad) * 4.0;
-      this.camTargetPos.set(snap.ballPos.x + backX + 0.65, 3.15, snap.ballPos.z + backZ);
-      this.camTargetLook.set(snap.ballPos.x * 0.4, 0.15, snap.ballPos.z - 2.6);
+      const dirX = Math.sin(snap.aimAngleRad);
+      const dirZ = -Math.cos(snap.aimAngleRad);
+      const rightX = -dirZ;
+      const rightZ = dirX;
+      this.camTargetPos.set(
+        snap.ballPos.x - dirX * 3.85 + rightX * 0.35,
+        2.95,
+        snap.ballPos.z - dirZ * 3.85 + rightZ * 0.35,
+      );
+      const lookAhead = Math.min(4.2, Math.max(2.0, snap.distanceToCupM * 0.72));
+      this.camTargetLook.set(
+        snap.ballPos.x + dirX * lookAhead,
+        0.2,
+        snap.ballPos.z + dirZ * lookAhead,
+      );
     } else if (snap.phase === 'rolling') {
       this.cameraMode = 'follow';
-      this.camTargetPos.set(snap.ballPos.x * 0.7 + 1.2, 3.6, snap.ballPos.z + 3.6);
-      this.camTargetLook.set(snap.ballPos.x, 0.1, snap.ballPos.z - 1.2);
+      const cdx = snap.holeDef.cupPos.x - snap.ballPos.x;
+      const cdz = snap.holeDef.cupPos.z - snap.ballPos.z;
+      const cLen = Math.hypot(cdx, cdz) || 1;
+      const fx = cdx / cLen;
+      const fz = cdz / cLen;
+      const rx = -fz;
+      const rz = fx;
+      this.camTargetPos.set(
+        snap.ballPos.x - fx * 3.5 + rx * 0.9,
+        3.45,
+        snap.ballPos.z - fz * 3.5 + rz * 0.9,
+      );
+      this.camTargetLook.set(snap.ballPos.x + fx * 1.4, 0.12, snap.ballPos.z + fz * 1.4);
     } else {
       this.cameraMode = 'celebration';
       this.camTargetPos.set(snap.holeDef.cupPos.x + 2.4, 2.35, snap.holeDef.cupPos.z + 2.9);

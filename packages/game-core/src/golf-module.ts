@@ -52,6 +52,7 @@ export interface GolfSnapshot {
   ballPos: { x: number; y: number; z: number };
   ballSpeed: number;
   aimAngleRad: number;
+  baseAimToCupRad: number;
   powerPreview: number;
   distanceToCupM: number;
   courseTimeSec: number;
@@ -90,7 +91,7 @@ export class GolfSportModule
   implements SportModule<GolfConfig, GolfInput, GolfSnapshot, GolfEvent>
 {
   public readonly id = 'golf';
-  public readonly name = 'Mini Golf';
+  public readonly name = 'Mini-Golf';
 
   private rapierReady = false;
   private world: RAPIER.World | null = null;
@@ -102,6 +103,7 @@ export class GolfSportModule
   private activePlayerIndex = 0;
   private phase: GolfPhase = 'aiming';
   private aimAngleRad = 0;
+  private baseAimToCupRad = 0;
   private powerPreview = 0;
   private courseTimeSec = 0;
   private accumSec = 0;
@@ -175,6 +177,14 @@ export class GolfSportModule
     if (meta.themeColor) target.themeColor = meta.themeColor;
   }
 
+  private computeAngleToCup(x: number, z: number, hole: GolfHoleDefinition): number {
+    return Math.atan2(hole.cupPos.x - x, -(hole.cupPos.z - z));
+  }
+
+  public getBaseAimToCupRad(): number {
+    return this.baseAimToCupRad;
+  }
+
   public loadHole(index: number): void {
     this.holeIndex = clamp(index, 0, GOLF_HOLES.length - 1);
     const hole = GOLF_HOLES[this.holeIndex]!;
@@ -188,7 +198,8 @@ export class GolfSportModule
       p.currentHoleStrokes = 0;
     });
     this.activePlayerIndex = 0;
-    this.aimAngleRad = hole.defaultAimRad;
+    this.baseAimToCupRad = this.computeAngleToCup(hole.teePos.x, hole.teePos.z, hole);
+    this.aimAngleRad = this.baseAimToCupRad;
     this.lastCallout = null;
     this.phase = 'aiming';
 
@@ -372,6 +383,8 @@ export class GolfSportModule
       if (this.phaseTimer >= 1.25) {
         if (this.phase === 'water_reset') {
           this.placeBallAt(this.lastSafePos.x, this.lastSafePos.y, this.lastSafePos.z);
+          this.baseAimToCupRad = this.computeAngleToCup(this.lastSafePos.x, this.lastSafePos.z, hole);
+          this.aimAngleRad = this.baseAimToCupRad;
           this.phase = 'aiming';
         } else {
           this.advanceAfterCup();
@@ -431,6 +444,8 @@ export class GolfSportModule
         // Fell off island edge safety
         if (pos.y < -1.0) {
           this.placeBallAt(this.lastSafePos.x, this.lastSafePos.y, this.lastSafePos.z);
+          this.baseAimToCupRad = this.computeAngleToCup(this.lastSafePos.x, this.lastSafePos.z, hole);
+          this.aimAngleRad = this.baseAimToCupRad;
           this.phase = 'aiming';
           return;
         }
@@ -535,7 +550,8 @@ export class GolfSportModule
           z: hole.teePos.z,
         };
         this.placeBallAt(bp.x, bp.y, bp.z);
-        this.aimAngleRad = Math.atan2(hole.cupPos.x - bp.x, -(hole.cupPos.z - bp.z));
+        this.baseAimToCupRad = this.computeAngleToCup(bp.x, bp.z, hole);
+        this.aimAngleRad = this.baseAimToCupRad;
         return;
       }
     }
@@ -561,6 +577,7 @@ export class GolfSportModule
       ballPos: { x: pos.x, y: pos.y, z: pos.z },
       ballSpeed: this.lastSpeed,
       aimAngleRad: this.aimAngleRad,
+      baseAimToCupRad: this.baseAimToCupRad,
       powerPreview: this.powerPreview,
       distanceToCupM: Number(dist.toFixed(2)),
       courseTimeSec: this.courseTimeSec,

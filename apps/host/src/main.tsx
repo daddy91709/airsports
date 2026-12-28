@@ -1806,7 +1806,7 @@ async function bootstrap(): Promise<void> {
       if (hudState.activeGameId === 'golf') {
         golfGame.applyInput({
           type: 'AIM_UPDATE',
-          aimAngleRad: pose.aimYaw,
+          aimAngleRad: golfGame.getBaseAimToCupRad() + pose.aimYaw,
           powerPreview: pose.swingProgress,
         });
         return;
@@ -1979,7 +1979,13 @@ async function bootstrap(): Promise<void> {
       } else if (msg.type === 'GOLF_PUTT') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'golf' || !isActiveController(playerId)) return;
         audio.unlock();
-        golfGame.applyInput({ type: 'GOLF_PUTT', putt: msg.putt });
+        golfGame.applyInput({
+          type: 'GOLF_PUTT',
+          putt: {
+            ...msg.putt,
+            aimAngleRad: golfGame.getBaseAimToCupRad() + msg.putt.aimAngleRad,
+          },
+        });
         hudDirty = true;
       } else if (msg.type === 'ARCHERY_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'archery' || !isActiveController(playerId)) return;
@@ -2095,7 +2101,7 @@ async function bootstrap(): Promise<void> {
           } else if (hudState.activeGameId === 'golf') {
             golfGame.applyInput({
               type: 'AIM_UPDATE',
-              aimAngleRad: golfGame.getSnapshot().holeDef.defaultAimRad,
+              aimAngleRad: golfGame.getBaseAimToCupRad(),
               powerPreview: 0,
             });
           } else if (hudState.activeGameId === 'archery') {

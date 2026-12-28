@@ -59,4 +59,37 @@ describe('Mini Golf 5-hole course & Rapier3D physics', () => {
     expect(golf.getSnapshot().players[0]!.currentHoleStrokes).toBe(2);
     golf.dispose();
   });
+
+  it('always re-orients aimAngleRad toward the cup on Hole 2 dogleg and after a short putt', async () => {
+    const golf = new GolfSportModule();
+    await golf.init({ startHole: 2, players: [{ playerId: 'p1', name: 'Luca' }] });
+    const h2 = golf.getSnapshot();
+    const expectedH2 = Math.atan2(
+      h2.holeDef.cupPos.x - h2.holeDef.teePos.x,
+      -(h2.holeDef.cupPos.z - h2.holeDef.teePos.z),
+    );
+    expect(h2.aimAngleRad).toBeCloseTo(expectedH2, 4);
+    expect(h2.baseAimToCupRad).toBeCloseTo(expectedH2, 4);
+
+    // Hit a short angled putt on Hole 1 and verify Stroke 2 aims straight back at the cup
+    golf.loadHole(0);
+    golf.applyInput({
+      type: 'GOLF_PUTT',
+      putt: { aimAngleRad: 0.28, power: 0.16, source: 'touch', clientTimestampMs: 1 },
+    });
+    for (let i = 0; i < 400; i++) {
+      golf.step(1 / 60);
+      if (golf.getSnapshot().phase === 'aiming') break;
+    }
+    const s2 = golf.getSnapshot();
+    expect(s2.phase).toBe('aiming');
+    expect(s2.players[0]!.currentHoleStrokes).toBe(1);
+    const expectedS2 = Math.atan2(
+      s2.holeDef.cupPos.x - s2.ballPos.x,
+      -(s2.holeDef.cupPos.z - s2.ballPos.z),
+    );
+    expect(s2.aimAngleRad).toBeCloseTo(expectedS2, 4);
+    expect(s2.baseAimToCupRad).toBeCloseTo(expectedS2, 4);
+    golf.dispose();
+  });
 });

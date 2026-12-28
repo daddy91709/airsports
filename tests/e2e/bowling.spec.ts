@@ -1202,6 +1202,17 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
   await hostPage.waitForTimeout(650);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-golf-hole3-windmill.png') });
 
+  // Hit a short off-angle Stroke 1 putt -> verify Stroke 2 guide line, cup camera & planted golfer
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateGolfPutt: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateGolfPutt({ aimAngleRad: 0.18, power: 0.16 });
+  });
+  await hostPage.waitForFunction(() => {
+    const gs = (window as unknown as Record<string, { getGolfSnapshot: () => { phase: string; players: Array<{ currentHoleStrokes: number }> } }>)['__AIRSPORTS_DEBUG__']!.getGolfSnapshot();
+    return gs.phase === 'aiming' && gs.players[0]!.currentHoleStrokes === 1;
+  }, { timeout: 10000 });
+  await hostPage.waitForTimeout(750);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-golf-stroke2.png') });
+
   const telemetry = await hostPage.evaluate(() => {
     return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
   });

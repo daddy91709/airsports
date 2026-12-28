@@ -253,7 +253,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
   },
   {
     id: 'golf',
-    name: 'Golf',
+    name: 'Mini-Golf',
     emoji: '⛳',
     playable: true,
     tagline: 'Sunny island putting',

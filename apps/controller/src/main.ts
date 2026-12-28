@@ -534,6 +534,8 @@ const transport = new ControllerTransport({
       }
     } else if (msg.type === 'TURN_STATE') {
       const prevPhase = state.turnPhase;
+      const prevFrame = state.frame;
+      const prevRoll = state.roll;
       state.frame = msg.frame;
       state.roll = msg.roll;
       state.totalScore = msg.totalScore;
@@ -544,6 +546,13 @@ const transport = new ControllerTransport({
       state.moneyRackIndex = msg.moneyRackIndex ?? null;
       state.isMoneyBall = Boolean(msg.isMoneyBall);
       state.callout = msg.lastCallout ?? '';
+      if (
+        state.hub.activeGameId === 'golf' &&
+        msg.phase === 'aiming' &&
+        (prevPhase !== 'aiming' || prevFrame !== msg.frame || prevRoll !== msg.roll)
+      ) {
+        golfEngine.recenter(0);
+      }
       if (
         state.screen === 'play' &&
         state.hub.activeGameId === 'basketball' &&
@@ -2609,7 +2618,7 @@ function render(): void {
           </div>
         </div>
         <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
-        <div id="golf-pad" class="pointer-pad" role="button" aria-label="Mini Golf Putt Pad">
+        <div id="golf-pad" class="pointer-pad" role="button" aria-label="Mini-Golf Putt Pad">
           <div style="font-size:48px;line-height:1;margin-bottom:8px;">⛳</div>
           <div id="pad-big" class="pad-big" style="font-size:21px;">${state.inputMode === 'imu' ? 'HOLD &amp; PUTT SWING' : 'HOLD &amp; RELEASE TO PUTT'}</div>
           <div id="pad-hint" class="pad-hint">Drag left/right to aim • Pull back &amp; lift to putt!</div>
