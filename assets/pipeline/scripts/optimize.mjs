@@ -7,6 +7,7 @@ import { dedup, prune, weld } from '@gltf-transform/functions';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RAW_DIR = path.resolve(__dirname, '../raw');
 const OUT_DIR = path.resolve(__dirname, '../../../apps/host/public/assets');
+const CTRL_CHAR_DIR = path.resolve(__dirname, '../../../apps/controller/public/characters');
 
 async function optimizeDir(io, srcDir, dstDir) {
   if (!fs.existsSync(srcDir)) return 0;
@@ -39,6 +40,11 @@ async function main() {
     path.join(RAW_DIR, 'characters'),
     path.join(OUT_DIR, 'characters'),
   );
+  // Also mirror optimized character GLBs for controller's lightweight WebGL2 3D carousel!
+  fs.mkdirSync(CTRL_CHAR_DIR, { recursive: true });
+  for (const file of fs.readdirSync(path.join(OUT_DIR, 'characters')).filter((f) => f.endsWith('.glb'))) {
+    fs.copyFileSync(path.join(OUT_DIR, 'characters', file), path.join(CTRL_CHAR_DIR, file));
+  }
 
   if (rootCount + charCount === 0) {
     console.error(`[optimize] No .glb files found in ${RAW_DIR}`);

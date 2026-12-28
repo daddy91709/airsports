@@ -62,6 +62,7 @@ import {
 } from './services/preferences.js';
 import { WakeLockService } from './services/wakelock.js';
 import { ControllerTransport } from './services/transport.js';
+import { CharacterPreview3D } from './services/characterPreview3d.js';
 
 interface DeviceMotionConstructorWithPermission {
   requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -220,6 +221,7 @@ const tennisEngine = new TennisSwingEngine({ platform, rotationRateOrder });
 const clayEngine = new ClayShootingEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
+let charPreview: CharacterPreview3D | null = null;
 
 const state: AppState = {
   screen: 'join',
@@ -1377,6 +1379,10 @@ function updateJoinPickerDom(): void {
     const t = getThemeColorById(state.themeColor);
     colorLabel.textContent = t.name;
     colorLabel.style.color = t.hex;
+    charPreview?.setThemeHex(t.hex);
+  }
+  if (charPreview && charPreview.getState().characterId !== state.characterId) {
+    charPreview.setCharacter(state.characterId, false);
   }
 
   const rejoinHost = document.getElementById('rejoin-banner-host');
@@ -2115,6 +2121,10 @@ function render(): void {
   const root = document.getElementById('app');
   if (!root) return;
   applyThemeAccent();
+  if (charPreview) {
+    charPreview.dispose();
+    charPreview = null;
+  }
 
   if (state.screen === 'join') {
     const insecureLan =
@@ -2124,22 +2134,10 @@ function render(): void {
     const selChar = getCharacterById(state.characterId);
     const selColor = getThemeColorById(state.themeColor);
 
-    const charButtonsHtml = CHARACTER_CATALOG.map((c) => {
+    const charDotsHtml = CHARACTER_CATALOG.map((c) => {
       const taken = isTakenByOther(c.id);
       const selected = state.characterId === c.id;
-      return `
-        <button
-          type="button"
-          class="char-btn${selected ? ' selected' : ''}${taken ? ' taken' : ''}"
-          data-char-id="${c.id}"
-          ${taken ? 'disabled' : ''}
-          aria-label="${escapeHtml(c.name)}"
-        >
-          <span class="emoji">${c.emoji}</span>
-          <span class="cname">${escapeHtml(c.name)}</span>
-          ${taken ? '<span class="taken-tag">TAKEN</span>' : ''}
-        </button>
-      `;
+      return `<button type="button" class="char-dot${selected ? ' selected' : ''}${taken ? ' taken' : ''}" data-char-id="${c.id}" ${taken ? 'disabled' : ''} aria-label="${escapeHtml(c.name)}">${c.emoji}${taken ? '<span class="taken-tag">TAKEN</span>' : ''}</button>`;
     }).join('');
 
     const colorSwatchesHtml = THEME_COLOR_CATALOG.map((col) => {
@@ -2187,11 +2185,16 @@ function render(): void {
             </div>
 
             <div class="field">
-              <label>
-                <span>Choose Character</span>
-                <span id="selected-char-label" style="color:#f8fafc">${selChar.emoji} ${escapeHtml(selChar.name)}</span>
-              </label>
-              <div class="char-grid">${charButtonsHtml}</div>
+              <div class="char-carousel">
+                <button id="char-prev-btn" type="button" class="char-nav" aria-label="Previous character">◀</button>
+                <div class="char-stage">
+                  <canvas id="char-preview-canvas"></canvas>
+                  <span class="char-spin-hint">↻ Drag to spin</span>
+                </div>
+                <button id="char-next-btn" type="button" class="char-nav" aria-label="Next character">▶</button>
+              </div>
+              <div id="selected-char-label" class="char-name-bar">${selChar.emoji} ${escapeHtml(selChar.name)}</div>
+              <div class="char-dots">${charDotsHtml}</div>
             </div>
 
             <div class="field">
@@ -2239,14 +2242,38 @@ function render(): void {
       saveUserPreferences({ playerName: state.playerName });
     });
 
+    const previewCanvas = document.getElementById('char-preview-canvas') as HTMLCanvasElement | null;
+    if (previewCanvas) {
+      charPreview = new CharacterPreview3D(previewCanvas, state.characterId, selColor.hex);
+    }
+
+    const selectChar = (id: CharacterId) => {
+      if (!isValidCharacterId(id) || isTakenByOther(id)) return;
+      state.characterId = id;
+      saveUserPreferences({ characterId: id });
+      haptics.trigger('hold');
+      updateJoinPickerDom();
+      charPreview?.setCharacter(id, true);
+    };
+
+    const stepChar = (dir: -1 | 1) => {
+      const n = CHARACTER_CATALOG.length;
+      const curIdx = Math.max(0, CHARACTER_CATALOG.findIndex((c) => c.id === state.characterId));
+      for (let i = 1; i <= n; i++) {
+        const cand = CHARACTER_CATALOG[(curIdx + dir * i + n) % n]!;
+        if (!isTakenByOther(cand.id)) {
+          selectChar(cand.id);
+          return;
+        }
+      }
+    };
+
+    document.getElementById('char-prev-btn')?.addEventListener('click', () => stepChar(-1));
+    document.getElementById('char-next-btn')?.addEventListener('click', () => stepChar(1));
+
     document.querySelectorAll<HTMLButtonElement>('[data-char-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset['charId'] as CharacterId;
-        if (!isValidCharacterId(id) || isTakenByOther(id)) return;
-        state.characterId = id;
-        saveUserPreferences({ characterId: id });
-        haptics.trigger('hold');
-        updateJoinPickerDom();
+        selectChar(btn.dataset['charId'] as CharacterId);
       });
     });
 
@@ -5004,6 +5031,7 @@ function bindExitButton(): void {
       },
     });
   },
+  getCharPreviewState: () => charPreview?.getState() ?? null,
 };
 
 render();

@@ -2618,3 +2618,69 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
   await ctrlContext.close();
   await hostContext.close();
 });
+
+test('Controller 3D character preview carousel: GLB renders, arrows cycle with wave, drag spins Y axis', async ({
+  browser,
+}) => {
+  const ctrlErrors: string[] = [];
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') ctrlErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => ctrlErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  await page.goto(`http://127.0.0.1:${CONTROLLER_PORT}/?room=ABCD&sig=${encodeURIComponent(sigUrl)}`);
+  await page.waitForSelector('#char-preview-canvas');
+  await page.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getCharPreviewState: () => { meshLoaded: boolean } | null }>)['__AIRSPORTS_CONTROLLER__'];
+    return Boolean(dbg?.getCharPreviewState()?.meshLoaded);
+  }, undefined, { timeout: 10000 });
+
+  // Jump to Fries, wait for GLB load & greeting wave mid-frame, capture!
+  await page.click('[data-char-id="fries"]');
+  await page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getCharPreviewState: () => { characterId: string; meshLoaded: boolean; greetingActive: boolean } | null }>)['__AIRSPORTS_CONTROLLER__']!.getCharPreviewState();
+    return st?.characterId === 'fries' && st.meshLoaded;
+  });
+  await page.waitForTimeout(260);
+  const labelFries = await page.textContent('#selected-char-label');
+  expect(labelFries).toContain('Fries');
+  const greetState = await page.evaluate(() => {
+    return (window as unknown as Record<string, { getCharPreviewState: () => { greetingActive: boolean } | null }>)['__AIRSPORTS_CONTROLLER__']!.getCharPreviewState();
+  });
+  expect(greetState?.greetingActive).toBe(true);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-join-3d.png') });
+
+  // Next arrow -> Soda, Prev arrow -> back to Fries
+  await page.click('#char-next-btn');
+  await page.waitForFunction(() => {
+    const st = (window as unknown as Record<string, { getCharPreviewState: () => { characterId: string; meshLoaded: boolean } | null }>)['__AIRSPORTS_CONTROLLER__']!.getCharPreviewState();
+    return st?.characterId === 'soda' && st.meshLoaded;
+  });
+  expect(await page.textContent('#selected-char-label')).toContain('Soda');
+  await page.click('#char-prev-btn');
+  await page.waitForFunction(() => {
+    return (window as unknown as Record<string, { getCharPreviewState: () => { characterId: string } | null }>)['__AIRSPORTS_CONTROLLER__']!.getCharPreviewState()?.characterId === 'fries';
+  });
+
+  // Switch to Soda & drag horizontally across canvas to spin around vertical Y axis!
+  await page.click('#char-next-btn');
+  await page.waitForTimeout(250);
+  const box = (await page.locator('#char-preview-canvas').boundingBox())!;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.25, cy);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.72, cy, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const rotState = await page.evaluate(() => {
+    return (window as unknown as Record<string, { getCharPreviewState: () => { yaw: number; characterId: string } | null }>)['__AIRSPORTS_CONTROLLER__']!.getCharPreviewState();
+  });
+  expect(Math.abs(rotState?.yaw ?? 0)).toBeGreaterThan(0.3);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-join-3d-rotated.png') });
+
+  expect(ctrlErrors).toEqual([]);
+  await ctx.close();
+});
