@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DARTS_CONSTANTS, type DartsSnapshot } from '@airsports/game-core';
+import { DARTBOARD_SECTORS, DARTS_CONSTANTS, type DartsSnapshot } from '@airsports/game-core';
 import {
   type CharacterId,
   getCharacterById,
@@ -48,6 +48,55 @@ const MAX_DART_INSTANCES = 6; // 1 flying + up to 3 stuck + spare
 const PARTICLE_COUNT = 100;
 const TURN_INTRO_DURATION_S = 1.25;
 
+/**
+ * Generates a crisp 512x512 transparent regulation dartboard number ring texture
+ * (20 upright bold white-silver sector numbers aligned 1:1 with `DARTBOARD_SECTORS`).
+ */
+function createDartboardNumbersTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const half = size / 2;
+  const boardHalfM = 0.228;
+  const pxPerM = half / boardHalfM;
+  const ringRPx = 0.1975 * pxPerM;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Subtle classic steel number ring wire
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(half, half, ringRPx, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+
+  for (let i = 0; i < DARTBOARD_SECTORS.length; i++) {
+    const label = String(DARTBOARD_SECTORS[i]!);
+    const rad = (i * 18 * Math.PI) / 180;
+    const x = half + Math.sin(rad) * ringRPx;
+    const y = half - Math.cos(rad) * ringRPx;
+
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
+    ctx.lineWidth = 5;
+    ctx.strokeText(label, x, y);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(label, x, y);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 // Camera framing presets for turn showcase, aiming zoom, impact stick, and reaction dezoom
 const INTRO_CAM_POS = new THREE.Vector3(0.26, 1.36, 2.35);
 const INTRO_CAM_LOOK = new THREE.Vector3(-0.20, 1.16, -1.35);
@@ -94,7 +143,9 @@ export class DartsScene {
 
   private dartboardMesh: THREE.Mesh;
   private dartsInstanced: THREE.InstancedMesh;
-  private aimReticle: THREE.Mesh;
+  private aimReticle: THREE.Group;
+  private aimReticleRingMat: THREE.MeshBasicMaterial;
+  private aimReticleFillMat: THREE.MeshBasicMaterial;
   private particlesPoints: THREE.Points;
   private particlePositions: Float32Array;
   private particles: BurstParticle[] = [];
@@ -188,6 +239,19 @@ export class DartsScene {
     this.dartboardMesh.position.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
     this.scene.add(this.dartboardMesh);
 
+    // 2b. Crisp Regulation Number Ring Overlay (20..5 clockwise around surround)
+    const numTex = createDartboardNumbersTexture();
+    const numGeo = new THREE.PlaneGeometry(0.456, 0.456);
+    const numMat = new THREE.MeshBasicMaterial({
+      map: numTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const numbersMesh = new THREE.Mesh(numGeo, numMat);
+    numbersMesh.position.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z + 0.004);
+    this.scene.add(numbersMesh);
+    this.disposables.push(numGeo, numMat, numTex);
+
     // 3. Instanced themed darts (1 draw call!)
     const fallbackDartGeo = new THREE.ConeGeometry(0.012, 0.16, 10);
     fallbackDartGeo.rotateX(-Math.PI / 2);
@@ -220,17 +284,29 @@ export class DartsScene {
       old.dispose();
     });
 
-    // 4. Glowing Aiming Crosshair Ring
-    const retGeo = new THREE.RingGeometry(0.011, 0.017, 24);
-    const retMat = new THREE.MeshBasicMaterial({
+    // 4. Wider Imprecise Aiming Zone Reticle (no pinpoint dot!)
+    this.aimReticle = new THREE.Group();
+    const retGeo = new THREE.RingGeometry(0.034, 0.039, 36);
+    this.aimReticleRingMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       side: THREE.DoubleSide,
     });
-    this.aimReticle = new THREE.Mesh(retGeo, retMat);
+    const retRing = new THREE.Mesh(retGeo, this.aimReticleRingMat);
+    const fillGeo = new THREE.CircleGeometry(0.034, 36);
+    this.aimReticleFillMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.15,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const retFill = new THREE.Mesh(fillGeo, this.aimReticleFillMat);
+    this.aimReticle.add(retFill, retRing);
     this.aimReticle.position.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z + 0.012);
     this.scene.add(this.aimReticle);
+    this.disposables.push(retGeo, this.aimReticleRingMat, fillGeo, this.aimReticleFillMat);
 
     // 5. Food Characters (hero + 7 living pub NPCs) + shared instanced limbs & eyes
     const geos = this.charCache.getGeometries();
@@ -572,18 +648,20 @@ export class DartsScene {
       this.dartsInstanced.instanceColor.needsUpdate = true;
     }
 
-    // Glowing aiming reticle (hidden during wide turn-intro showcase)
+    // Glowing aiming zone reticle (hidden during wide turn-intro showcase)
     const showReticle = snap.phase === 'aiming' && !inBriefing && this.turnIntroTimer <= 0.15;
     this.aimReticle.visible = showReticle;
     if (showReticle) {
-      const pulse = 1 + Math.sin(this.clock * 8) * 0.08;
+      const pulse = 1 + Math.sin(this.clock * 7.5) * 0.045;
+      const spreadScale = (snap.spreadRadius / 0.039) * pulse;
       this.aimReticle.position.set(
         snap.aimX,
         DARTS_CONSTANTS.BULL_Y + snap.aimY,
         DARTS_CONSTANTS.BOARD_Z + 0.012,
       );
-      this.aimReticle.scale.setScalar(pulse);
-      (this.aimReticle.material as THREE.MeshBasicMaterial).color.set(theme.hex);
+      this.aimReticle.scale.setScalar(spreadScale);
+      this.aimReticleRingMat.color.set(theme.hex);
+      this.aimReticleFillMat.color.set(theme.hex);
     }
 
     // Confetti particles

@@ -127,7 +127,7 @@ export class HoldToDartEngine {
         const accelScore = clamp((this.peakAccel - 2.0) / 14.0, 0, 1);
         const gyroScore = clamp((this.peakGyroDeg - 90.0) / 360.0, 0, 1);
         const power = clamp(0.42 + Math.max(accelScore, gyroScore) * 0.56, 0.35, 1.0);
-        const stability = clamp(1.0 - Math.abs(power - 0.74) * 0.5, 0.55, 0.98);
+        const stability = clamp(0.88 - Math.abs(power - 0.74) * 0.55, 0.50, 0.88);
         release = {
           aimX: Number(this.lockedAimX.toFixed(4)),
           aimY: Number(this.lockedAimY.toFixed(4)),

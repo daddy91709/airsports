@@ -48,7 +48,7 @@ describe('Darts scoring & SportModule', () => {
           aimX: 0,
           aimY: 0.101,
           power: 0.74, // neutral vertical bias -> dead center on T20
-          stability: 0.95,
+          stability: 1.0,
           source: 'keyboard',
           clientTimestampMs: d * 1000,
         },
@@ -75,7 +75,7 @@ describe('Darts scoring & SportModule', () => {
           aimX: 0,
           aimY: 0,
           power: 0.74,
-          stability: 0.95,
+          stability: 1.0,
           source: 'keyboard',
           clientTimestampMs: 4000 + d * 1000,
         },
@@ -104,7 +104,7 @@ describe('Darts scoring & SportModule', () => {
         aimX: 0,
         aimY: 0.06,
         power: 0.74,
-        stability: 0.95,
+        stability: 1.0,
         source: 'keyboard',
         clientTimestampMs: 0,
       },
@@ -119,7 +119,7 @@ describe('Darts scoring & SportModule', () => {
         aimX: 0,
         aimY: 0,
         power: 0.74,
-        stability: 0.95,
+        stability: 1.0,
         source: 'keyboard',
         clientTimestampMs: 1000,
       },
@@ -137,7 +137,7 @@ describe('Darts scoring & SportModule', () => {
         aimX: 0.21,
         aimY: 0,
         power: 0.74,
-        stability: 0.95,
+        stability: 1.0,
         source: 'keyboard',
         clientTimestampMs: 2000,
       },
@@ -147,5 +147,36 @@ describe('Darts scoring & SportModule', () => {
     expect(darts.getSnapshot().lastHit?.ring).toBe('miss');
     for (let i = 0; i < 47; i++) darts.step(0.02);
     expect(darts.getSnapshot().phase).toBe('aiming');
+  });
+
+  it('adds base hand-tremor sway and scatters real throws inside the wider reticle', async () => {
+    const darts = new DartsSportModule();
+    await darts.init({
+      maxRounds: 1,
+      players: [{ playerId: 'p1', name: 'Luca', characterId: 'pizza', themeColor: 'sky' }],
+    });
+
+    const t0 = darts.getSnapshot();
+    expect(t0.spreadRadius).toBeGreaterThan(0.03);
+    for (let i = 0; i < 20; i++) darts.step(0.025);
+    const t1 = darts.getSnapshot();
+    expect(Math.hypot(t1.aimX - t0.aimX, t1.aimY - t0.aimY)).toBeGreaterThan(0.002);
+
+    // Real imperfect throw (stability 0.78) lands noticeably off exact (0, 0) within reticle radius
+    darts.applyInput({
+      type: 'DART_RELEASE',
+      release: {
+        aimX: 0,
+        aimY: 0,
+        power: 0.74,
+        stability: 0.78,
+        source: 'touch',
+        clientTimestampMs: 1234,
+      },
+    });
+    const fd = darts.getSnapshot().flyingDart!;
+    const offset = Math.hypot(fd.targetX, fd.targetY - DARTS_CONSTANTS.BULL_Y);
+    expect(offset).toBeGreaterThan(0.002);
+    expect(offset).toBeLessThan(0.05);
   });
 });
