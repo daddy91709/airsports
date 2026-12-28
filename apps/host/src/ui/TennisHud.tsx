@@ -156,7 +156,7 @@ export function TennisHud(props: TennisHudProps) {
               );
             })}
 
-            {/* Gloved pointer hands floating over the 4 grey boxes */}
+            {/* Gloved pointer hands floating over the 4 grey boxes (matching PartyHub & Basketball) */}
             {pointers
               .filter((p) => p.visible)
               .map((ptr) => {
@@ -165,25 +165,40 @@ export function TennisHud(props: TennisHudProps) {
                 return (
                   <div
                     key={ptr.playerId}
-                    class="fixed pointer-events-none z-30 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                    data-tennis-hand={ptr.playerId}
+                    class="fixed pointer-events-none z-40 will-change-transform"
                     style={{
                       left: `${ptr.x * 100}%`,
                       top: `${ptr.y * 100}%`,
-                      transform: `translate(-50%, -50%) rotate(${ptr.tiltRad}rad)`,
+                      transform: `translate(-24%, -10%) rotate(${ptr.tiltRad}rad)`,
+                      transition: 'left 45ms linear, top 45ms linear, transform 60ms linear',
                     }}
                   >
-                    <div
-                      class="w-10 h-10 rounded-full flex items-center justify-center text-xl bg-white shadow-xl border-[3px]"
-                      style={{ borderColor: tc.hex }}
-                    >
-                      👆
+                    <div class="relative w-12 h-14 drop-shadow-[0_6px_12px_rgba(15,23,42,0.4)]">
+                      <svg viewBox="0 0 64 76" class="w-full h-full">
+                        <path
+                          d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
+                          fill="#ffffff"
+                          stroke={tc.hex}
+                          stroke-width="4.5"
+                          stroke-linejoin="round"
+                        />
+                        <path
+                          d="M27 32v10M35 33v9M43 37v7"
+                          stroke={tc.hex}
+                          stroke-width="2.5"
+                          stroke-linecap="round"
+                          opacity="0.55"
+                        />
+                      </svg>
+                      <div
+                        class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black flex items-center gap-0.5 shadow-md whitespace-nowrap border border-white"
+                        style={{ backgroundColor: tc.hex }}
+                      >
+                        <span>P{ptr.slot}</span>
+                        <span class="text-[11px] leading-none">{ch.emoji}</span>
+                      </div>
                     </div>
-                    <span
-                      class="mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black text-slate-950 shadow"
-                      style={{ backgroundColor: tc.hex }}
-                    >
-                      {ch.emoji} P{ptr.slot}
-                    </span>
                   </div>
                 );
               })}
