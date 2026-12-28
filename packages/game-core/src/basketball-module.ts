@@ -31,13 +31,13 @@ export interface BasketballSpotDef {
   z: number;
 }
 
-/** 5 iconic 3-point arc shootout racks around the Sunset Rooftop Street Court. */
+/** 5 iconic 3-point arc shootout racks around the Sunset Rooftop Street Court (behind the R=4.05m arc). */
 export const BASKETBALL_SPOTS: readonly BasketballSpotDef[] = [
-  { index: 0, name: 'Left Corner', x: -3.6, z: -2.9 },
-  { index: 1, name: 'Left Wing', x: -2.6, z: -0.6 },
-  { index: 2, name: 'Top of Key', x: 0.0, z: 0.65 },
-  { index: 3, name: 'Right Wing', x: 2.6, z: -0.6 },
-  { index: 4, name: 'Right Corner', x: 3.6, z: -2.9 },
+  { index: 0, name: 'Left Corner', x: -4.32, z: -3.65 },
+  { index: 1, name: 'Left Wing', x: -3.12, z: -1.08 },
+  { index: 2, name: 'Top of Key', x: 0.0, z: 0.22 },
+  { index: 3, name: 'Right Wing', x: 3.12, z: -1.08 },
+  { index: 4, name: 'Right Corner', x: 4.32, z: -3.65 },
 ] as const;
 
 export type ShotOutcomeKind = 'swish' | 'bank' | 'money' | 'rim_out' | 'airball';

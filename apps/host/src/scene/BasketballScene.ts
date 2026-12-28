@@ -33,13 +33,13 @@ interface RooftopNpcSpec {
 }
 
 const ROOFTOP_NPCS: readonly RooftopNpcSpec[] = [
-  { characterId: 'burger', x: -6.9, y: 0.28, z: -0.7, yaw: 1.45, idle: 'seated_idle', cheer: 'seated_cheer', seed: 0.4 },
-  { characterId: 'nigiri', x: -6.9, y: 0.28, z: -1.8, yaw: 1.48, idle: 'seated_idle', cheer: 'seated_cheer', seed: 1.2 },
-  { characterId: 'gyoza', x: -6.9, y: 0.28, z: -2.9, yaw: 1.52, idle: 'seated_idle', cheer: 'seated_cheer', seed: 2.0 },
-  { characterId: 'onigiri', x: 6.9, y: 0.28, z: -0.7, yaw: -1.45, idle: 'seated_idle', cheer: 'seated_cheer', seed: 2.8 },
-  { characterId: 'hotdog', x: 6.9, y: 0.28, z: -1.8, yaw: -1.48, idle: 'seated_idle', cheer: 'seated_cheer', seed: 3.6 },
-  { characterId: 'carrot', x: 6.9, y: 0.28, z: -2.9, yaw: -1.52, idle: 'seated_idle', cheer: 'seated_cheer', seed: 4.4 },
-  { characterId: 'broccoli', x: -5.4, y: 0.0, z: 1.4, yaw: 0.85, idle: 'watching', cheer: 'standing_cheer', seed: 5.2 },
+  { characterId: 'burger', x: -7.4, y: 0.28, z: -0.7, yaw: 1.45, idle: 'seated_idle', cheer: 'seated_cheer', seed: 0.4 },
+  { characterId: 'nigiri', x: -7.4, y: 0.28, z: -1.8, yaw: 1.48, idle: 'seated_idle', cheer: 'seated_cheer', seed: 1.2 },
+  { characterId: 'gyoza', x: -7.4, y: 0.28, z: -2.9, yaw: 1.52, idle: 'seated_idle', cheer: 'seated_cheer', seed: 2.0 },
+  { characterId: 'onigiri', x: 7.4, y: 0.28, z: -0.7, yaw: -1.45, idle: 'seated_idle', cheer: 'seated_cheer', seed: 2.8 },
+  { characterId: 'hotdog', x: 7.4, y: 0.28, z: -1.8, yaw: -1.48, idle: 'seated_idle', cheer: 'seated_cheer', seed: 3.6 },
+  { characterId: 'carrot', x: 7.4, y: 0.28, z: -2.9, yaw: -1.52, idle: 'seated_idle', cheer: 'seated_cheer', seed: 4.4 },
+  { characterId: 'broccoli', x: -5.4, y: 0.0, z: 1.6, yaw: 0.85, idle: 'watching', cheer: 'standing_cheer', seed: 5.2 },
 ];
 
 const NPC_COUNT = ROOFTOP_NPCS.length; // 7 lightweight bleacher NPCs
@@ -96,9 +96,9 @@ export class BasketballScene {
   private cheerTimer = 0;
   private prevPhase: BasketballSnapshot['phase'] = 'pick_money_rack';
 
-  private camTargetPos = new THREE.Vector3(0, 11.4, 2.3);
-  private camTargetLook = new THREE.Vector3(0, 0.0, -2.1);
-  private camCurrentLook = new THREE.Vector3(0, 0.0, -2.1);
+  private camTargetPos = new THREE.Vector3(0, 11.8, 2.1);
+  private camTargetLook = new THREE.Vector3(0, 0.0, -1.8);
+  private camCurrentLook = new THREE.Vector3(0, 0.0, -1.8);
   private cameraMode: RenderTelemetry['cameraMode'] = 'aiming';
   private lastDrawCalls = 0;
   private lastTriangles = 0;
@@ -600,8 +600,8 @@ export class BasketballScene {
     if (snap.phase === 'pick_money_rack') {
       this.cameraMode = 'aiming';
       this.setHeroGhostMode(false, showCrown);
-      this.camTargetPos.set(0, 11.4, 2.3);
-      this.camTargetLook.set(0, 0.0, -2.1);
+      this.camTargetPos.set(0, 11.8, 2.1);
+      this.camTargetLook.set(0, 0.0, -1.8);
     } else if (snap.phase === 'game_over') {
       this.cameraMode = 'celebration';
       this.setHeroGhostMode(false, showCrown);

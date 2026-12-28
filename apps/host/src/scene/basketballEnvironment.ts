@@ -23,24 +23,24 @@ export interface BasketballEnvBuild {
   disposables: Array<{ dispose: () => void }>;
 }
 
-/** Exact 3D rolling ball cart (`carrellino`) positions beside each of the 5 shooting spots. */
+/** Exact 3D rolling ball cart (`carrellino`) positions tangentially beside each of the 5 shooting spots. */
 export const BASKETBALL_RACK_LAYOUT: readonly BasketballRackLayout[] = BASKETBALL_SPOTS.map((spot) => {
   const dx = BASKETBALL_CONSTANTS.HOOP_X - spot.x;
   const dz = BASKETBALL_CONSTANTS.HOOP_Z - spot.z;
   const len = Math.hypot(dx, dz) || 1;
   const fx = dx / len;
   const fz = dz / len;
-  // Shooter's right vector (local +X when facing hoop along +Z)
+  // Shooter's right vector (tangent to the 3-point arc when facing the hoop)
   const rxDir = -fz;
   const rzDir = fx;
-  const cx = spot.x + rxDir * 0.68;
-  const cz = spot.z + rzDir * 0.68;
-  const yaw = Math.atan2(fx, fz);
+  const cx = spot.x + rxDir * 0.76 - fx * 0.08;
+  const cz = spot.z + rzDir * 0.76 - fz * 0.08;
+  const yaw = Math.atan2(rxDir, rzDir);
 
   const slotAt = (localZ: number) => ({
-    x: cx + fx * localZ,
+    x: cx + rxDir * localZ,
     y: 0.94,
-    z: cz + fz * localZ,
+    z: cz + rzDir * localZ,
   });
 
   return {
@@ -50,7 +50,8 @@ export const BASKETBALL_RACK_LAYOUT: readonly BasketballRackLayout[] = BASKETBAL
     yaw,
     forwardX: fx,
     forwardZ: fz,
-    ballSlots: [slotAt(0.28), slotAt(0.0), slotAt(-0.28)],
+    // Slot 0 is closest to the shooter's right hand; Slot 2 (Gold Money Ball) is on the outer end in full view!
+    ballSlots: [slotAt(-0.28), slotAt(0.0), slotAt(0.28)],
   };
 });
 
@@ -89,6 +90,37 @@ function colored(
 
 function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
   return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z, rx, ry, rz);
+}
+
+function addArcLine(
+  parts: THREE.BufferGeometry[],
+  cx: number,
+  cz: number,
+  radius: number,
+  startAng: number,
+  endAng: number,
+  segments: number,
+  lineWidth: number,
+  y: number,
+  hex: string,
+  dashed = false,
+): void {
+  const height = 0.022;
+  const centerY = y + height * 0.5;
+  for (let k = 0; k < segments; k++) {
+    if (dashed && k % 2 === 1) continue;
+    const a0 = startAng + ((endAng - startAng) * k) / segments;
+    const a1 = startAng + ((endAng - startAng) * (k + 1)) / segments;
+    const x0 = cx + Math.sin(a0) * radius;
+    const z0 = cz + Math.cos(a0) * radius;
+    const x1 = cx + Math.sin(a1) * radius;
+    const z1 = cz + Math.cos(a1) * radius;
+    const mx = (x0 + x1) * 0.5;
+    const mz = (z0 + z1) * 0.5;
+    const segLen = Math.hypot(x1 - x0, z1 - z0) + lineWidth * 0.55;
+    const ang = Math.atan2(x1 - x0, z1 - z0);
+    parts.push(box(lineWidth, height, segLen, hex, mx, centerY, mz, 0, ang, 0));
+  }
 }
 
 function cyl(rt: number, rb: number, h: number, segs: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
@@ -165,41 +197,65 @@ export function buildBasketballEnvironment(): BasketballEnvBuild {
   const emissive: THREE.BufferGeometry[] = [];
 
   // 1. Rooftop concrete slab & vibrant terracotta/teal street court
-  parts.push(box(24, 0.5, 19, '#334155', 0, -0.25, -1));
-  parts.push(box(12.2, 0.04, 10.2, '#ea580c', 0, 0.01, -1.2)); // outer court apron
-  parts.push(box(9.8, 0.05, 8.4, '#0d9488', 0, 0.02, -1.1)); // painted teal main court
-  // Paint lane / key
+  parts.push(box(25, 0.5, 19, '#334155', 0, -0.25, -1));
+  parts.push(box(12.2, 0.04, 10.2, '#ea580c', 0, 0.01, -1.2)); // outer court apron (top = 0.030)
+  parts.push(box(9.8, 0.05, 8.4, '#0d9488', 0, 0.02, -1.1)); // painted teal main court (top = 0.045)
+  // Paint lane / key (top = 0.055)
   parts.push(box(3.4, 0.06, 4.1, '#f97316', 0, 0.025, -3.15));
-  parts.push(box(3.48, 0.065, 0.08, '#f8fafc', 0, 0.028, -1.1)); // free throw line
-  // White baseline & sidelines
-  parts.push(box(9.9, 0.065, 0.09, '#f8fafc', 0, 0.028, -5.2));
-  parts.push(box(9.9, 0.065, 0.09, '#f8fafc', 0, 0.028, 3.0));
-  parts.push(box(0.09, 0.065, 8.25, '#f8fafc', -4.9, 0.028, -1.1));
-  parts.push(box(0.09, 0.065, 8.25, '#f8fafc', 4.9, 0.028, -1.1));
 
-  // Painted white 3-point arc connecting the 5 shooting spots!
-  for (let i = 0; i < BASKETBALL_SPOTS.length - 1; i++) {
-    const a = BASKETBALL_SPOTS[i]!;
-    const b = BASKETBALL_SPOTS[i + 1]!;
-    const segs = 6;
-    for (let k = 0; k < segs; k++) {
-      const t0 = k / segs;
-      const t1 = (k + 1) / segs;
-      const x0 = a.x + (b.x - a.x) * t0;
-      const z0 = a.z + (b.z - a.z) * t0;
-      const x1 = a.x + (b.x - a.x) * t1;
-      const z1 = a.z + (b.z - a.z) * t1;
-      const mx = (x0 + x1) * 0.5;
-      const mz = (z0 + z1) * 0.5;
-      const segLen = Math.hypot(x1 - x0, z1 - z0) + 0.04;
-      const ang = Math.atan2(x1 - x0, z1 - z0);
-      parts.push(box(0.09, 0.066, segLen, '#f8fafc', mx, 0.029, mz, 0, ang, 0));
+  // Crisp white regulation half-court markings (bottom = 0.038, top = 0.060 — flush above teal & paint)
+  const LINE_COL = '#f8fafc';
+  const LINE_Y = 0.038;
+  const LINE_H = 0.022;
+  const LINE_CY = LINE_Y + LINE_H * 0.5;
+  const LINE_W = 0.085;
+
+  // Baseline, half-court line, and sidelines
+  parts.push(box(9.89, LINE_H, LINE_W, LINE_COL, 0, LINE_CY, -5.2));
+  parts.push(box(9.89, LINE_H, LINE_W, LINE_COL, 0, LINE_CY, 3.0));
+  parts.push(box(LINE_W, LINE_H, 8.29, LINE_COL, -4.9, LINE_CY, -1.1));
+  parts.push(box(LINE_W, LINE_H, 8.29, LINE_COL, 4.9, LINE_CY, -1.1));
+
+  // Key / paint border lines & free-throw line
+  parts.push(box(LINE_W, LINE_H, 4.18, LINE_COL, -1.7, LINE_CY, -3.15));
+  parts.push(box(LINE_W, LINE_H, 4.18, LINE_COL, 1.7, LINE_CY, -3.15));
+  parts.push(box(3.49, LINE_H, LINE_W, LINE_COL, 0, LINE_CY, -1.1));
+
+  // Lane hash marks & thicker rebounding blocks along outer edges of the key
+  for (const sx of [-1, 1]) {
+    parts.push(box(0.18, LINE_H, 0.26, LINE_COL, sx * 1.80, LINE_CY, -4.25));
+    for (const hz of [-3.45, -2.75, -2.05]) {
+      parts.push(box(0.18, LINE_H, 0.075, LINE_COL, sx * 1.80, LINE_CY, hz));
     }
   }
 
+  // Free-throw circle: solid top semicircle + dashed bottom semicircle inside paint
+  addArcLine(parts, 0, -1.1, 1.20, -Math.PI / 2, Math.PI / 2, 20, LINE_W, LINE_Y, LINE_COL, false);
+  addArcLine(parts, 0, -1.1, 1.20, Math.PI / 2, (Math.PI * 3) / 2, 18, LINE_W, LINE_Y, LINE_COL, true);
+
+  // Restricted area semicircle under the basket + straight connector legs to backboard line
+  addArcLine(parts, 0, -4.2, 0.85, -Math.PI / 2, Math.PI / 2, 14, 0.075, LINE_Y, LINE_COL, false);
+  parts.push(box(0.075, LINE_H, 0.36, LINE_COL, -0.85, LINE_CY, -4.375));
+  parts.push(box(0.075, LINE_H, 0.36, LINE_COL, 0.85, LINE_CY, -4.375));
+
+  // Smooth unbroken 3-point line: straight corner lines (x = ±3.85) + 36-segment circular arc (R = 4.05)
+  const THREE_PT_R = 4.05;
+  const CORNER_X = 3.85;
+  const zJoin = -4.2 + Math.sqrt(THREE_PT_R * THREE_PT_R - CORNER_X * CORNER_X); // -2.943
+  const cornerLen = zJoin - -5.2;
+  const cornerMidZ = (-5.2 + zJoin) * 0.5;
+  const thetaMax = Math.asin(CORNER_X / THREE_PT_R);
+  parts.push(box(LINE_W, LINE_H, cornerLen + 0.04, LINE_COL, -CORNER_X, LINE_CY, cornerMidZ));
+  parts.push(box(LINE_W, LINE_H, cornerLen + 0.04, LINE_COL, CORNER_X, LINE_CY, cornerMidZ));
+  addArcLine(parts, 0, -4.2, THREE_PT_R, -thetaMax, thetaMax, 36, LINE_W, LINE_Y, LINE_COL, false);
+
+  // Half-court center jump circle (outer + inner semicircles inside the teal half-court)
+  addArcLine(parts, 0, 3.0, 1.20, Math.PI / 2, (Math.PI * 3) / 2, 20, LINE_W, LINE_Y, LINE_COL, false);
+  addArcLine(parts, 0, 3.0, 0.36, Math.PI / 2, (Math.PI * 3) / 2, 14, 0.075, LINE_Y, LINE_COL, false);
+
   // Glowing golden markers at the 5 3-point shooting spots
   for (const s of BASKETBALL_SPOTS) {
-    emissive.push(cyl(0.28, 0.28, 0.03, 16, '#fde047', s.x, 0.04, s.z));
+    emissive.push(cyl(0.22, 0.22, 0.024, 16, '#fde047', s.x, 0.050, s.z));
   }
 
   // 2. Five rolling metal ball carts (`carrellini`) merged cleanly into staticMesh (+0 DC!)
@@ -208,9 +264,9 @@ export function buildBasketballEnvironment(): BasketballEnvBuild {
   }
 
   // 3. Rooftop perimeter concrete parapet & tall street-court fence posts
-  parts.push(box(24.4, 0.85, 0.45, '#475569', 0, 0.42, -9.8));
-  parts.push(box(0.45, 0.85, 19.4, '#475569', -11.6, 0.42, -1));
-  parts.push(box(0.45, 0.85, 19.4, '#475569', 11.6, 0.42, -1));
+  parts.push(box(25.4, 0.85, 0.45, '#475569', 0, 0.42, -9.8));
+  parts.push(box(0.45, 0.85, 19.4, '#475569', -12.1, 0.42, -1));
+  parts.push(box(0.45, 0.85, 19.4, '#475569', 12.1, 0.42, -1));
   for (const fx of [-6.0, -3.0, 0, 3.0, 6.0]) {
     parts.push(cyl(0.05, 0.05, 3.2, 8, '#1e293b', fx, 1.6, -6.2));
   }
@@ -221,8 +277,8 @@ export function buildBasketballEnvironment(): BasketballEnvBuild {
     emissive.push(cyl(0.09, 0.09, 0.14, 8, '#fef08a', i * 1.4, 3.02, -6.12));
   }
 
-  // 4. Street-court wooden bleachers shifted outward (`x = ±6.95`) so corner cameras never clip!
-  for (const sx of [-6.95, 6.95]) {
+  // 4. Street-court wooden bleachers shifted outward (`x = ±7.45`) so corner cameras never clip!
+  for (const sx of [-7.45, 7.45]) {
     parts.push(box(1.3, 0.34, 4.4, '#7c2d12', sx, 0.17, -1.6));
     parts.push(box(0.7, 0.32, 4.4, '#9a3412', sx + Math.sign(sx) * 0.35, 0.50, -1.6));
   }
