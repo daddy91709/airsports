@@ -14,3 +14,4 @@ export * from './baseball-engine.js';
 export * from './curling-engine.js';
 export * from './frisbee-engine.js';
 export * from './boxing-engine.js';
+export * from './pingpong-engine.js';

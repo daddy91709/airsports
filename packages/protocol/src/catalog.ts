@@ -222,7 +222,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'pingpong',
     name: 'Ping Pong',
     emoji: '🏓',
-    playable: false,
+    playable: true,
     tagline: 'Fast spin rallies',
     accentHex: '#fbbf24',
     bgFrom: '#f59e0b',

@@ -920,6 +920,22 @@ export class AudioEngine {
     o.stop(now + 0.18);
   }
 
+  public playPingPongPop(isBounce: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(isBounce ? 1120 : 780, now);
+    o.frequency.exponentialRampToValueAtTime(isBounce ? 520 : 320, now + 0.045);
+    g.gain.setValueAtTime(isBounce ? 0.14 : 0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.06);
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

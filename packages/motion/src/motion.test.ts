@@ -6,6 +6,7 @@ import {
   CurlingSlideEngine,
   FrisbeeThrowEngine,
   BoxingPunchEngine,
+  PingPongPaddleEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -785,5 +786,21 @@ describe('BoxingPunchEngine', () => {
     });
     expect(up.action?.kind).toBe('uppercut');
     expect(up.action?.power).toBeGreaterThan(0.5);
+  });
+});
+
+describe('PingPongPaddleEngine', () => {
+  it('detects forehand/backhand paddle swings and extracts aim placement & spin', () => {
+    const engine = new PingPongPaddleEngine();
+    const out = engine.processRawSample({
+      timestampMs: 400,
+      accelIncludingGravity: { x: 4, y: 11, z: 3 },
+      rotationRateDegPerSec: { alpha: -180, beta: 30, gamma: 95 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: 10 },
+      holdButton: false,
+    });
+    expect(out.stroke).not.toBeNull();
+    expect(out.stroke!.aimX).toBeGreaterThan(0.3);
+    expect(out.stroke!.spin).toBeGreaterThan(0.2);
   });
 });

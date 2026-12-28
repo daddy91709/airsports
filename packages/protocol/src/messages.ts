@@ -155,6 +155,17 @@ export interface BoxingActionPayload {
   clientTimestampMs: number;
 }
 
+export interface PingPongStrokePayload {
+  /** Horizontal placement across opponent table (-1 left .. +1 right). */
+  aimX: number;
+  /** Stroke speed / smash power (0.35..1.0). */
+  power: number;
+  /** Spin bias (-1..+1). */
+  spin: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -275,6 +286,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       action: BoxingActionPayload;
+    }
+  | {
+      type: 'PINGPONG_STROKE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      stroke: PingPongStrokePayload;
     }
   | {
       type: 'UI_ACTION';
@@ -551,6 +568,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'CURLING_SWEEP',
   'FRISBEE_THROW',
   'BOXING_ACTION',
+  'PINGPONG_STROKE',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

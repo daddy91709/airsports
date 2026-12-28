@@ -16,6 +16,7 @@ import {
   type DartReleasePayload,
   type FrisbeeThrowPayload,
   type GolfPuttPayload,
+  type PingPongStrokePayload,
   type HostMode,
   type MinigameId,
   type ThemeColorId,
@@ -39,6 +40,7 @@ import {
   HoldToDrawEngine,
   HoldToPuttEngine,
   HoldToShootEngine,
+  PingPongPaddleEngine,
   PointerTracker,
   detectMotionPlatform,
   detectRotationRateOrder,
@@ -192,6 +194,7 @@ const baseballEngine = new BaseballBatEngine();
 const curlingEngine = new CurlingSlideEngine();
 const frisbeeEngine = new FrisbeeThrowEngine();
 const boxingEngine = new BoxingPunchEngine();
+const pingpongEngine = new PingPongPaddleEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -497,6 +500,8 @@ const transport = new ControllerTransport({
           frisbeeEngine.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'boxing') {
           boxingEngine.reset();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'pingpong') {
+          pingpongEngine.reset();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -958,6 +963,16 @@ function attachMotionListener(): void {
       return;
     }
 
+    if (state.hub.activeGameId === 'pingpong') {
+      const ppo = pingpongEngine.processRawSample(sample);
+      if (ppo.stroke) {
+        haptics.trigger('release');
+        transport.sendCtrl({ type: 'PINGPONG_STROKE', v: PROTOCOL_VERSION, stroke: ppo.stroke });
+      }
+      updateDynamicHud();
+      return;
+    }
+
     const out = motionEngine.processRawSample(sample);
     state.calibrated = out.calibrated;
     state.calProgress = out.calibrationProgress;
@@ -1355,6 +1370,27 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'pingpong') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `x${state.frame}`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = `${state.totalScore}/7`;
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'MATCH DONE!';
+        padHint.textContent = 'Tap to Rematch!';
+      } else {
+        padBig.textContent = state.inputMode === 'imu' ? '🏓 SWING PADDLE!' : '🏓 TAP / SWIPE TO HIT!';
+        padHint.textContent = 'Swipe Left/Right to place spin shots & smashes!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2614,6 +2650,75 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'pingpong') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Rally</div><div id="stat-frame" class="v">x${state.frame}</div></div>
+          <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}/7</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="pingpong-pad" class="pointer-pad" role="button" aria-label="Ping Pong Paddle Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">🏓</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">🏓 TAP / SWIPE TO HIT!</div>
+          <div id="pad-hint" class="pad-hint">Swipe Left/Right to place spin shots &amp; smashes!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr;">
+          <button id="pp-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Switch to Touch Paddle' : 'Switch to IMU Paddle'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('pp-mode-btn')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        pingpongEngine.reset();
+      }
+      render();
+    });
+    const pPad = document.getElementById('pingpong-pad');
+    if (pPad) {
+      let sx = 0;
+      let down = false;
+      pPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        pPad.setPointerCapture(ev.pointerId);
+        down = true;
+        sx = ev.clientX;
+      });
+      pPad.addEventListener('pointerup', (ev) => {
+        if (!down) return;
+        down = false;
+        const dx = ev.clientX - sx;
+        haptics.trigger('release');
+        transport.sendCtrl({
+          type: 'PINGPONG_STROKE',
+          v: PROTOCOL_VERSION,
+          stroke: {
+            aimX: clamp(dx / 150, -0.85, 0.85),
+            power: clamp(0.75 + Math.abs(dx) / 360, 0.75, 0.98),
+            spin: clamp(dx / 240, -0.8, 0.8),
+            source: 'touch',
+            clientTimestampMs: performance.now(),
+          },
+        });
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'boxing') {
     root.innerHTML = `
       <div class="screen">
@@ -3657,6 +3762,19 @@ function bindExitButton(): void {
         kind: action?.kind ?? 'uppercut',
         power: action?.power ?? 0.95,
         guardActive: action?.guardActive,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulatePingPongStroke: (stroke?: Partial<PingPongStrokePayload>) => {
+    transport.sendCtrl({
+      type: 'PINGPONG_STROKE',
+      v: PROTOCOL_VERSION,
+      stroke: {
+        aimX: stroke?.aimX ?? 0.3,
+        power: stroke?.power ?? 0.82,
+        spin: stroke?.spin ?? 0.25,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },

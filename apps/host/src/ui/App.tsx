@@ -10,6 +10,7 @@ import type {
   DartsSnapshot,
   FrisbeeSnapshot,
   GolfSnapshot,
+  PingPongSnapshot,
   PlayerWinRecord,
 } from '@airsports/game-core';
 import {
@@ -31,6 +32,7 @@ import { DartsHud } from './DartsHud.js';
 import { FrisbeeHud } from './FrisbeeHud.js';
 import { GameBriefing } from './GameBriefing.js';
 import { GolfHud } from './GolfHud.js';
+import { PingPongHud } from './PingPongHud.js';
 import { type HubPointerView, PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
 
@@ -47,6 +49,7 @@ export interface HostHudState {
   curlingSnapshot: CurlingSnapshot | null;
   frisbeeSnapshot: FrisbeeSnapshot | null;
   boxingSnapshot: BoxingSnapshot | null;
+  pingpongSnapshot: PingPongSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -220,6 +223,25 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onStartMatch={actions.onStartFromBriefing}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
+      />
+    );
+  }
+
+  if (state.activeGameId === 'pingpong' && state.pingpongSnapshot) {
+    return (
+      <PingPongHud
+        snapshot={state.pingpongSnapshot}
+        roomCode={state.roomCode}
+        connectedPlayers={state.connectedPlayers}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+        onQuickStroke={actions.onQuickThrow}
       />
     );
   }

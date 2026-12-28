@@ -373,6 +373,7 @@ export function GameBriefing(props: GameBriefingProps) {
   const isCurling = gameId === 'curling';
   const isFrisbee = gameId === 'frisbee';
   const isBoxing = gameId === 'boxing';
+  const isPingPong = gameId === 'pingpong';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -420,7 +421,7 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -441,7 +442,9 @@ export function GameBriefing(props: GameBriefingProps) {
                               ? 'Aim toward the floating tropical target sandbar and tilt your wrist to bank your frisbee smoothly against the sea breeze!'
                               : isBoxing
                                 ? 'Punch forward for fast jabs, hook sideways, or flick upward for massive uppercuts (or tap/swipe the Ring Pad)!'
-                                : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
+                                : isPingPong
+                                  ? 'Swing your phone like a table tennis paddle when the green return halo lights up to send spin shots & smashes!'
+                                  : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -535,7 +538,9 @@ export function GameBriefing(props: GameBriefingProps) {
                             ? '👆 Touch Mode: Drag left/right to aim & set distance, lift to glide!'
                             : isBoxing
                               ? '👆 Touch Mode: Tap/Swipe pad to Jab, Hook & Uppercut • Hold Guard button to block!'
-                              : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
+                              : isPingPong
+                                ? '👆 Touch Mode: Tap or Swipe Left/Right to place forehand & smash winners!'
+                                : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
             🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)
