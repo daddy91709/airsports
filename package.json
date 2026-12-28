@@ -23,6 +23,7 @@
     "assets:golf": "npm run generate:blender:golf -w @airsports/asset-pipeline",
     "assets:archery": "npm run generate:blender:archery -w @airsports/asset-pipeline",
     "assets:basketball": "npm run generate:blender:basketball -w @airsports/asset-pipeline",
+    "assets:chambara": "npm run generate:blender:chambara -w @airsports/asset-pipeline",
     "assets:pin:blender": "npm run generate:blender:pin -w @airsports/asset-pipeline",
     "assets:optimize": "npm run optimize -w @airsports/asset-pipeline",
     "assets:validate": "npm run validate -w @airsports/asset-pipeline",

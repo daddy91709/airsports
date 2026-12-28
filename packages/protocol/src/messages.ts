@@ -102,6 +102,20 @@ export interface BasketballShotPayload {
   clientTimestampMs: number;
 }
 
+export type ChambaraStrikeDir = 'left' | 'right' | 'down' | 'thrust';
+export type ChambaraGuardAngle = 'none' | 'horizontal' | 'vertical';
+
+export interface ChambaraActionPayload {
+  kind: 'slash' | 'guard';
+  slashDir?: ChambaraStrikeDir;
+  /** Normalized slash power (0.35..1.0). */
+  power?: number;
+  /** Guard stance: horizontal blocks overhead/thrust, vertical blocks left/right slashes. */
+  guardAngle?: ChambaraGuardAngle;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -186,6 +200,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       shot: BasketballShotPayload;
+    }
+  | {
+      type: 'CHAMBARA_ACTION';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      action: ChambaraActionPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -456,6 +476,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'GOLF_PUTT',
   'ARCHERY_RELEASE',
   'BASKETBALL_SHOT',
+  'CHAMBARA_ACTION',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

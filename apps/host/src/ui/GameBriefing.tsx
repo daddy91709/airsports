@@ -245,6 +245,31 @@ function BasketballShootIllustration() {
   );
 }
 
+function ChambaraSlashIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <ellipse cx="110" cy="106" rx="76" ry="14" fill="#d97706" stroke="#dc2626" stroke-width="4" />
+      <circle cx="76" cy="54" r="14" fill="#0f172a" />
+      <circle cx="148" cy="54" r="14" fill="#334155" />
+      <g class="anim-arm-swing">
+        <line x1="88" y1="68" x2="132" y2="30" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" />
+      </g>
+      <circle cx="132" cy="46" r="10" fill="#facc15" class="anim-hold-pulse" />
+    </svg>
+  );
+}
+
+function ChambaraGuardIllustration() {
+  return (
+    <svg viewBox="0 0 220 132" class="w-full h-36">
+      <rect x="78" y="20" width="64" height="92" rx="14" fill="#0f172a" stroke="#facc15" stroke-width="3.5" />
+      <line x1="52" y1="64" x2="168" y2="64" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" />
+      <circle cx="110" cy="64" r="14" fill="#facc15" opacity="0.55" class="anim-hold-pulse" />
+      <text x="110" y="18" text-anchor="middle" font-size="11" font-weight="900" fill="#0f172a">PARRY = STUN!</text>
+    </svg>
+  );
+}
+
 export function GameBriefing(props: GameBriefingProps) {
   const {
     gameId,
@@ -266,6 +291,7 @@ export function GameBriefing(props: GameBriefingProps) {
   const isGolf = gameId === 'golf';
   const isArchery = gameId === 'archery';
   const isBasketball = gameId === 'basketball';
+  const isChambara = gameId === 'chambara';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -310,10 +336,10 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 1 • Aim
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : <AimIllustration />}
+              {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Square Up to the Rim' : isChambara ? 'Swing to Slash!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -324,7 +350,9 @@ export function GameBriefing(props: GameBriefingProps) {
                     ? 'Point your phone at the Olympic rings and check the live wind banner & fluttering orchard flags to lead your shot!'
                     : isBasketball
                       ? 'Point your phone toward the rooftop hoop to line up the shooting arc across 5 three-point racks!'
-                      : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
+                      : isChambara
+                        ? 'Swing your phone left, right, or chop downward (or swipe on Touch Pad) to knock your rival back toward the water!'
+                        : 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.'}
             </p>
           </div>
 
@@ -334,9 +362,9 @@ export function GameBriefing(props: GameBriefingProps) {
               Step 2 • Lock
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-amber-50 to-slate-100 border border-slate-200 p-2">
-              <HoldLockIllustration />
+              {isChambara ? <ChambaraGuardIllustration /> : <HoldLockIllustration />}
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : 'Press & Hold Thumb'}</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isChambara ? 'Hold to Guard & Parry' : 'Press & Hold Thumb'}</h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isGolf ? (
                 <>
@@ -345,6 +373,10 @@ export function GameBriefing(props: GameBriefingProps) {
               ) : isArchery ? (
                 <>
                   Press &amp; hold to <strong>pull back the bowstring</strong> to full power (~1s). You can still fine-tune aim while drawing!
+                </>
+              ) : isChambara ? (
+                <>
+                  Hold the Guard button and tilt sideways (blocks chops) or upright (blocks side slashes) to <strong>PARRY &amp; STUN</strong>!
                 </>
               ) : (
                 <>
@@ -357,13 +389,13 @@ export function GameBriefing(props: GameBriefingProps) {
           {/* Step 3 */}
           <div class="rounded-3xl bg-white/95 border-2 border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)] p-5 flex flex-col items-center text-center">
             <span class="px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[11px] uppercase tracking-widest mb-2">
-              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : 'Step 3 • Swing'}
+              {isDarts ? 'Step 3 • Flick' : isGolf ? 'Step 3 • Putt' : isArchery ? 'Step 3 • Loose' : isBasketball ? 'Step 3 • Shoot' : isChambara ? 'Step 3 • Ring Out' : 'Step 3 • Swing'}
             </span>
             <div class="w-full rounded-2xl bg-gradient-to-b from-emerald-50 to-slate-100 border border-slate-200 p-2">
-              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : <SwingIllustration />}
+              {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isDarts
@@ -374,7 +406,9 @@ export function GameBriefing(props: GameBriefingProps) {
                     ? 'Lift your thumb near full draw to loose your arrow across 4 rounds from 12m to 24m!'
                     : isBasketball
                       ? 'Flick upward cleanly to shoot! Every rack finishes with a gleaming Golden Money Ball worth 2 points!'
-                      : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
+                      : isChambara
+                        ? 'Punish stunned rivals with huge Counter Blasts to knock them off the floating ring! Best of 3 rounds wins!'
+                        : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}
             </p>
           </div>
         </div>
@@ -390,7 +424,9 @@ export function GameBriefing(props: GameBriefingProps) {
                   ? '👆 Touch Mode: Drag to aim • Hold pad to draw & lift to loose'
                   : isBasketball
                     ? '👆 Touch Mode: Drag to aim • Flick UP to shoot (Golden ball = +2!)'
-                    : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
+                    : isChambara
+                      ? '👆 Touch Mode: Swipe Left/Right/Down to Slash • Hold Guard button to Parry!'
+                      : '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin'}
           </span>
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
             🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)

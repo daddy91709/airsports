@@ -82,6 +82,17 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
           </g>
         </svg>
       );
+    case 'chambara':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          <ellipse cx="120" cy="96" rx="74" ry="18" fill="#b45309" stroke="#dc2626" stroke-width="5" />
+          <g class="animate-pulse">
+            <line x1="78" y1="84" x2="154" y2="24" stroke="#38bdf8" stroke-width="9" stroke-linecap="round" />
+            <line x1="162" y1="84" x2="86" y2="24" stroke="#fb7185" stroke-width="9" stroke-linecap="round" />
+            <circle cx="120" cy="54" r="10" fill="#fef08a" />
+          </g>
+        </svg>
+      );
     case 'darts':
       return (
         <svg viewBox="0 0 240 120" class="w-full h-full">

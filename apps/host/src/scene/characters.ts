@@ -24,7 +24,12 @@ export type CharacterReaction =
   | 'archery_aim'
   | 'archery_shoot'
   | 'basketball_aim'
-  | 'basketball_shoot';
+  | 'basketball_shoot'
+  | 'chambara_idle'
+  | 'chambara_guard'
+  | 'chambara_slash'
+  | 'chambara_stun'
+  | 'chambara_fall';
 
 export interface CharacterAnchorSpec {
   /** Y offset from hip base (y=0 in body space) to eyes. */
@@ -1294,6 +1299,80 @@ export class CharacterPoseSolver {
         rArmFlare = -0.14;
         lElbowBend = 0.12;
         rElbowBend = 0.08;
+        break;
+      }
+
+      case 'chambara_idle': {
+        const bounce = Math.sin(clk * 4.5 + p.seedOffset) * 0.025;
+        bodyY = spec.legLength - 0.04 + bounce;
+        pitch = 0.08;
+        yaw = p.baseYaw - 0.18;
+        rArmPitch = 1.25 + Math.sin(clk * 3.8) * 0.08;
+        rArmFlare = -0.12;
+        rElbowBend = 0.42;
+        lArmPitch = 0.7;
+        lArmFlare = 0.35;
+        lElbowBend = 0.55;
+        lKneeBend = 0.22;
+        rKneeBend = 0.22;
+        break;
+      }
+
+      case 'chambara_guard': {
+        bodyY = spec.legLength - 0.07;
+        pitch = 0.14;
+        yaw = p.baseYaw - 0.25;
+        rArmPitch = 1.75;
+        rArmFlare = -0.45;
+        rElbowBend = 0.85;
+        lArmPitch = 1.35;
+        lArmFlare = -0.28;
+        lElbowBend = 0.72;
+        lKneeBend = 0.32;
+        rKneeBend = 0.32;
+        break;
+      }
+
+      case 'chambara_slash': {
+        const f = Math.min(1, t / 0.22);
+        bodyY = spec.legLength - 0.03 + Math.sin(f * Math.PI) * 0.08;
+        pitch = 0.22 * f;
+        yaw = p.baseYaw - 0.35 + f * 0.85;
+        rArmPitch = 2.15 - f * 1.35;
+        rArmFlare = -0.1 + f * 0.48;
+        rElbowBend = 0.22;
+        lArmPitch = 0.55;
+        lArmFlare = 0.52;
+        lElbowBend = 0.35;
+        lKneeBend = 0.28;
+        rKneeBend = 0.15;
+        break;
+      }
+
+      case 'chambara_stun': {
+        const wob = Math.sin(clk * 18) * 0.24;
+        bodyY = spec.legLength - 0.04;
+        pitch = -0.26;
+        roll = wob;
+        lArmPitch = 1.9 + wob * 0.4;
+        rArmPitch = 1.9 - wob * 0.4;
+        lArmFlare = 0.65;
+        rArmFlare = 0.65;
+        lElbowBend = 0.2;
+        rElbowBend = 0.2;
+        break;
+      }
+
+      case 'chambara_fall': {
+        bodyY = spec.legLength;
+        pitch = -0.75;
+        roll = Math.sin(clk * 16) * 0.55;
+        lArmPitch = 2.6 + Math.sin(clk * 22) * 0.35;
+        rArmPitch = 2.6 - Math.sin(clk * 22) * 0.35;
+        lArmFlare = 0.7;
+        rArmFlare = 0.7;
+        lLegPitch = 0.55;
+        rLegPitch = -0.45;
         break;
       }
 

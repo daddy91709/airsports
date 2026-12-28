@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ChambaraDuelEngine,
   ComplementaryOrientationFilter,
   HoldToBowlEngine,
   HoldToDartEngine,
@@ -593,5 +594,54 @@ describe('HoldToShootEngine', () => {
     expect(out.shot).not.toBeNull();
     expect(out.shot!.aimAngleRad).toBeCloseTo(0.06, 2);
     expect(out.shot!.power).toBeGreaterThan(0.5);
+  });
+});
+
+describe('ChambaraDuelEngine', () => {
+  it('switches between horizontal/vertical guard when holding and emits directional slashes on crisp swings', () => {
+    const engine = new ChambaraDuelEngine();
+    // Hold upright -> vertical guard
+    const gVert = engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 5 },
+      holdButton: true,
+    });
+    expect(gVert.action?.kind).toBe('guard');
+    expect(gVert.action?.guardAngle).toBe('vertical');
+
+    // Tilt sideways while holding -> horizontal guard
+    const gHoriz = engine.processRawSample({
+      timestampMs: 150,
+      accelIncludingGravity: { x: 8, y: 5, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 62 },
+      holdButton: true,
+    });
+    expect(gHoriz.action?.kind).toBe('guard');
+    expect(gHoriz.action?.guardAngle).toBe('horizontal');
+
+    // Release guard
+    const rel = engine.processRawSample({
+      timestampMs: 200,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      holdButton: false,
+    });
+    expect(rel.action?.guardAngle).toBe('none');
+
+    // Downward overhead chop swing
+    const slash = engine.processRawSample({
+      timestampMs: 520,
+      accelIncludingGravity: { x: 0, y: 12, z: 4 },
+      rotationRateDegPerSec: { alpha: 20, beta: -240, gamma: 15 },
+      orientationDeg: { alpha: 0, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    expect(slash.action?.kind).toBe('slash');
+    expect(slash.action?.slashDir).toBe('down');
+    expect(slash.action?.power).toBeGreaterThan(0.5);
   });
 });

@@ -11,6 +11,7 @@
     "generate:blender:golf": ".venv/bin/python scripts/generate_golf_assets.py",
     "generate:blender:archery": ".venv/bin/python scripts/generate_archery_assets.py",
     "generate:blender:basketball": ".venv/bin/python scripts/generate_basketball_assets.py",
+    "generate:blender:chambara": ".venv/bin/python scripts/generate_chambara_assets.py",
     "optimize": "node scripts/optimize.mjs",
     "validate": "node scripts/validate-budget.mjs"
   },

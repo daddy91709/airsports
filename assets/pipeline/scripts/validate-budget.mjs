@@ -131,6 +131,8 @@ async function main() {
     ['archery_bow.glb', 80 * 1024, 1200],
     ['arrow.glb', 60 * 1024, 600],
     ['basketball_hoop.glb', 160 * 1024, 3000],
+    ['chambara_sword.glb', 80 * 1024, 1500],
+    ['torii_gate.glb', 80 * 1024, 1500],
   ]) {
     const fpath = path.join(ASSETS_DIR, fname);
     if (!fs.existsSync(fpath)) continue;

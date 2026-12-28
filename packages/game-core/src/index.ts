@@ -10,3 +10,4 @@ export * from './golf-courses.js';
 export * from './golf-module.js';
 export * from './archery-module.js';
 export * from './basketball-module.js';
+export * from './chambara-module.js';

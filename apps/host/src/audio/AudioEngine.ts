@@ -736,6 +736,92 @@ export class AudioEngine {
     });
   }
 
+  public playSwordWhoosh(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400, now);
+      bp.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+      bp.Q.value = 1.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.16, now);
+      ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(now, 0.02, 0.18);
+    }
+  }
+
+  public playSwordHit(isCounter: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(isCounter ? 290 : 210, now);
+    o.frequency.exponentialRampToValueAtTime(52, now + 0.16);
+    g.gain.setValueAtTime(isCounter ? 0.3 : 0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.19);
+  }
+
+  public playSwordClash(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [820, 1290, 1980].forEach((f, idx) => {
+      const o = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      o.type = idx === 0 ? 'square' : 'triangle';
+      o.frequency.setValueAtTime(f, now);
+      o.frequency.exponentialRampToValueAtTime(f * 0.85, now + 0.18);
+      g.gain.setValueAtTime(0.085, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.2);
+      o.connect(g);
+      g.connect(this.ctx!.destination);
+      o.start(now);
+      o.stop(now + 0.22);
+    });
+  }
+
+  public playChambaraSplash(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2200, now);
+      lp.frequency.exponentialRampToValueAtTime(320, now + 0.52);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.56);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.ctx.destination);
+      src.start(now, 0.05, 0.58);
+    }
+    const drum = this.ctx.createOscillator();
+    const dg = this.ctx.createGain();
+    drum.type = 'sine';
+    drum.frequency.setValueAtTime(118, now + 0.06);
+    drum.frequency.exponentialRampToValueAtTime(48, now + 0.34);
+    dg.gain.setValueAtTime(0.26, now + 0.06);
+    dg.gain.exponentialRampToValueAtTime(0.0008, now + 0.38);
+    drum.connect(dg);
+    dg.connect(this.ctx.destination);
+    drum.start(now + 0.06);
+    drum.stop(now + 0.4);
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

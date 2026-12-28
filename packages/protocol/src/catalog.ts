@@ -157,6 +157,7 @@ export function getThemeColorById(id: string | undefined | null): ThemeColorSpec
 
 export type MinigameId =
   | 'bowling'
+  | 'chambara'
   | 'darts'
   | 'pingpong'
   | 'tennis'
@@ -194,6 +195,17 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     bgFrom: '#0ea5e9',
     bgTo: '#1d4ed8',
     playersLabel: '1–4 Players',
+  },
+  {
+    id: 'chambara',
+    name: 'Chambara',
+    emoji: '⚔️',
+    playable: true,
+    tagline: 'Slash, parry & ring-out!',
+    accentHex: '#f43f5e',
+    bgFrom: '#e11d48',
+    bgTo: '#7f1d1d',
+    playersLabel: '1–2 Players',
   },
   {
     id: 'darts',

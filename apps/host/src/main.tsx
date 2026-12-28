@@ -5,6 +5,7 @@ import {
   ArcherySportModule,
   BasketballSportModule,
   BowlingSportModule,
+  ChambaraSportModule,
   DartsSportModule,
   GolfSportModule,
   HUB_COUNTDOWN_SECONDS,
@@ -16,6 +17,7 @@ import {
   type ArcherySnapshot,
   type BasketballSnapshot,
   type BowlingSnapshot,
+  type ChambaraSnapshot,
   type DartsSnapshot,
   type GolfSnapshot,
 } from '@airsports/game-core';
@@ -27,6 +29,7 @@ import {
   type ArcheryReleasePayload,
   type BasketballShotPayload,
   type BowlReleasePayload,
+  type ChambaraActionPayload,
   type DartReleasePayload,
   type GolfPuttPayload,
   type HostMode,
@@ -42,6 +45,7 @@ import { HostTransport } from './network/HostTransport.js';
 import { ArcheryScene } from './scene/ArcheryScene.js';
 import { BasketballScene } from './scene/BasketballScene.js';
 import { BowlingScene } from './scene/BowlingScene.js';
+import { ChambaraScene } from './scene/ChambaraScene.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
 import type { CharacterReaction } from './scene/characters.js';
 import { DartsScene } from './scene/DartsScene.js';
@@ -117,11 +121,13 @@ async function bootstrap(): Promise<void> {
   const golfGame = new GolfSportModule();
   const archeryGame = new ArcherySportModule();
   const basketballGame = new BasketballSportModule();
+  const chambaraGame = new ChambaraSportModule();
   await game.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await golfGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await archeryGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await basketballGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await chambaraGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const sharedRenderer = new THREE.WebGLRenderer({
@@ -147,6 +153,7 @@ async function bootstrap(): Promise<void> {
   const golfScene = new GolfScene(sharedRenderer, canvasRoot, charCache);
   const archeryScene = new ArcheryScene(sharedRenderer, canvasRoot, charCache);
   const basketballScene = new BasketballScene(sharedRenderer, canvasRoot, charCache);
+  const chambaraScene = new ChambaraScene(sharedRenderer, canvasRoot, charCache);
 
   window.addEventListener('resize', () => {
     const w = canvasRoot.clientWidth || window.innerWidth;
@@ -156,6 +163,7 @@ async function bootstrap(): Promise<void> {
     golfScene.resize(w, h);
     archeryScene.resize(w, h);
     basketballScene.resize(w, h);
+    chambaraScene.resize(w, h);
   });
 
   const signalingUrl = resolveSignalingUrl();
@@ -170,7 +178,9 @@ async function bootstrap(): Promise<void> {
           ? 'archery'
           : initialSportParam === 'basketball'
             ? 'basketball'
-            : 'bowling';
+            : initialSportParam === 'chambara'
+              ? 'chambara'
+              : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -194,6 +204,7 @@ async function bootstrap(): Promise<void> {
     golfSnapshot: golfGame.getSnapshot(),
     archerySnapshot: archeryGame.getSnapshot(),
     basketballSnapshot: basketballGame.getSnapshot(),
+    chambaraSnapshot: chambaraGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -298,6 +309,7 @@ async function bootstrap(): Promise<void> {
     golfScene.setLeaderPlayerId(leaderPlayerId);
     archeryScene.setLeaderPlayerId(leaderPlayerId);
     basketballScene.setLeaderPlayerId(leaderPlayerId);
+    chambaraScene.setLeaderPlayerId(leaderPlayerId);
   };
 
   const recomputeVotesAndCountdown = () => {
@@ -439,6 +451,9 @@ async function bootstrap(): Promise<void> {
     } else if (gameId === 'basketball') {
       basketballGame.reset({ players: roster });
       hudState.basketballSnapshot = basketballGame.getSnapshot();
+    } else if (gameId === 'chambara') {
+      chambaraGame.reset({ players: roster });
+      hudState.chambaraSnapshot = chambaraGame.getSnapshot();
     } else {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -558,6 +573,10 @@ async function bootstrap(): Promise<void> {
     if (hudState.activeGameId === 'basketball') {
       return playerId === basketballGame.getSnapshot().activePlayerId;
     }
+    if (hudState.activeGameId === 'chambara') {
+      const cs = chambaraGame.getSnapshot();
+      return cs.fighters.some((f) => f.playerId === playerId) || cs.fighters[1].isAi;
+    }
     return playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -577,6 +596,32 @@ async function bootstrap(): Promise<void> {
     } else {
       transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     }
+  };
+
+  const pushChambaraTurnStateToPeer = (playerId: string, cSnap: ChambaraSnapshot) => {
+    const me = cSnap.fighters.find((f) => f.playerId === playerId) ?? cSnap.fighters[0];
+    const isDuelist = cSnap.fighters.some((f) => f.playerId === playerId) || cSnap.fighters[1].isAi;
+    const mappedPhase =
+      hudState.mode !== 'game'
+        ? 'lobby'
+        : cSnap.phase === 'game_over'
+          ? 'game_over'
+          : cSnap.phase === 'fighting'
+            ? 'aiming'
+            : 'resetting';
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'chambara',
+      activePlayerId: isDuelist ? playerId : cSnap.fighters[0].playerId,
+      activePlayerName: me.name,
+      frame: cSnap.round,
+      roll: me.roundsWon,
+      canThrow: hudState.mode === 'game' && cSnap.phase === 'fighting' && isDuelist,
+      phase: mappedPhase,
+      totalScore: me.roundsWon,
+      lastCallout: cSnap.lastCallout ?? undefined,
+    });
   };
 
   const pushBasketballTurnStateToPeer = (playerId: string, bSnap: BasketballSnapshot) => {
@@ -720,6 +765,10 @@ async function bootstrap(): Promise<void> {
       pushBasketballTurnStateToPeer(playerId, basketballGame.getSnapshot());
       return;
     }
+    if (hudState.activeGameId === 'chambara') {
+      pushChambaraTurnStateToPeer(playerId, chambaraGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -798,7 +847,30 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'chambara') {
+      const cs = chambaraGame.getSnapshot();
+      const key = `chambara:${hudState.mode}:${cs.round}:${cs.phase}:${cs.fighters[0].roundsWon}-${cs.fighters[1].roundsWon}:${cs.lastCallout ?? ''}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushChambaraTurnStateToPeer(peer.playerId, cs);
+      }
+      return;
+    }
     broadcastTurnState(game.getSnapshot());
+  };
+
+  const awardChambaraWins = (cs: ChambaraSnapshot) => {
+    if (matchWinAwarded || !cs.winnerPlayerId) return;
+    matchWinAwarded = true;
+    const winner = cs.fighters.find((f) => f.playerId === cs.winnerPlayerId);
+    if (winner && !winner.isAi) {
+      winStore[winner.playerId] ??= {};
+      winStore[winner.playerId]!['chambara'] = (winStore[winner.playerId]!['chambara'] ?? 0) + 1;
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const awardBasketballWins = (bs: BasketballSnapshot) => {
@@ -1021,6 +1093,21 @@ async function bootstrap(): Promise<void> {
         }
         hudState.basketballSnapshot = basketballGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'chambara') {
+        const cs = chambaraGame.getSnapshot();
+        if (cs.round === 1 && cs.fighters[0].hitsLanded === 0 && cs.fighters[1].hitsLanded === 0) {
+          chambaraGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            chambaraGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.chambaraSnapshot = chambaraGame.getSnapshot();
+      }
       if (game.getSnapshot().throwLog.length === 0) {
         game.reset({ players: buildRosterFromConnected(players) });
         hudState.snapshot = game.getSnapshot();
@@ -1101,6 +1188,14 @@ async function bootstrap(): Promise<void> {
           type: 'AIM_UPDATE',
           aimAngleRad: pose.aimYaw,
           powerPreview: pose.swingProgress,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'chambara') {
+        chambaraGame.applyInput({
+          type: 'SWORD_POSE',
+          playerId,
+          rollRad: pose.roll,
         });
         return;
       }
@@ -1193,6 +1288,11 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         basketballGame.applyInput({ type: 'BASKETBALL_SHOT', shot: msg.shot });
         hudDirty = true;
+      } else if (msg.type === 'CHAMBARA_ACTION') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'chambara' || !isActiveController(playerId)) return;
+        audio.unlock();
+        chambaraGame.applyInput({ type: 'CHAMBARA_ACTION', playerId, action: msg.action });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !isActiveController(playerId)) return;
         audio.unlock();
@@ -1276,7 +1376,9 @@ async function bootstrap(): Promise<void> {
                   ? archeryGame.getSnapshot().phase === 'game_over'
                   : hudState.activeGameId === 'basketball'
                     ? basketballGame.getSnapshot().phase === 'game_over'
-                    : snap.phase === 'game_over';
+                    : hudState.activeGameId === 'chambara'
+                      ? chambaraGame.getSnapshot().phase === 'game_over'
+                      : snap.phase === 'game_over';
           if (!isOver && !isActiveController(playerId)) return;
           audio.unlock();
           matchWinAwarded = false;
@@ -1293,6 +1395,9 @@ async function bootstrap(): Promise<void> {
           } else if (hudState.activeGameId === 'basketball') {
             basketballGame.reset({ players: roster });
             hudState.basketballSnapshot = basketballGame.getSnapshot();
+          } else if (hudState.activeGameId === 'chambara') {
+            chambaraGame.reset({ players: roster });
+            hudState.chambaraSnapshot = chambaraGame.getSnapshot();
           } else {
             game.applyInput({ type: 'RESET_GAME', players: roster });
           }
@@ -1370,6 +1475,23 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
       return;
     }
+    if (hudState.activeGameId === 'chambara') {
+      const cs = chambaraGame.getSnapshot();
+      if (cs.phase !== 'fighting') return;
+      chambaraGame.applyInput({
+        type: 'CHAMBARA_ACTION',
+        playerId: cs.fighters[0].playerId,
+        action: {
+          kind: 'slash',
+          slashDir: 'down',
+          power: clamp(powerNorm, 0.65, 1.0),
+          source: 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+      return;
+    }
     const snap = game.getSnapshot();
     if (snap.phase !== 'aiming') return;
     const speedMps = clamp(4.6 + powerNorm * 6.2, 4.6, 10.8);
@@ -1441,6 +1563,9 @@ async function bootstrap(): Promise<void> {
       } else if (hudState.activeGameId === 'basketball') {
         basketballGame.reset({ players: roster });
         hudState.basketballSnapshot = basketballGame.getSnapshot();
+      } else if (hudState.activeGameId === 'chambara') {
+        chambaraGame.reset({ players: roster });
+        hudState.chambaraSnapshot = chambaraGame.getSnapshot();
       } else {
         game.applyInput({ type: 'RESET_GAME', players: roster });
       }
@@ -1459,6 +1584,30 @@ async function bootstrap(): Promise<void> {
     const code = ev.code;
     keysDown.add(code);
 
+    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'chambara') {
+      const cs = chambaraGame.getSnapshot();
+      const pid = cs.fighters[0].playerId;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        chambaraGame.applyInput({
+          type: 'CHAMBARA_ACTION',
+          playerId: pid,
+          action: { kind: 'guard', guardAngle: code === 'ShiftLeft' ? 'horizontal' : 'vertical', source: 'keyboard', clientTimestampMs: performance.now() },
+        });
+      } else if (!ev.repeat && (code === 'KeyA' || code === 'KeyD' || code === 'KeyW')) {
+        chambaraGame.applyInput({
+          type: 'CHAMBARA_ACTION',
+          playerId: pid,
+          action: {
+            kind: 'slash',
+            slashDir: code === 'KeyA' ? 'left' : code === 'KeyD' ? 'right' : 'thrust',
+            power: 0.85,
+            source: 'keyboard',
+            clientTimestampMs: performance.now(),
+          },
+        });
+      }
+    }
+
     if (code === 'Space' && !spaceCharging && hudState.mode === 'game' && !hudState.qrModalOpen) {
       ev.preventDefault();
       spaceCharging = true;
@@ -1476,6 +1625,18 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keyup', (ev) => {
     keysDown.delete(ev.code);
+    if (
+      hudState.mode === 'game' &&
+      hudState.activeGameId === 'chambara' &&
+      (ev.code === 'ShiftLeft' || ev.code === 'ShiftRight')
+    ) {
+      const cs = chambaraGame.getSnapshot();
+      chambaraGame.applyInput({
+        type: 'CHAMBARA_ACTION',
+        playerId: cs.fighters[0].playerId,
+        action: { kind: 'guard', guardAngle: 'none', source: 'keyboard', clientTimestampMs: performance.now() },
+      });
+    }
     if (ev.code === 'Space' && spaceCharging) {
       ev.preventDefault();
       spaceCharging = false;
@@ -1843,6 +2004,48 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (activeSceneSport === 'chambara' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      if (hudState.mode === 'game') {
+        chambaraGame.step(dt);
+      }
+      const cSnap = chambaraGame.getSnapshot();
+      hudState.chambaraSnapshot = cSnap;
+      for (const ev of chambaraGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'SLASH_WHOOSH') {
+          audio.playSwordWhoosh();
+        } else if (ev.type === 'CLEAN_HIT') {
+          audio.playSwordHit(ev.isCounter);
+          chambaraScene.triggerBurst(ev.x, 0.72, 'hit');
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: ev.isCounter ? 'strike' : 'pin_hit' });
+        } else if (ev.type === 'PARRY_CLASH') {
+          audio.playSwordClash();
+          chambaraScene.triggerBurst(ev.x, 0.78, 'parry');
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'spare' });
+        } else if (ev.type === 'GUARD_CHIP') {
+          audio.playSwordClash();
+          chambaraScene.triggerBurst(ev.x, 0.72, 'parry');
+        } else if (ev.type === 'RING_OUT') {
+          audio.playChambaraSplash();
+          chambaraScene.triggerBurst(ev.x, -0.35, 'splash');
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
+        } else if (ev.type === 'GAME_OVER') {
+          awardChambaraWins(cSnap);
+        }
+      }
+      chambaraScene.update(cSnap, dt);
+      broadcastActiveTurnState();
+      hudRefreshAccum += dt;
+      if (hudDirty || hudRefreshAccum >= 0.25) {
+        hudRefreshAccum = 0;
+        hudDirty = false;
+        hudState.telemetry = chambaraScene.getTelemetry();
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+      }
+      requestAnimationFrame(tick);
+      return;
+    }
+
     if (hudState.mode === 'game') {
       game.step(dt);
     }
@@ -1963,7 +2166,29 @@ async function bootstrap(): Promise<void> {
             ? archeryScene.getTelemetry()
             : hudState.activeGameId === 'basketball'
               ? basketballScene.getTelemetry()
-              : scene.getRenderTelemetry(),
+              : hudState.activeGameId === 'chambara'
+                ? chambaraScene.getTelemetry()
+                : scene.getRenderTelemetry(),
+    getChambaraSnapshot: () => chambaraGame.getSnapshot(),
+    triggerChambaraAction: (action?: Partial<ChambaraActionPayload>, playerId?: string) => {
+      hudState.mode = 'game';
+      hudState.activeGameId = 'chambara';
+      hudState.qrModalOpen = false;
+      const cs = chambaraGame.getSnapshot();
+      chambaraGame.applyInput({
+        type: 'CHAMBARA_ACTION',
+        playerId: playerId ?? cs.fighters[0].playerId,
+        action: {
+          kind: action?.kind ?? 'slash',
+          slashDir: action?.slashDir ?? 'right',
+          power: action?.power ?? 0.9,
+          guardAngle: action?.guardAngle,
+          source: 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+    },
     getBasketballSnapshot: () => basketballGame.getSnapshot(),
     triggerBasketballShot: (shot?: Partial<BasketballShotPayload>) => {
       hudState.mode = 'game';

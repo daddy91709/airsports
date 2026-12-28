@@ -7,6 +7,7 @@ import {
   type ArcheryReleasePayload,
   type BasketballShotPayload,
   type BowlReleasePayload,
+  type ChambaraActionPayload,
   type CharacterId,
   type CtrlMessage,
   type DartReleasePayload,
@@ -24,6 +25,7 @@ import {
   normalizeRoomCode,
 } from '@airsports/protocol';
 import {
+  ChambaraDuelEngine,
   HoldToBowlEngine,
   HoldToDartEngine,
   HoldToDrawEngine,
@@ -177,6 +179,7 @@ const dartEngine = new HoldToDartEngine();
 const golfEngine = new HoldToPuttEngine();
 const archeryEngine = new HoldToDrawEngine();
 const basketballEngine = new HoldToShootEngine();
+const chambaraEngine = new ChambaraDuelEngine();
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 
@@ -472,6 +475,8 @@ const transport = new ControllerTransport({
           archeryEngine.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'basketball') {
           basketballEngine.recenter();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'chambara') {
+          chambaraEngine.reset();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -815,6 +820,33 @@ function attachMotionListener(): void {
           pitch: 0,
           roll: 0,
           swingProgress: bout.powerPreview,
+          spinHint: 0,
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
+
+    if (state.hub.activeGameId === 'chambara') {
+      const cout = chambaraEngine.processRawSample(sample);
+      if (cout.action) {
+        haptics.trigger(cout.action.kind === 'slash' ? 'release' : 'hold');
+        transport.sendCtrl({ type: 'CHAMBARA_ACTION', v: PROTOCOL_VERSION, action: cout.action });
+      }
+      const nowC = performance.now();
+      if (nowC - lastImuSendMs >= 30) {
+        lastImuSendMs = nowC;
+        transport.sendImu({
+          type: 'IMU_AIM_POSE',
+          v: PROTOCOL_VERSION,
+          seq: ++imuSeq,
+          t: nowC,
+          phase: cout.phase,
+          lateralOffset: 0,
+          aimYaw: 0,
+          pitch: cout.swordPitchRad,
+          roll: cout.swordRollRad,
+          swingProgress: 0,
           spinHint: 0,
         });
       }
@@ -1219,6 +1251,35 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'chambara') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `Rd ${state.frame || 1}`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = `${state.totalScore}/2`;
+    const pad = document.getElementById('chambara-pad');
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (pad && padBig && padHint) {
+      pad.classList.toggle('active', state.holding);
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'DUEL COMPLETE!';
+        padHint.textContent = 'Tap to Rematch!';
+      } else if (state.holding) {
+        padBig.textContent = '🛡️ GUARDING!';
+        padHint.textContent = 'Match slash angle to PARRY & STUN!';
+      } else {
+        padBig.textContent = state.inputMode === 'imu' ? 'SWING TO SLASH!' : 'SWIPE / TAP TO SLASH!';
+        padHint.textContent =
+          state.inputMode === 'imu'
+            ? 'Swing left/right/down • Hold pad to Guard & Parry!'
+            : 'Swipe Left / Right / Down • Hold Guard buttons below!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2345,6 +2406,128 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'chambara') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Round</div><div id="stat-frame" class="v">Rd ${state.frame || 1}</div></div>
+          <div class="stat"><div class="k">Wins</div><div id="stat-score" class="v">${state.totalScore}/2</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="chambara-pad" class="pointer-pad" role="button" aria-label="Chambara Sword Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">⚔️</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">SWIPE / TAP TO SLASH!</div>
+          <div id="pad-hint" class="pad-hint">Swipe Left / Right / Down • Hold Guard buttons below!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <button id="ch-guard-h" class="btn secondary small">🛡️ Top Guard</button>
+          <button id="ch-guard-v" class="btn secondary small">🛡️ Side Guard</button>
+          <button id="ch-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    const sendChambara = (action: ChambaraActionPayload) =>
+      transport.sendCtrl({ type: 'CHAMBARA_ACTION', v: PROTOCOL_VERSION, action });
+    const bindGuardBtn = (id: string, angle: 'horizontal' | 'vertical') => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        haptics.trigger('hold');
+        state.holding = true;
+        sendChambara({ kind: 'guard', guardAngle: angle, source: 'touch', clientTimestampMs: performance.now() });
+        updateDynamicHud();
+      });
+      const rel = () => {
+        if (!state.holding) return;
+        state.holding = false;
+        sendChambara({ kind: 'guard', guardAngle: 'none', source: 'touch', clientTimestampMs: performance.now() });
+        updateDynamicHud();
+      };
+      btn.addEventListener('pointerup', rel);
+      btn.addEventListener('pointercancel', rel);
+      btn.addEventListener('pointerleave', rel);
+    };
+    bindGuardBtn('ch-guard-h', 'horizontal');
+    bindGuardBtn('ch-guard-v', 'vertical');
+    document.getElementById('ch-mode-btn')?.addEventListener('click', async () => {
+      haptics.unlock();
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        chambaraEngine.reset();
+      }
+      render();
+    });
+    const cPad = document.getElementById('chambara-pad');
+    if (cPad) {
+      let sx = 0;
+      let sy = 0;
+      let down = false;
+      cPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        cPad.setPointerCapture(ev.pointerId);
+        if (state.inputMode === 'imu') {
+          state.holding = true;
+        } else {
+          down = true;
+          sx = ev.clientX;
+          sy = ev.clientY;
+        }
+        updateDynamicHud();
+      });
+      cPad.addEventListener('pointerup', (ev) => {
+        if (state.inputMode === 'imu') {
+          state.holding = false;
+          updateDynamicHud();
+          return;
+        }
+        if (!down) return;
+        down = false;
+        const dx = ev.clientX - sx;
+        const dy = ev.clientY - sy;
+        const dist = Math.hypot(dx, dy);
+        const dir =
+          dist < 18
+            ? 'right'
+            : Math.abs(dy) >= Math.abs(dx)
+              ? dy > 0
+                ? 'down'
+                : 'thrust'
+              : dx > 0
+                ? 'right'
+                : 'left';
+        haptics.trigger('release');
+        sendChambara({
+          kind: 'slash',
+          slashDir: dir,
+          power: clamp(0.65 + dist / 320, 0.65, 1.0),
+          source: 'touch',
+          clientTimestampMs: performance.now(),
+        });
+      });
+      cPad.addEventListener('pointercancel', () => {
+        down = false;
+        state.holding = false;
+        updateDynamicHud();
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'basketball') {
     root.innerHTML = `
       <div class="screen">
@@ -2857,6 +3040,20 @@ function bindExitButton(): void {
         aimAngleRad: shot?.aimAngleRad ?? 0,
         power: shot?.power ?? 0.72,
         arc: shot?.arc ?? 0.7,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateChambaraAction: (action?: Partial<ChambaraActionPayload>) => {
+    transport.sendCtrl({
+      type: 'CHAMBARA_ACTION',
+      v: PROTOCOL_VERSION,
+      action: {
+        kind: action?.kind ?? 'slash',
+        slashDir: action?.slashDir ?? 'right',
+        power: action?.power ?? 0.9,
+        guardAngle: action?.guardAngle,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },
