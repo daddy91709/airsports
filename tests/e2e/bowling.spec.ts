@@ -1346,31 +1346,50 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
   await hostPage.waitForTimeout(700);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-pick-rack.png') });
 
-  // Place Golden Money Ball Rack at Spot 1 (Left Corner = index 0) -> behind-player translucent POV!
+  // Place Golden Money Ball Rack at Spot 2 (Left Wing = index 1) so Spot 1 (Left Corner) is a
+  // REGULAR rack where Balls 1 & 2 are orange and Ball 3 gleams GOLD right on the cart!
   await ctrl1Page.evaluate(() => {
-    (window as unknown as Record<string, { simulateBasketballSelectRack: (idx: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballSelectRack(0);
+    (window as unknown as Record<string, { simulateBasketballSelectRack: (idx: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballSelectRack(1);
   });
   await ctrl1Page.waitForSelector('#bball-pad');
   await hostPage.waitForTimeout(650);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-aiming.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-basketball.png') });
 
-  // Grab Golden Money Ball from rolling cart & verify pickup animation!
+  // Grab orange Ball 1 from the cart (Golden Ball 3 stays visible on the cart!) & capture pickup animation
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateBasketballGrab: (h: boolean) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballGrab(true);
   });
   await hostPage.waitForTimeout(180);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-grab.png') });
 
-  // Shoot Golden Money Ball (+2 pts!)
+  // Shoot a RIM OUT (aimAngleRad: 0.068, power: 0.70) -> verify ball bounces off iron rim & disappears on floor!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateBasketballShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballShot({ aimAngleRad: 0.068, power: 0.7 });
+  });
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    return bs.phase === 'result' && bs.lastCallout === 'RIM OUT!';
+  }, undefined, { timeout: 8000 });
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-rimout.png') });
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; ballVisible: boolean; ballInRack: number } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    return (bs.phase === 'ready' && bs.ballInRack === 2) || (!bs.ballVisible && bs.phase === 'result');
+  }, undefined, { timeout: 6000 });
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; ballInRack: number } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    return bs.phase === 'ready' && bs.ballInRack === 2;
+  }, undefined, { timeout: 6000 });
+
+  // Swish Ball 2 (+1 pt)
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateBasketballShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballShot({ aimAngleRad: 0, power: 0.72 });
   });
   await hostPage.waitForFunction(() => {
     const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
-    return bs.phase === 'result' && bs.players[0]!.totalScore === 2;
-  }, { timeout: 8000 });
-  await hostPage.waitForTimeout(200);
+    return bs.phase === 'result' && bs.players[0]!.totalScore === 1;
+  }, undefined, { timeout: 8000 });
+  await hostPage.waitForTimeout(160);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-swish.png') });
 
   const telemetry = await hostPage.evaluate(() => {

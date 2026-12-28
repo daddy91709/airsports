@@ -2983,13 +2983,14 @@ async function bootstrap(): Promise<void> {
         hudDirty = true;
         if (ev.type === 'BALL_SHOT') {
           audio.playBasketballShoot();
+        } else if (ev.type === 'RIM_BOUNCE' || ev.type === 'BACKBOARD_HIT') {
+          audio.playRimClank();
         } else if (ev.type === 'BASKET_SCORED') {
           const isMoney = ev.outcome.kind === 'money';
           audio.playSwish(isMoney);
           basketballScene.triggerSwishEffect(isMoney);
           sendHapticToActive('strike');
         } else if (ev.type === 'SHOT_MISSED') {
-          audio.playRimClank();
           sendHapticToActive('gutter');
         } else if (ev.type === 'GAME_OVER') {
           awardBasketballWins(bSnap);

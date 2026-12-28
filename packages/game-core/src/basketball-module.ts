@@ -17,7 +17,11 @@ export const BASKETBALL_CONSTANTS = {
   IDEAL_POWER: 0.72,
   GRAB_DURATION_S: 0.28,
   FLIGHT_DURATION_S: 0.86,
-  RESULT_PAUSE_S: 0.95,
+  RESULT_PAUSE_S: 0.72,
+  RIM_RADIUS: 0.25,
+  RIM_TUBE_RADIUS: 0.022,
+  BACKBOARD_PLANE_Z: -4.56,
+  GRAVITY: 9.81,
 } as const;
 
 export interface BasketballSpotDef {
@@ -153,6 +157,7 @@ export interface BasketballSnapshot {
   powerPreview: number;
   ballPos: { x: number; y: number; z: number };
   ballRotX: number;
+  ballVisible: boolean;
   lastCallout: string | null;
   lastOutcome: ShotOutcome | null;
   isGameFinished: boolean;
@@ -171,6 +176,8 @@ export type BasketballEvent =
   | { type: 'MONEY_RACK_SELECTED'; playerId: string; rackIndex: number }
   | { type: 'BALL_GRABBED'; playerId: string; isMoneyBall: boolean }
   | { type: 'BALL_SHOT'; playerId: string; isMoneyBall: boolean }
+  | { type: 'RIM_BOUNCE'; playerId: string }
+  | { type: 'BACKBOARD_HIT'; playerId: string }
   | { type: 'BASKET_SCORED'; playerId: string; outcome: ShotOutcome }
   | { type: 'SHOT_MISSED'; playerId: string; outcome: ShotOutcome }
   | { type: 'GAME_OVER'; winnerPlayerId: string; players: BasketballPlayerSnapshot[] };
@@ -197,10 +204,16 @@ export class BasketballSportModule
   private aimAngleRad = 0;
   private powerPreview = 0;
   private ballPos: { x: number; y: number; z: number } = { x: -3.6, y: 1.48, z: -2.9 };
+  private ballVel: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 };
   private ballRotX = 0;
+  private ballVisible = false;
+  private flightElapsed = 0;
+  private hitRim = false;
+  private hitBackboard = false;
+  private scored = false;
+  private rimSoundCooldown = 0;
+  private physicsAccum = 0;
 
-  private startPos: { x: number; y: number; z: number } = { x: -3.6, y: 1.48, z: -2.9 };
-  private pendingOutcome: ShotOutcome | null = null;
   private lastOutcome: ShotOutcome | null = null;
   private lastCallout: string | null = null;
   private events: BasketballEvent[] = [];
@@ -235,7 +248,14 @@ export class BasketballSportModule
     this.rackBallsRemaining = [3, 3, 3, 3, 3];
     this.aimAngleRad = 0;
     this.powerPreview = 0;
-    this.pendingOutcome = null;
+    this.ballVel = { x: 0, y: 0, z: 0 };
+    this.ballVisible = false;
+    this.flightElapsed = 0;
+    this.hitRim = false;
+    this.hitBackboard = false;
+    this.scored = false;
+    this.rimSoundCooldown = 0;
+    this.physicsAccum = 0;
     this.lastOutcome = null;
     this.lastCallout = null;
     this.events = [];
@@ -264,7 +284,7 @@ export class BasketballSportModule
   private parkBallAtSpot(): void {
     const s = BASKETBALL_SPOTS[this.spotIndex]!;
     this.ballPos = { x: s.x, y: BASKETBALL_CONSTANTS.RELEASE_Y, z: s.z };
-    this.startPos = { ...this.ballPos };
+    this.ballVel = { x: 0, y: 0, z: 0 };
   }
 
   public applyInput(input: BasketballInput): void {
@@ -305,6 +325,7 @@ export class BasketballSportModule
       this.phase = 'grabbing';
       this.phaseTimer = 0;
       this.grabProgress = 0;
+      this.ballVisible = true;
       this.events.push({
         type: 'BALL_GRABBED',
         playerId: active.playerId,
@@ -320,6 +341,7 @@ export class BasketballSportModule
       );
       this.powerPreview = 0;
       this.grabProgress = 0;
+      this.ballVisible = false;
       this.phase = 'ready';
       this.phaseTimer = 0;
       return;
@@ -345,13 +367,187 @@ export class BasketballSportModule
       }
 
       const isMoney = this.isCurrentBallMoney();
-      this.pendingOutcome = evaluateBasketballShot(input.shot, isMoney);
       this.parkBallAtSpot();
+
+      // Compute true 3D ballistic launch velocity from spot -> hoop rotated by live aimAngleRad!
+      const spot = BASKETBALL_SPOTS[this.spotIndex]!;
+      const dx = BASKETBALL_CONSTANTS.HOOP_X - spot.x;
+      const dz = BASKETBALL_CONSTANTS.HOOP_Z - spot.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const fx = dx / dist;
+      const fz = dz / dist;
+      const cosA = Math.cos(input.shot.aimAngleRad);
+      const sinA = Math.sin(input.shot.aimAngleRad);
+      const dirX = fx * cosA - fz * sinA;
+      const dirZ = fx * sinA + fz * cosA;
+
+      const tIdeal = 1.02;
+      const vHorizIdeal = dist / tIdeal;
+      const vyIdeal =
+        (BASKETBALL_CONSTANTS.HOOP_Y -
+          BASKETBALL_CONSTANTS.RELEASE_Y +
+          0.5 * BASKETBALL_CONSTANTS.GRAVITY * tIdeal * tIdeal) /
+        tIdeal;
+      const dp = input.shot.power - BASKETBALL_CONSTANTS.IDEAL_POWER;
+      const hScale = 1 + dp * 0.82;
+      const vScale = 1 + dp * 0.4;
+
+      this.ballVel = {
+        x: dirX * vHorizIdeal * hScale,
+        y: vyIdeal * vScale,
+        z: dirZ * vHorizIdeal * hScale,
+      };
+      this.ballVisible = true;
+      this.flightElapsed = 0;
+      this.hitRim = false;
+      this.hitBackboard = false;
+      this.scored = false;
+      this.rimSoundCooldown = 0;
+      this.physicsAccum = 0;
       this.powerPreview = 0;
       this.grabProgress = 0;
       this.phase = 'flying';
       this.phaseTimer = 0;
       this.events.push({ type: 'BALL_SHOT', playerId: active.playerId, isMoneyBall: isMoney });
+    }
+  }
+
+  private stepBallPhysics(dt: number): void {
+    if (!this.ballVisible) return;
+    const active = this.players[this.activePlayerIndex];
+    const playerId = active?.playerId ?? '';
+    // Fixed 240Hz deterministic physics so 20 FPS TVs & 120 FPS monitors behave 100% identically!
+    const fixedDt = 1 / 240;
+    this.physicsAccum += dt;
+    const g = BASKETBALL_CONSTANTS.GRAVITY;
+    const rBall = BASKETBALL_CONSTANTS.BALL_RADIUS;
+    const rRim = BASKETBALL_CONSTANTS.RIM_RADIUS;
+    const rTube = BASKETBALL_CONSTANTS.RIM_TUBE_RADIUS;
+    const minRimDist = rBall + rTube;
+    const hoopX = BASKETBALL_CONSTANTS.HOOP_X;
+    const hoopY = BASKETBALL_CONSTANTS.HOOP_Y;
+    const hoopZ = BASKETBALL_CONSTANTS.HOOP_Z;
+    const zPlane = BASKETBALL_CONSTANTS.BACKBOARD_PLANE_Z;
+
+    while (this.physicsAccum >= fixedDt) {
+      this.physicsAccum -= fixedDt;
+      const subDt = fixedDt;
+      this.rimSoundCooldown = Math.max(0, this.rimSoundCooldown - subDt);
+      const prevY = this.ballPos.y;
+      const prevZ = this.ballPos.z;
+
+      this.ballVel.y -= g * subDt;
+      this.ballPos.x += this.ballVel.x * subDt;
+      this.ballPos.y += this.ballVel.y * subDt;
+      this.ballPos.z += this.ballVel.z * subDt;
+      this.ballRotX -= subDt * (8 + Math.hypot(this.ballVel.x, this.ballVel.z));
+
+      // 1. Backboard collision (generous streetball backboard plane!)
+      if (
+        Math.abs(this.ballPos.x) <= 0.95 &&
+        this.ballPos.y >= 2.85 &&
+        this.ballPos.y <= 4.05 &&
+        this.ballPos.z - rBall < zPlane &&
+        prevZ - rBall >= zPlane - 0.2 &&
+        this.ballVel.z < 0
+      ) {
+        this.ballPos.z = zPlane + rBall;
+        this.ballVel.z = -this.ballVel.z * 0.34;
+        this.ballVel.x *= 0.82;
+        this.ballVel.y *= 0.86;
+        if ((!this.hitBackboard || this.rimSoundCooldown <= 0) && playerId) {
+          this.events.push({ type: 'BACKBOARD_HIT', playerId });
+          this.rimSoundCooldown = 0.1;
+        }
+        this.hitBackboard = true;
+      }
+
+      // 2. Circular Iron Rim Torus collision (skipped once ball passes through net!)
+      if (!this.scored) {
+        const rx = this.ballPos.x - hoopX;
+        const rz = this.ballPos.z - hoopZ;
+        const rDist = Math.hypot(rx, rz);
+        if (rDist > 0.001) {
+          const cx = hoopX + (rx / rDist) * rRim;
+          const cz = hoopZ + (rz / rDist) * rRim;
+          const nx = this.ballPos.x - cx;
+          const ny = this.ballPos.y - hoopY;
+          const nz = this.ballPos.z - cz;
+          const d = Math.hypot(nx, ny, nz);
+          if (d < minRimDist && d > 0.0001) {
+            const unx = nx / d;
+            const uny = ny / d;
+            const unz = nz / d;
+            this.ballPos.x = cx + unx * minRimDist;
+            this.ballPos.y = hoopY + uny * minRimDist;
+            this.ballPos.z = cz + unz * minRimDist;
+            const vn = this.ballVel.x * unx + this.ballVel.y * uny + this.ballVel.z * unz;
+            if (vn < 0) {
+              const e = 0.62;
+              // Decompose velocity into normal + tangential for realistic rim spin/bounce damping
+              const tx = this.ballVel.x - vn * unx;
+              const ty = this.ballVel.y - vn * uny;
+              const tz = this.ballVel.z - vn * unz;
+              this.ballVel.x = tx * 0.88 - vn * e * unx;
+              this.ballVel.y = ty * 0.88 - vn * e * uny;
+              this.ballVel.z = tz * 0.88 - vn * e * unz;
+            }
+            this.hitRim = true;
+            if (this.rimSoundCooldown <= 0 && playerId) {
+              this.events.push({ type: 'RIM_BOUNCE', playerId });
+              this.rimSoundCooldown = 0.09;
+            }
+          }
+        }
+      }
+
+      // 3. Scoring cylinder check (ball falling cleanly downward through hoop plane!)
+      if (!this.scored && prevY >= hoopY && this.ballPos.y < hoopY && this.ballVel.y < 0) {
+        const rDist = Math.hypot(this.ballPos.x - hoopX, this.ballPos.z - hoopZ);
+        if (rDist <= rRim - 0.02) {
+          this.scored = true;
+          this.ballVel.x *= 0.22;
+          this.ballVel.z *= 0.22;
+          this.ballVel.y = Math.max(this.ballVel.y * 0.65, -3.5);
+          const isMoney = this.isCurrentBallMoney();
+          const kind: ShotOutcomeKind = isMoney ? 'money' : this.hitBackboard ? 'bank' : 'swish';
+          const callout = isMoney
+            ? this.hitBackboard
+              ? 'BANK MONEY! +2'
+              : 'MONEY BALL! +2'
+            : this.hitBackboard
+              ? 'BANK SHOT! +1'
+              : this.hitRim
+                ? 'RIM IN! +1'
+                : 'SWISH! +1';
+          this.finishShot({
+            made: true,
+            points: isMoney ? 2 : 1,
+            kind,
+            callout,
+            landX: this.ballPos.x,
+            landZ: this.ballPos.z,
+          });
+        }
+      }
+
+      // 4. Floor touch -> eliminate ball immediately to save rendering resources!
+      if (this.ballPos.y <= rBall) {
+        this.ballPos.y = rBall;
+        this.ballVisible = false;
+        if (!this.scored && this.phase === 'flying') {
+          const hitMetal = this.hitRim || this.hitBackboard;
+          this.finishShot({
+            made: false,
+            points: 0,
+            kind: hitMetal ? 'rim_out' : 'airball',
+            callout: hitMetal ? 'RIM OUT!' : 'AIRBALL!',
+            landX: this.ballPos.x,
+            landZ: this.ballPos.z,
+          });
+        }
+        return;
+      }
     }
   }
 
@@ -371,33 +567,33 @@ export class BasketballSportModule
     }
 
     if (this.phase === 'flying') {
-      this.phaseTimer += dt;
-      const u = clamp(this.phaseTimer / BASKETBALL_CONSTANTS.FLIGHT_DURATION_S, 0, 1);
-      const out = this.pendingOutcome!;
-      const peakH = out.kind === 'bank' ? 4.35 : 4.55;
-      const baseH = this.startPos.y + (BASKETBALL_CONSTANTS.HOOP_Y - this.startPos.y) * u;
-      const arcLift = 4 * u * (1 - u) * (peakH - (this.startPos.y + BASKETBALL_CONSTANTS.HOOP_Y) / 2);
-
-      this.ballPos = {
-        x: this.startPos.x + (out.landX - this.startPos.x) * u,
-        y: baseH + arcLift,
-        z: this.startPos.z + (out.landZ - this.startPos.z) * u,
-      };
-      this.ballRotX -= dt * 11;
-
-      if (u >= 1) {
-        this.finishShot(out);
+      this.flightElapsed += dt;
+      this.stepBallPhysics(dt);
+      if (this.phase === 'flying' && this.flightElapsed >= 2.8) {
+        this.ballVisible = false;
+        const hitMetal = this.hitRim || this.hitBackboard;
+        this.finishShot({
+          made: false,
+          points: 0,
+          kind: hitMetal ? 'rim_out' : 'airball',
+          callout: hitMetal ? 'RIM OUT!' : 'AIRBALL!',
+          landX: this.ballPos.x,
+          landZ: this.ballPos.z,
+        });
       }
       return;
     }
 
     if (this.phase === 'result') {
-      this.phaseTimer += dt;
-      // Drop ball gracefully beneath hoop if made
-      if (this.lastOutcome?.made) {
-        this.ballPos.y = Math.max(0.14, this.ballPos.y - dt * 3.8);
+      // Let ball continue bouncing/falling under gravity until it hits the floor & disappears!
+      if (this.ballVisible) {
+        this.stepBallPhysics(dt);
       }
-      if (this.phaseTimer >= BASKETBALL_CONSTANTS.RESULT_PAUSE_S) {
+      this.phaseTimer += dt;
+      if (this.phaseTimer >= BASKETBALL_CONSTANTS.RESULT_PAUSE_S && !this.ballVisible) {
+        this.advanceAfterShot();
+      } else if (this.phaseTimer >= 1.8) {
+        this.ballVisible = false;
         this.advanceAfterShot();
       }
     }
@@ -420,7 +616,6 @@ export class BasketballSportModule
     }
     this.lastOutcome = out;
     this.lastCallout = out.callout;
-    this.pendingOutcome = null;
     this.phase = 'result';
     this.phaseTimer = 0;
   }
@@ -428,6 +623,7 @@ export class BasketballSportModule
   private advanceAfterShot(): void {
     this.phaseTimer = 0;
     this.grabProgress = 0;
+    this.ballVisible = false;
     if (this.ballInRack < BASKETBALL_CONSTANTS.BALLS_PER_RACK) {
       this.ballInRack++;
       this.phase = 'ready';
@@ -484,6 +680,7 @@ export class BasketballSportModule
       powerPreview: this.powerPreview,
       ballPos: { ...this.ballPos },
       ballRotX: this.ballRotX,
+      ballVisible: this.ballVisible,
       lastCallout: this.lastCallout,
       lastOutcome: this.lastOutcome,
       isGameFinished: this.phase === 'game_over',

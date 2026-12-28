@@ -162,7 +162,13 @@ export class BasketballScene {
     // 4. Stocked rack balls across all 5 rolling carts (2 InstancedMeshes!)
     const rackBallGeo = new THREE.SphereGeometry(BASKETBALL_CONSTANTS.BALL_RADIUS, 10, 8);
     const regularMat = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.46, metalness: 0.06 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.2, metalness: 0.72 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.28,
+      roughness: 0.24,
+      metalness: 0.28,
+    });
     this.regularRackBalls = new THREE.InstancedMesh(rackBallGeo, regularMat, 15);
     this.regularRackBalls.frustumCulled = false;
     this.moneyRackBalls = new THREE.InstancedMesh(rackBallGeo, goldMat, 15);
@@ -374,7 +380,10 @@ export class BasketballScene {
       const rack = BASKETBALL_RACK_LAYOUT[r]!;
       const rem = snap.rackBallsRemaining[r] ?? 0;
       const isMoneyCart = highlightMoneyRack === r;
-      for (let b = 0; b < rem; b++) {
+      // Consume balls from the front (0 -> 1 -> 2) so the Golden Money Ball in slot 2
+      // stays clearly visible on every regular rack until Ball 3 is actually picked up!
+      const startSlot = BASKETBALL_CONSTANTS.BALLS_PER_RACK - rem;
+      for (let b = startSlot; b < BASKETBALL_CONSTANTS.BALLS_PER_RACK; b++) {
         const slot = rack.ballSlots[b]!;
         this.tmpPos.set(slot.x, slot.y, slot.z);
         this.tmpMat.compose(this.tmpPos, showScale, this.tmpScale.set(1, 1, 1));
@@ -416,13 +425,16 @@ export class BasketballScene {
       this.heroBodyMesh.geometry = this.charCache.getGeometry(desiredChar);
     }
 
-    // Active ball material: gleaming gold for Money Ball!
+    // Active ball material: bright gleaming gold for Money Ball!
     if (snap.isMoneyBall) {
-      this.ballMat.color.set('#facc15');
-      this.ballMat.metalness = 0.72;
-      this.ballMat.roughness = 0.2;
+      this.ballMat.color.set('#fde047');
+      this.ballMat.emissive.set('#f59e0b');
+      this.ballMat.emissiveIntensity = 0.28;
+      this.ballMat.metalness = 0.28;
+      this.ballMat.roughness = 0.24;
     } else {
       this.ballMat.color.set('#f97316');
+      this.ballMat.emissiveIntensity = 0;
       this.ballMat.metalness = 0.08;
       this.ballMat.roughness = 0.42;
     }
@@ -481,8 +493,8 @@ export class BasketballScene {
     this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
     this.writeHeroShared(this.heroPose);
 
-    // Active ball visibility & smooth cart -> hands -> flight motion
-    if (snap.phase === 'pick_money_rack' || snap.phase === 'ready') {
+    // Active ball visibility & smooth cart -> hands -> ballistic bounce flight -> floor removal!
+    if (!snap.ballVisible || snap.phase === 'pick_money_rack' || snap.phase === 'ready') {
       this.ballMesh.visible = false;
     } else if (snap.phase === 'grabbing') {
       this.ballMesh.visible = true;

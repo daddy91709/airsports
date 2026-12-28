@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BASKETBALL_CONSTANTS,
   BasketballSportModule,
   evaluateBasketballShot,
 } from './basketball-module.js';
 
-describe('Basketball 3-point shootout, Money Rack & Grab mechanics', () => {
+describe('Basketball 3-point shootout, Money Rack, Grab & 3D Rim/Backboard Physics', () => {
   it('awards 1 pt for swish/bank, 2 pts for Golden Money Ball, 0 for rim-out/airball', () => {
     expect(
       evaluateBasketballShot({ aimAngleRad: 0, power: 0.72, arc: 0.7, source: 'keyboard', clientTimestampMs: 0 }, false),
@@ -33,6 +32,7 @@ describe('Basketball 3-point shootout, Money Rack & Grab mechanics', () => {
       ],
     });
     expect(bb.getSnapshot().phase).toBe('pick_money_rack');
+    expect(bb.getSnapshot().ballVisible).toBe(false);
     expect(bb.getSnapshot().rackBallsRemaining).toEqual([3, 3, 3, 3, 3]);
 
     // Hover & select Rack 0 (Left Corner) as ALL-GOLD Money Rack
@@ -46,14 +46,16 @@ describe('Basketball 3-point shootout, Money Rack & Grab mechanics', () => {
     // Grab -> grabbing -> holding -> drop restores cart ball cleanly
     bb.applyInput({ type: 'GRAB_BALL' });
     expect(bb.getSnapshot().phase).toBe('grabbing');
+    expect(bb.getSnapshot().ballVisible).toBe(true);
     expect(bb.getSnapshot().rackBallsRemaining[0]).toBe(2);
     for (let s = 0; s < 20; s++) bb.step(1 / 60);
     expect(bb.getSnapshot().phase).toBe('holding');
     bb.applyInput({ type: 'DROP_BALL' });
     expect(bb.getSnapshot().phase).toBe('ready');
+    expect(bb.getSnapshot().ballVisible).toBe(false);
     expect(bb.getSnapshot().rackBallsRemaining[0]).toBe(3);
 
-    // Shoot all 3 Golden Money Balls on Rack 0 -> 2 + 2 + 2 = 6 pts!
+    // Shoot all 3 Golden Money Balls on Rack 0 -> 2 + 2 + 2 = 6 pts, disappearing on floor touch!
     for (let b = 0; b < 3; b++) {
       bb.applyInput({ type: 'GRAB_BALL' });
       for (let s = 0; s < 20; s++) bb.step(1 / 60);
@@ -61,7 +63,14 @@ describe('Basketball 3-point shootout, Money Rack & Grab mechanics', () => {
         type: 'BASKETBALL_SHOT',
         shot: { aimAngleRad: 0, power: 0.72, arc: 0.7, source: 'keyboard', clientTimestampMs: b * 1000 },
       });
-      for (let s = 0; s < 140; s++) bb.step(1 / 60);
+      let sawBallHiddenAfterFloor = false;
+      for (let s = 0; s < 220; s++) {
+        bb.step(1 / 60);
+        const cur = bb.getSnapshot();
+        if (cur.phase === 'result' && !cur.ballVisible) sawBallHiddenAfterFloor = true;
+        if (cur.phase === 'ready') break;
+      }
+      expect(sawBallHiddenAfterFloor).toBe(true);
     }
     expect(bb.getSnapshot().spotIndex).toBe(1);
     expect(bb.getSnapshot().rackBallsRemaining[0]).toBe(0);
@@ -73,13 +82,96 @@ describe('Basketball 3-point shootout, Money Rack & Grab mechanics', () => {
         type: 'BASKETBALL_SHOT',
         shot: { aimAngleRad: 0, power: 0.72, arc: 0.7, source: 'keyboard', clientTimestampMs: 4000 + b * 1000 },
       });
-      for (let s = 0; s < 140; s++) bb.step(1 / 60);
+      for (let s = 0; s < 220; s++) {
+        bb.step(1 / 60);
+        if (bb.getSnapshot().phase === 'ready') break;
+      }
     }
     const snap = bb.getSnapshot();
     expect(snap.spotIndex).toBe(2);
     expect(snap.ballInRack).toBe(1);
     expect(snap.players[0]!.rackScores[1]).toBe(4);
     expect(snap.players[0]!.totalScore).toBe(10);
+    bb.dispose();
+  });
+
+  it('bounces dynamically off the iron rim on rim-out, hits backboard on bank shots, and eliminates ball on floor touch', async () => {
+    const bb = new BasketballSportModule();
+    await bb.init({ players: [{ playerId: 'p1', name: 'Luca' }] });
+    bb.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: 4 });
+    bb.drainEvents();
+
+    // 1. Rim-out shot from Left Corner (aim 0.068, power 0.70)
+    bb.applyInput({
+      type: 'BASKETBALL_SHOT',
+      shot: { aimAngleRad: 0.068, power: 0.7, arc: 0.7, source: 'keyboard', clientTimestampMs: 0 },
+    });
+    const rimEvents: string[] = [];
+    let rimPosAfterBounce = { x: 0, y: 0, z: 0 };
+    let sawRim = false;
+    let movedAfterRim = false;
+    let disappearedOnFloor = false;
+
+    for (let s = 0; s < 240; s++) {
+      bb.step(1 / 60);
+      const evs = bb.drainEvents().map((e) => e.type);
+      rimEvents.push(...evs);
+      const cur = bb.getSnapshot();
+      if (evs.includes('RIM_BOUNCE') && !sawRim) {
+        sawRim = true;
+        rimPosAfterBounce = { ...cur.ballPos };
+      } else if (sawRim && cur.ballVisible) {
+        const dist = Math.hypot(
+          cur.ballPos.x - rimPosAfterBounce.x,
+          cur.ballPos.y - rimPosAfterBounce.y,
+          cur.ballPos.z - rimPosAfterBounce.z,
+        );
+        if (dist > 0.35) movedAfterRim = true;
+      }
+      if (cur.phase === 'result' && !cur.ballVisible) {
+        disappearedOnFloor = true;
+      }
+      if (cur.phase === 'ready') break;
+    }
+
+    expect(rimEvents).toContain('RIM_BOUNCE');
+    expect(rimEvents).toContain('SHOT_MISSED');
+    expect(movedAfterRim).toBe(true); // Ball actively bounces instead of freezing in air!
+    expect(disappearedOnFloor).toBe(true); // Ball removed on floor touch!
+    expect(bb.getSnapshot().lastCallout).toBe('RIM OUT!');
+
+    // 2. Bank shot off backboard at Top of Key (spotIndex = 2, aim 0, power 0.87)
+    bb.applyInput({ type: 'RESET_GAME' });
+    bb.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: 4 });
+    // Advance through Spot 0 and Spot 1 to reach Top of Key (Spot 2)
+    for (let r = 0; r < 2; r++) {
+      for (let b = 0; b < 3; b++) {
+        bb.applyInput({
+          type: 'BASKETBALL_SHOT',
+          shot: { aimAngleRad: 0, power: 0.72, arc: 0.7, source: 'keyboard', clientTimestampMs: r * 5000 + b * 1000 },
+        });
+        for (let s = 0; s < 240; s++) {
+          bb.step(1 / 60);
+          if (bb.getSnapshot().phase === 'ready') break;
+        }
+      }
+    }
+    expect(bb.getSnapshot().spotIndex).toBe(2);
+    bb.drainEvents();
+
+    bb.applyInput({
+      type: 'BASKETBALL_SHOT',
+      shot: { aimAngleRad: 0, power: 0.87, arc: 0.7, source: 'keyboard', clientTimestampMs: 12000 },
+    });
+    const bankEvents: string[] = [];
+    for (let s = 0; s < 240; s++) {
+      bb.step(1 / 60);
+      bankEvents.push(...bb.drainEvents().map((e) => e.type));
+      if (bb.getSnapshot().phase === 'ready') break;
+    }
+    expect(bankEvents).toContain('BACKBOARD_HIT');
+    expect(bankEvents).toContain('BASKET_SCORED');
+    expect(bb.getSnapshot().lastCallout).toBe('BANK SHOT! +1');
     bb.dispose();
   });
 });
