@@ -16,3 +16,4 @@ export * from './curling-module.js';
 export * from './frisbee-module.js';
 export * from './boxing-module.js';
 export * from './pingpong-module.js';
+export * from './shuffleboard-module.js';

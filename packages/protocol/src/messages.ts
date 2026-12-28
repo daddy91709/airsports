@@ -166,6 +166,13 @@ export interface PingPongStrokePayload {
   clientTimestampMs: number;
 }
 
+export interface ShuffleboardSlidePayload {
+  aimAngleRad: number;
+  power: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -292,6 +299,12 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       stroke: PingPongStrokePayload;
+    }
+  | {
+      type: 'SHUFFLEBOARD_SLIDE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      slide: ShuffleboardSlidePayload;
     }
   | {
       type: 'UI_ACTION';
@@ -569,6 +582,7 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'FRISBEE_THROW',
   'BOXING_ACTION',
   'PINGPONG_STROKE',
+  'SHUFFLEBOARD_SLIDE',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

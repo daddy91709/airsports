@@ -13,6 +13,7 @@ import {
   FrisbeeSportModule,
   GolfSportModule,
   PingPongSportModule,
+  ShuffleboardSportModule,
   HUB_COUNTDOWN_SECONDS,
   computePartyLeaderboard,
   evaluateBriefingReady,
@@ -30,6 +31,7 @@ import {
   type FrisbeeSnapshot,
   type GolfSnapshot,
   type PingPongSnapshot,
+  type ShuffleboardSnapshot,
 } from '@airsports/game-core';
 import {
   DEFAULT_PORTS,
@@ -47,6 +49,7 @@ import {
   type FrisbeeThrowPayload,
   type GolfPuttPayload,
   type PingPongStrokePayload,
+  type ShuffleboardSlidePayload,
   type HostMode,
   type MinigameId,
   type MinigameSpec,
@@ -70,6 +73,7 @@ import { DartsScene } from './scene/DartsScene.js';
 import { FrisbeeScene } from './scene/FrisbeeScene.js';
 import { GolfScene } from './scene/GolfScene.js';
 import { PingPongScene } from './scene/PingPongScene.js';
+import { ShuffleboardScene } from './scene/ShuffleboardScene.js';
 import { App, type HostHudState } from './ui/App.js';
 import type { HubPointerView } from './ui/PartyHub.js';
 
@@ -147,6 +151,7 @@ async function bootstrap(): Promise<void> {
   const frisbeeGame = new FrisbeeSportModule();
   const boxingGame = new BoxingSportModule();
   const pingpongGame = new PingPongSportModule();
+  const shuffleboardGame = new ShuffleboardSportModule();
   await game.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await golfGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
@@ -158,6 +163,7 @@ async function bootstrap(): Promise<void> {
   await frisbeeGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await boxingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await pingpongGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await shuffleboardGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const sharedRenderer = new THREE.WebGLRenderer({
@@ -189,6 +195,7 @@ async function bootstrap(): Promise<void> {
   const frisbeeScene = new FrisbeeScene(sharedRenderer, canvasRoot, charCache);
   const boxingScene = new BoxingScene(sharedRenderer, canvasRoot, charCache);
   const pingpongScene = new PingPongScene(sharedRenderer, canvasRoot, charCache);
+  const shuffleboardScene = new ShuffleboardScene(sharedRenderer, canvasRoot, charCache);
 
   window.addEventListener('resize', () => {
     const w = canvasRoot.clientWidth || window.innerWidth;
@@ -204,6 +211,7 @@ async function bootstrap(): Promise<void> {
     frisbeeScene.resize(w, h);
     boxingScene.resize(w, h);
     pingpongScene.resize(w, h);
+    shuffleboardScene.resize(w, h);
   });
 
   const signalingUrl = resolveSignalingUrl();
@@ -230,7 +238,9 @@ async function bootstrap(): Promise<void> {
                       ? 'boxing'
                       : initialSportParam === 'pingpong'
                         ? 'pingpong'
-                        : 'bowling';
+                        : initialSportParam === 'shuffleboard'
+                          ? 'shuffleboard'
+                          : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -260,6 +270,7 @@ async function bootstrap(): Promise<void> {
     frisbeeSnapshot: frisbeeGame.getSnapshot(),
     boxingSnapshot: boxingGame.getSnapshot(),
     pingpongSnapshot: pingpongGame.getSnapshot(),
+    shuffleboardSnapshot: shuffleboardGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -370,6 +381,7 @@ async function bootstrap(): Promise<void> {
     frisbeeScene.setLeaderPlayerId(leaderPlayerId);
     boxingScene.setLeaderPlayerId(leaderPlayerId);
     pingpongScene.setLeaderPlayerId(leaderPlayerId);
+    shuffleboardScene.setLeaderPlayerId(leaderPlayerId);
   };
 
   const recomputeVotesAndCountdown = () => {
@@ -530,6 +542,9 @@ async function bootstrap(): Promise<void> {
     } else if (gameId === 'pingpong') {
       pingpongGame.reset({ players: roster });
       hudState.pingpongSnapshot = pingpongGame.getSnapshot();
+    } else if (gameId === 'shuffleboard') {
+      shuffleboardGame.reset({ players: roster });
+      hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
     } else {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -670,6 +685,9 @@ async function bootstrap(): Promise<void> {
       const pp = pingpongGame.getSnapshot();
       return pp.players.some((p) => p.playerId === playerId) || pp.players[1].isAi;
     }
+    if (hudState.activeGameId === 'shuffleboard') {
+      return playerId === shuffleboardGame.getSnapshot().activePlayerId;
+    }
     return playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -695,6 +713,35 @@ async function bootstrap(): Promise<void> {
     } else {
       transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     }
+  };
+
+  const pushShuffleboardTurnStateToPeer = (playerId: string, sSnap: ShuffleboardSnapshot) => {
+    const active = sSnap.players[sSnap.activePlayerIndex];
+    if (!active) return;
+    const isMyTurn = playerId === active.playerId;
+    const myScore = sSnap.players.find((pl) => pl.playerId === playerId);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'shuffleboard',
+      activePlayerId: active.playerId,
+      activePlayerName: active.name,
+      frame: sSnap.round,
+      roll: active.pucksLeft,
+      canThrow: hudState.mode === 'game' && sSnap.phase === 'aiming' && isMyTurn,
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : sSnap.phase === 'game_over'
+            ? 'game_over'
+            : sSnap.phase === 'aiming'
+              ? 'aiming'
+              : sSnap.phase === 'sliding'
+                ? 'rolling'
+                : 'resetting',
+      totalScore: myScore?.totalScore ?? 0,
+      lastCallout: sSnap.lastCallout ?? undefined,
+    });
   };
 
   const pushPingPongTurnStateToPeer = (playerId: string, ppSnap: PingPongSnapshot) => {
@@ -1023,6 +1070,10 @@ async function bootstrap(): Promise<void> {
       pushPingPongTurnStateToPeer(playerId, pingpongGame.getSnapshot());
       return;
     }
+    if (hudState.activeGameId === 'shuffleboard') {
+      pushShuffleboardTurnStateToPeer(playerId, shuffleboardGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -1167,7 +1218,34 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'shuffleboard') {
+      const ss = shuffleboardGame.getSnapshot();
+      const active = ss.players[ss.activePlayerIndex];
+      if (!active) return;
+      const key = `shuffleboard:${hudState.mode}:${ss.round}:${ss.phase}:${active.playerId}:${active.pucksLeft}:${ss.lastCallout ?? ''}:${ss.players.map((p) => p.totalScore).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushShuffleboardTurnStateToPeer(peer.playerId, ss);
+      }
+      return;
+    }
     broadcastTurnState(game.getSnapshot());
+  };
+
+  const awardShuffleboardWins = (ss: ShuffleboardSnapshot) => {
+    if (matchWinAwarded || ss.players.length === 0) return;
+    matchWinAwarded = true;
+    const maxScore = Math.max(...ss.players.map((p) => p.totalScore));
+    for (const p of ss.players) {
+      if (p.totalScore === maxScore) {
+        winStore[p.playerId] ??= {};
+        winStore[p.playerId]!['shuffleboard'] = (winStore[p.playerId]!['shuffleboard'] ?? 0) + 1;
+      }
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const awardPingPongWins = (pp: PingPongSnapshot) => {
@@ -1561,6 +1639,20 @@ async function bootstrap(): Promise<void> {
         }
         hudState.pingpongSnapshot = pingpongGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'shuffleboard') {
+        if (shuffleboardGame.getSnapshot().pucks.length === 0 && shuffleboardGame.getSnapshot().round === 1) {
+          shuffleboardGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            shuffleboardGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
+      }
       if (game.getSnapshot().throwLog.length === 0) {
         game.reset({ players: buildRosterFromConnected(players) });
         hudState.snapshot = game.getSnapshot();
@@ -1666,6 +1758,14 @@ async function bootstrap(): Promise<void> {
           type: 'AIM_UPDATE',
           aimAngleRad: pose.aimYaw,
           tiltRad: pose.roll,
+          powerPreview: pose.swingProgress,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'shuffleboard') {
+        shuffleboardGame.applyInput({
+          type: 'AIM_UPDATE',
+          aimAngleRad: pose.aimYaw,
           powerPreview: pose.swingProgress,
         });
         return;
@@ -1794,6 +1894,11 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         pingpongGame.applyInput({ type: 'PINGPONG_STROKE', playerId, stroke: msg.stroke });
         hudDirty = true;
+      } else if (msg.type === 'SHUFFLEBOARD_SLIDE') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'shuffleboard' || !isActiveController(playerId)) return;
+        audio.unlock();
+        shuffleboardGame.applyInput({ type: 'SHUFFLEBOARD_SLIDE', slide: msg.slide });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !isActiveController(playerId)) return;
         audio.unlock();
@@ -1889,7 +1994,9 @@ async function bootstrap(): Promise<void> {
                               ? boxingGame.getSnapshot().phase === 'game_over'
                               : hudState.activeGameId === 'pingpong'
                                 ? pingpongGame.getSnapshot().phase === 'game_over'
-                                : snap.phase === 'game_over';
+                                : hudState.activeGameId === 'shuffleboard'
+                                  ? shuffleboardGame.getSnapshot().phase === 'game_over'
+                                  : snap.phase === 'game_over';
           if (!isOver && !isActiveController(playerId)) return;
           audio.unlock();
           matchWinAwarded = false;
@@ -1925,6 +2032,9 @@ async function bootstrap(): Promise<void> {
           } else if (hudState.activeGameId === 'pingpong') {
             pingpongGame.reset({ players: roster });
             hudState.pingpongSnapshot = pingpongGame.getSnapshot();
+          } else if (hudState.activeGameId === 'shuffleboard') {
+            shuffleboardGame.reset({ players: roster });
+            hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
           } else {
             game.applyInput({ type: 'RESET_GAME', players: roster });
           }
@@ -2085,6 +2195,16 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
       return;
     }
+    if (hudState.activeGameId === 'shuffleboard') {
+      const ss = shuffleboardGame.getSnapshot();
+      if (ss.phase !== 'aiming') return;
+      shuffleboardGame.applyInput({
+        type: 'SHUFFLEBOARD_SLIDE',
+        slide: { aimAngleRad: ss.aimAngleRad, power: clamp(powerNorm, 0.3, 1), source: 'keyboard', clientTimestampMs: performance.now() },
+      });
+      hudDirty = true;
+      return;
+    }
     const snap = game.getSnapshot();
     if (snap.phase !== 'aiming') return;
     const speedMps = clamp(4.6 + powerNorm * 6.2, 4.6, 10.8);
@@ -2175,6 +2295,9 @@ async function bootstrap(): Promise<void> {
       } else if (hudState.activeGameId === 'pingpong') {
         pingpongGame.reset({ players: roster });
         hudState.pingpongSnapshot = pingpongGame.getSnapshot();
+      } else if (hudState.activeGameId === 'shuffleboard') {
+        shuffleboardGame.reset({ players: roster });
+        hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
       } else {
         game.applyInput({ type: 'RESET_GAME', players: roster });
       }
@@ -2911,6 +3034,41 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (activeSceneSport === 'shuffleboard' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      if (hudState.mode === 'game') {
+        shuffleboardGame.step(dt);
+      }
+      const sSnap = shuffleboardGame.getSnapshot();
+      hudState.shuffleboardSnapshot = sSnap;
+      for (const ev of shuffleboardGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'PUCK_SLID') {
+          audio.playLaunch();
+        } else if (ev.type === 'PUCK_CLACK') {
+          audio.playStoneClack(ev.impulse);
+          sendHapticToActive('pin_hit');
+        } else if (ev.type === 'PUCK_GUTTER') {
+          audio.playGutter();
+        } else if (ev.type === 'ROUND_SCORED') {
+          audio.playSpare();
+          shuffleboardScene.triggerCheer();
+        } else if (ev.type === 'GAME_OVER') {
+          awardShuffleboardWins(sSnap);
+        }
+      }
+      shuffleboardScene.update(sSnap, dt);
+      broadcastActiveTurnState();
+      hudRefreshAccum += dt;
+      if (hudDirty || hudRefreshAccum >= 0.25) {
+        hudRefreshAccum = 0;
+        hudDirty = false;
+        hudState.telemetry = shuffleboardScene.getTelemetry();
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+      }
+      requestAnimationFrame(tick);
+      return;
+    }
+
     if (hudState.mode === 'game') {
       game.step(dt);
     }
@@ -3043,7 +3201,10 @@ async function bootstrap(): Promise<void> {
                         ? boxingScene.getTelemetry()
                         : hudState.activeGameId === 'pingpong'
                           ? pingpongScene.getTelemetry()
-                          : scene.getRenderTelemetry(),
+                          : hudState.activeGameId === 'shuffleboard'
+                            ? shuffleboardScene.getTelemetry()
+                            : scene.getRenderTelemetry(),
+    getShuffleboardSnapshot: () => shuffleboardGame.getSnapshot(),
     getPingPongSnapshot: () => pingpongGame.getSnapshot(),
     getBoxingSnapshot: () => boxingGame.getSnapshot(),
     getFrisbeeSnapshot: () => frisbeeGame.getSnapshot(),

@@ -321,7 +321,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     id: 'shuffleboard',
     name: 'Shuffleboard',
     emoji: '🪙',
-    playable: false,
+    playable: true,
     tagline: 'Glide to the 10-zone',
     accentHex: '#c084fc',
     bgFrom: '#9333ea',

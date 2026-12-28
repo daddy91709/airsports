@@ -17,6 +17,7 @@ import {
   type FrisbeeThrowPayload,
   type GolfPuttPayload,
   type PingPongStrokePayload,
+  type ShuffleboardSlidePayload,
   type HostMode,
   type MinigameId,
   type ThemeColorId,
@@ -502,6 +503,8 @@ const transport = new ControllerTransport({
           boxingEngine.reset();
         } else if (msg.mode === 'game' && msg.activeGameId === 'pingpong') {
           pingpongEngine.reset();
+        } else if (msg.mode === 'game' && msg.activeGameId === 'shuffleboard') {
+          curlingEngine.recenter();
         }
         render();
       } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
@@ -973,6 +976,23 @@ function attachMotionListener(): void {
       return;
     }
 
+    if (state.hub.activeGameId === 'shuffleboard') {
+      const so = curlingEngine.processRawSample(sample, false);
+      state.aimYaw = so.aimAngleRad;
+      state.swingProgress = so.powerPreview;
+      if (so.throwPayload && state.canThrow) {
+        haptics.trigger('release');
+        state.holding = false;
+        transport.sendCtrl({
+          type: 'SHUFFLEBOARD_SLIDE',
+          v: PROTOCOL_VERSION,
+          slide: { aimAngleRad: so.throwPayload.aimAngleRad, power: so.throwPayload.power, source: 'imu', clientTimestampMs: so.throwPayload.clientTimestampMs },
+        });
+      }
+      updateDynamicHud();
+      return;
+    }
+
     const out = motionEngine.processRawSample(sample);
     state.calibrated = out.calibrated;
     state.calProgress = out.calibrationProgress;
@@ -1370,6 +1390,29 @@ function updateDynamicHud(): void {
           state.inputMode === 'imu'
             ? 'Aim at rings • Hold to draw • Release to loose!'
             : 'Drag to aim • Hold ~1s to draw & lift to shoot!';
+      }
+    }
+    const calloutEl = document.getElementById('callout-text');
+    if (calloutEl) calloutEl.textContent = state.callout;
+    return;
+  }
+
+  if (state.hub.activeGameId === 'shuffleboard') {
+    const fVal = document.getElementById('stat-frame');
+    if (fVal) fVal.textContent = `Rd ${state.frame || 1}/2`;
+    const rVal = document.getElementById('stat-roll');
+    if (rVal) rVal.textContent = `${state.roll} left`;
+    const sVal = document.getElementById('stat-score');
+    if (sVal) sVal.textContent = String(state.totalScore);
+    const padBig = document.getElementById('pad-big');
+    const padHint = document.getElementById('pad-hint');
+    if (padBig && padHint) {
+      if (state.turnPhase === 'game_over') {
+        padBig.textContent = 'DECK DONE!';
+        padHint.textContent = `Score: ${state.totalScore} • Tap to Play Again`;
+      } else {
+        padBig.textContent = '🪙 SLIDE PUCK!';
+        padHint.textContent = 'Drag to aim & set glide weight, lift to slide!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2650,6 +2693,87 @@ function render(): void {
     return;
   }
 
+  if (state.hub.activeGameId === 'shuffleboard') {
+    root.innerHTML = `
+      <div class="screen">
+        ${topbarHtml}
+        <div class="hud-strip">
+          <div class="stat"><div class="k">Round</div><div id="stat-frame" class="v">Rd ${state.frame || 1}/2</div></div>
+          <div class="stat"><div class="k">Pucks</div><div id="stat-roll" class="v">${state.roll} left</div></div>
+          <div class="stat"><div class="k">Score</div><div id="stat-score" class="v">${state.totalScore}</div></div>
+        </div>
+        <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
+        <div id="shuffle-pad" class="pointer-pad" role="button" aria-label="Shuffleboard Slide Pad">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px;">🪙</div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">🪙 SLIDE PUCK!</div>
+          <div id="pad-hint" class="pad-hint">Drag to aim &amp; set glide weight, lift to slide!</div>
+        </div>
+        <div class="nudge-row" style="grid-template-columns:1fr;">
+          <button id="sh-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Switch to Touch Slide' : 'Switch to IMU Slide'}</button>
+        </div>
+      </div>
+    `;
+    bindExitButton();
+    document.getElementById('sh-mode-btn')?.addEventListener('click', async () => {
+      if (state.inputMode === 'imu') {
+        state.inputMode = 'touch';
+        saveUserPreferences({ inputMode: 'touch' });
+      } else if ((await requestMotionPermissionsIfNeeded()) === 'granted') {
+        state.inputMode = 'imu';
+        saveUserPreferences({ inputMode: 'imu' });
+        attachMotionListener();
+        curlingEngine.recenter();
+      }
+      render();
+    });
+    const sPad = document.getElementById('shuffle-pad');
+    if (sPad) {
+      let sx = 0;
+      let sy = 0;
+      let drag = false;
+      sPad.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        haptics.unlock();
+        if (state.turnPhase === 'game_over') {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (!state.canThrow) return;
+        sPad.setPointerCapture(ev.pointerId);
+        state.holding = true;
+        if (state.inputMode === 'touch') {
+          drag = true;
+          sx = ev.clientX;
+          sy = ev.clientY;
+          state.swingProgress = 0.69;
+        }
+      });
+      sPad.addEventListener('pointermove', (ev) => {
+        if (!drag || state.inputMode !== 'touch') return;
+        curlingEngine.setAimAngle(clamp(((ev.clientX - sx) / 220) * 0.22, -0.22, 0.22));
+        state.swingProgress = clamp(0.35 + Math.abs(sy - ev.clientY) / 260, 0.35, 1);
+      });
+      sPad.addEventListener('pointerup', () => {
+        state.holding = false;
+        if (drag && state.inputMode === 'touch') {
+          drag = false;
+          const pwr = clamp(state.swingProgress, 0.35, 1);
+          state.swingProgress = 0;
+          if (state.canThrow) {
+            haptics.trigger('release');
+            transport.sendCtrl({
+              type: 'SHUFFLEBOARD_SLIDE',
+              v: PROTOCOL_VERSION,
+              slide: { aimAngleRad: curlingEngine.getAimAngle(), power: pwr, source: 'touch', clientTimestampMs: performance.now() },
+            });
+          }
+        }
+      });
+    }
+    updateDynamicHud();
+    return;
+  }
+
   if (state.hub.activeGameId === 'pingpong') {
     root.innerHTML = `
       <div class="screen">
@@ -3775,6 +3899,18 @@ function bindExitButton(): void {
         aimX: stroke?.aimX ?? 0.3,
         power: stroke?.power ?? 0.82,
         spin: stroke?.spin ?? 0.25,
+        source: 'touch',
+        clientTimestampMs: performance.now(),
+      },
+    });
+  },
+  simulateShuffleboardSlide: (s?: Partial<ShuffleboardSlidePayload>) => {
+    transport.sendCtrl({
+      type: 'SHUFFLEBOARD_SLIDE',
+      v: PROTOCOL_VERSION,
+      slide: {
+        aimAngleRad: s?.aimAngleRad ?? 0,
+        power: s?.power ?? 0.69,
         source: 'touch',
         clientTimestampMs: performance.now(),
       },

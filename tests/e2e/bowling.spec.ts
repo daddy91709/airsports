@@ -1836,3 +1836,81 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
   await ctrl1Context.close();
   await hostContext.close();
 });
+
+test('Shuffleboard: Sunset Cruise Lido Deck, puck GLB & 10-zone glide, briefing, < 35 DC', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrl1Errors: string[] = [];
+
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const ctrl1Context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctrl1Page = await ctrl1Context.newPage();
+  ctrl1Page.on('console', (msg) => { if (msg.type() === 'error') ctrl1Errors.push(msg.text()); });
+  ctrl1Page.on('pageerror', (err) => ctrl1Errors.push(err.message));
+
+  await ctrl1Page.goto(controllerUrl);
+  await ctrl1Page.fill('#name-input', 'Leo');
+  await ctrl1Page.click('[data-char-id="onigiri"]');
+  await ctrl1Page.click('[data-theme-color="violet"]');
+  await ctrl1Page.click('#connect-touch-btn');
+  await ctrl1Page.waitForSelector('#open-hub-btn');
+
+  await ctrl1Page.click('#open-hub-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('shuffleboard');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-shuffleboard-briefing.png') });
+
+  await ctrl1Page.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await ctrl1Page.waitForSelector('#shuffle-pad');
+  await hostPage.waitForTimeout(450);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-shuffleboard-deck.png') });
+  await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-shuffleboard.png') });
+
+  // Slide puck cleanly into the 10-zone!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulateShuffleboardSlide: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateShuffleboardSlide({ aimAngleRad: 0, power: 0.69 });
+  });
+  await hostPage.waitForFunction(() => {
+    const ss = (window as unknown as Record<string, { getShuffleboardSnapshot: () => { phase: string; pucks: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getShuffleboardSnapshot();
+    return ss.phase === 'aiming' && ss.pucks.length === 1 && ss.pucks[0]!.z < -4.0;
+  }, undefined, { timeout: 9000 });
+  await hostPage.waitForTimeout(180);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-shuffleboard-10zone.png') });
+
+  const telemetry = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry();
+  });
+  console.log(`[e2e] Shuffleboard Cruise Deck telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrl1Errors).toEqual([]);
+
+  await ctrl1Context.close();
+  await hostContext.close();
+});
