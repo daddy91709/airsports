@@ -11,13 +11,11 @@ interface CurlingHudProps {
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
-  slidePower: number;
   exitVoteCount: number;
   exitVoteTotal: number;
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickSlide: () => void;
 }
 
 export function CurlingHud(props: CurlingHudProps) {
@@ -29,41 +27,25 @@ export function CurlingHud(props: CurlingHudProps) {
     muted,
     showTelemetry,
     telemetry,
-    slidePower,
     exitVoteCount,
     exitVoteTotal,
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickSlide,
   } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
   const onlineCount = connectedPlayers.filter((p) => p.connected).length;
-  const pct = Math.round(Math.max(slidePower, snapshot.powerPreview) * 100);
+  const pct = Math.round(snapshot.powerPreview * 100);
   const sweepPct = Math.round(snapshot.sweepHeat * 100);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore);
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
       <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-          <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white font-black text-xs tracking-wider shadow-lg">
-              🥌 CURLING
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-sky-400/40 text-sky-100 text-xs font-bold">
-              End {snapshot.end}/{snapshot.maxEnds} • Stones Left: {active?.stonesLeftInEnd ?? 0}
-            </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount}/{Math.max(1, snapshot.players.length)}
-              </span>
-            )}
-          </div>
-
+        <div class="flex items-center justify-end gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
             {showTelemetry && (
               <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-sky-300 font-mono text-[11px]">
@@ -121,7 +103,7 @@ export function CurlingHud(props: CurlingHudProps) {
       {snapshot.phase === 'sliding' && (
         <ArcadeCallout
           text="SWEEP!"
-          subtitle={sweepPct > 15 ? `ICE MELTING (${sweepPct}%)!` : 'TAP SPACE / SHAKE PHONE!'}
+          subtitle={sweepPct > 15 ? `ICE MELTING (${sweepPct}%)!` : 'SHAKE PHONE!'}
           theme="sky"
           size="md"
         />
@@ -175,14 +157,7 @@ export function CurlingHud(props: CurlingHudProps) {
               />
             </div>
           </div>
-          <button onClick={onQuickSlide} class="px-3.5 py-1.5 rounded-full bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs cursor-pointer">
-            {snapshot.phase === 'sliding' ? '🧹 Sweep (Space)' : '🥌 Slide (Space)'}
-          </button>
         </div>
-
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          A/D Aim • Z/C Curl • Hold SPACE Slide • Tap SPACE Sweep!
-        </span>
       </div>
     </div>
   );

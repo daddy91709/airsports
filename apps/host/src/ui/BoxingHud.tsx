@@ -16,7 +16,6 @@ interface BoxingHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickPunch: () => void;
 }
 
 export function BoxingHud(props: BoxingHudProps) {
@@ -33,7 +32,6 @@ export function BoxingHud(props: BoxingHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickPunch,
   } = props;
 
   const [b0, b1] = snapshot.boxers;
@@ -47,21 +45,7 @@ export function BoxingHud(props: BoxingHudProps) {
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
       <div class="flex flex-col gap-2.5">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-          <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-red-500 to-rose-600 text-white font-black text-xs tracking-wider shadow-lg">
-              🥊 BOXING
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-rose-400/40 text-rose-100 text-xs font-bold">
-              2 KDs = TKO!
-            </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount} PHONE{onlineCount === 1 ? '' : 'S'}
-              </span>
-            )}
-          </div>
-
+        <div class="flex items-center justify-end gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
             {showTelemetry && (
               <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-rose-300 font-mono text-[11px]">
@@ -148,20 +132,7 @@ export function BoxingHud(props: BoxingHudProps) {
         </div>
       )}
 
-      {/* Bottom Controls Strip */}
-      <div class="flex items-end justify-between gap-3">
-        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-950/82 backdrop-blur-md border border-white/15">
-          <button onClick={onQuickPunch} class="px-4 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-black text-xs cursor-pointer">
-            🥊 Uppercut (Space)
-          </button>
-          <span class="text-xs font-bold text-slate-300">
-            A/D Jab/Hook • W/S Weave Dodge • Shift Guard
-          </span>
-        </div>
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          Weave past punches to unlock ⚡ COUNTER SMASH!
-        </span>
-      </div>
+      <div />
     </div>
   );
 }

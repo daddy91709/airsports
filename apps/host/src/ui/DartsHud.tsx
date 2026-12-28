@@ -28,7 +28,6 @@ export interface DartsHudProps {
   onCloseQrModal: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickThrow: () => void;
 }
 
 export function DartsHud(props: DartsHudProps) {
@@ -52,7 +51,6 @@ export function DartsHud(props: DartsHudProps) {
     onCloseQrModal,
     onToggleMute,
     onResetGame,
-    onQuickThrow,
   } = props;
 
   const active = snap.players[snap.activePlayerIndex];
@@ -64,24 +62,7 @@ export function DartsHud(props: DartsHudProps) {
     <div class="w-full h-full flex flex-col justify-between p-4 sm:p-6 pointer-events-none">
       {/* Top Darts Pub Scoreboard */}
       <div class="w-full max-w-6xl mx-auto flex flex-col gap-2 pointer-events-auto">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="px-3 py-1 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 font-black tracking-wider text-sm">
-              🎯 AIRSPORTS DARTS
-            </span>
-            <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-amber-400/30 text-amber-100 text-xs font-extrabold">
-              ROUND {snap.round}/{snap.maxRounds}
-            </span>
-            {roomCode && (
-              <button
-                onClick={onOpenQrModal}
-                class="px-3 py-1 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-600/60 text-slate-200 text-xs font-bold tracking-widest cursor-pointer"
-              >
-                ROOM {roomCode} • {onlineCount}/{connectedPlayers.length}
-              </button>
-            )}
-          </div>
-
+        <div class="flex items-center justify-end gap-3">
           <div class="flex items-center gap-2">
             {exitVoteCount > 0 && (
               <div
@@ -209,19 +190,8 @@ export function DartsHud(props: DartsHudProps) {
                 );
               })}
             </div>
-            <button
-              onClick={onQuickThrow}
-              disabled={snap.phase !== 'aiming'}
-              class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
-            >
-              Throw (Space)
-            </button>
           </div>
         )}
-
-        <div class="bg-slate-950/75 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300 font-medium">
-          <span class="text-amber-300 font-bold">Controls:</span> WASD / Arrows Aim • Space Throw • F Stats
-        </div>
       </div>
 
       {qrModalOpen && (

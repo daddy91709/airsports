@@ -20,7 +20,6 @@ export interface GolfHudProps {
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
-  keyboardPower: number;
   exitVotes: Readonly<Record<string, boolean>>;
   exitVoteCount: number;
   exitVoteTotal: number;
@@ -29,7 +28,6 @@ export interface GolfHudProps {
   onCloseQrModal: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickPutt: () => void;
 }
 
 function formatPar(rel: number): string {
@@ -50,7 +48,6 @@ export function GolfHud(props: GolfHudProps) {
     muted,
     showTelemetry,
     telemetry,
-    keyboardPower,
     exitVotes,
     exitVoteCount,
     exitVoteTotal,
@@ -59,7 +56,6 @@ export function GolfHud(props: GolfHudProps) {
     onCloseQrModal,
     onToggleMute,
     onResetGame,
-    onQuickPutt,
   } = props;
 
   const active = snap.players[snap.activePlayerIndex];
@@ -73,20 +69,9 @@ export function GolfHud(props: GolfHudProps) {
       <div class="w-full max-w-6xl mx-auto flex flex-col gap-2 pointer-events-auto">
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
-            <span class="px-3 py-1 rounded-full bg-emerald-500/85 border border-emerald-200 text-slate-950 font-black tracking-wider text-sm shadow">
-              ⛳ MINI GOLF
-            </span>
             <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-emerald-300/40 text-emerald-100 text-xs font-extrabold">
-              HOLE {snap.holeNumber}/{snap.totalHoles} • {snap.holeName} • PAR {snap.par}
+              HOLE {snap.holeNumber}/{snap.totalHoles} • PAR {snap.par}
             </span>
-            {roomCode && (
-              <button
-                onClick={onOpenQrModal}
-                class="px-3 py-1 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-600/60 text-slate-200 text-xs font-bold tracking-widest cursor-pointer"
-              >
-                ROOM {roomCode} • {onlineCount}/{connectedPlayers.length}
-              </button>
-            )}
           </div>
 
           <div class="flex items-center gap-2">
@@ -203,7 +188,7 @@ export function GolfHud(props: GolfHudProps) {
               <div class="w-28 h-2.5 bg-slate-800 rounded-full overflow-hidden mt-1">
                 <div
                   class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75"
-                  style={{ width: `${Math.round(Math.max(keyboardPower, snap.powerPreview) * 100)}%` }}
+                  style={{ width: `${Math.round(snap.powerPreview * 100)}%` }}
                 />
               </div>
             </div>
@@ -211,19 +196,8 @@ export function GolfHud(props: GolfHudProps) {
               <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">To Cup</div>
               <div class="text-sm font-black text-emerald-300">{snap.distanceToCupM.toFixed(1)} m</div>
             </div>
-            <button
-              onClick={onQuickPutt}
-              disabled={snap.phase !== 'aiming'}
-              class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
-            >
-              Putt (Space)
-            </button>
           </div>
         )}
-
-        <div class="bg-slate-950/75 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300 font-medium">
-          <span class="text-emerald-300 font-bold">Controls:</span> A/D Aim • Hold SPACE Putt • F Stats
-        </div>
       </div>
 
       {qrModalOpen && (

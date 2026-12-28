@@ -10,13 +10,11 @@ interface ArcheryHudProps {
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
-  drawPower: number;
   exitVoteCount: number;
   exitVoteTotal: number;
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickShoot: () => void;
 }
 
 export function ArcheryHud(props: ArcheryHudProps) {
@@ -27,20 +25,18 @@ export function ArcheryHud(props: ArcheryHudProps) {
     muted,
     showTelemetry,
     telemetry,
-    drawPower,
     exitVoteCount,
     exitVoteTotal,
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickShoot,
   } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
   const onlineCount = connectedPlayers.filter((p) => p.connected).length;
-  const pctDraw = Math.round(Math.max(drawPower, snapshot.drawPreview) * 100);
+  const pctDraw = Math.round(snapshot.drawPreview * 100);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.xCount - a.xCount);
 
   return (
@@ -49,12 +45,6 @@ export function ArcheryHud(props: ArcheryHudProps) {
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-black text-xs tracking-wider shadow-lg">
-              🏹 ARCHERY
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-emerald-400/35 text-emerald-100 text-xs font-bold">
-              R{snapshot.round}/{snapshot.maxRounds} • {snapshot.distanceM}m
-            </span>
             <span
               class={`px-3 py-1 rounded-full border text-xs font-black tracking-wide ${
                 Math.abs(snapshot.windX) < 0.2
@@ -64,11 +54,6 @@ export function ArcheryHud(props: ArcheryHudProps) {
             >
               💨 {Math.abs(snapshot.windX).toFixed(1)} m/s {snapshot.windLabel}
             </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount}/{Math.max(1, snapshot.players.length)}
-              </span>
-            )}
           </div>
 
           <div class="flex items-center gap-2 pointer-events-auto">
@@ -191,17 +176,7 @@ export function ArcheryHud(props: ArcheryHudProps) {
               />
             </div>
           </div>
-          <button
-            onClick={onQuickShoot}
-            class="px-3.5 py-1.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs cursor-pointer"
-          >
-            Shoot (Space)
-          </button>
         </div>
-
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          Controls: WASD Aim • Hold SPACE Draw &amp; Release • F Stats
-        </span>
       </div>
     </div>
   );

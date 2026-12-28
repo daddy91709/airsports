@@ -16,7 +16,6 @@ interface BaseballHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickSwing: () => void;
 }
 
 export function BaseballHud(props: BaseballHudProps) {
@@ -33,7 +32,6 @@ export function BaseballHud(props: BaseballHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickSwing,
   } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
@@ -47,21 +45,9 @@ export function BaseballHud(props: BaseballHudProps) {
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 text-white font-black text-xs tracking-wider shadow-lg">
-              ⚾ HOME RUN DERBY
-            </span>
-            <span
-              class={`px-3 py-1 rounded-full border text-xs font-black ${
-                snapshot.isGoldenPitch
-                  ? 'bg-amber-400 text-slate-950 border-yellow-200 animate-pulse'
-                  : 'bg-slate-950/75 text-orange-100 border-orange-400/40'
-              }`}
-            >
-              Pitch {snapshot.pitchIndex + 1}/5 • {snapshot.pitchLabel}
-            </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount}/{Math.max(1, snapshot.players.length)}
+            {snapshot.isGoldenPitch && (
+              <span class="px-3 py-1 rounded-full border text-xs font-black bg-amber-400 text-slate-950 border-yellow-200 animate-pulse">
+                ⭐ GOLDEN PITCH
               </span>
             )}
           </div>
@@ -163,14 +149,7 @@ export function BaseballHud(props: BaseballHudProps) {
               {leaderPlayerId && active?.playerId === leaderPlayerId ? '👑 ' : ''}{active?.name ?? 'Player'}
             </div>
           </div>
-          <button onClick={onQuickSwing} class="px-4 py-1.5 rounded-full bg-orange-500 hover:bg-orange-400 text-white font-black text-xs cursor-pointer">
-            ⚾ Swing (Space)
-          </button>
         </div>
-
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          Swing when the ring turns GREEN over home plate! • Space Swing • F Stats
-        </span>
       </div>
     </div>
   );

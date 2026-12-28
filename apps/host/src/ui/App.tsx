@@ -63,7 +63,6 @@ export interface HostHudState {
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
-  keyboardPower: number; // 0..1 while holding Space
   // Party Hub state
   hubPage: number;
   hubTotalPages: number;
@@ -92,17 +91,14 @@ export interface HostHudActions {
   onEnterHub: () => void;
   onReturnToHub: () => void;
   onStartFromBriefing: () => void;
-  onQuickSoloBowling: () => void;
   onOpenQrModal: () => void;
   onCloseQrModal: () => void;
   onHubPrevPage: () => void;
   onHubNextPage: () => void;
   onHubSelectChannel: (spec: MinigameSpec) => void;
   onToggleMute: () => void;
-  onToggleTelemetry: () => void;
   onResetGame: () => void;
   onStartNewMatch: () => void;
-  onQuickThrow: () => void;
   onAdvanceChambaraBracket?: () => void;
   onSelectBasketballMoneyRack?: (rackIndex: number) => void;
 }
@@ -139,7 +135,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         partyHostId={state.partyHostId}
         muted={state.muted}
         onEnterHub={actions.onEnterHub}
-        onQuickSoloBowling={actions.onQuickSoloBowling}
         onToggleMute={actions.onToggleMute}
       />
     );
@@ -219,13 +214,11 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
-        slidePower={state.keyboardPower}
         exitVoteCount={state.exitVoteCount}
         exitVoteTotal={state.exitVoteTotal}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickSlide={actions.onQuickThrow}
       />
     );
   }
@@ -245,7 +238,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickStroke={actions.onQuickThrow}
       />
     );
   }
@@ -265,7 +257,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickPunch={actions.onQuickThrow}
       />
     );
   }
@@ -280,13 +271,11 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
-        throwPower={state.keyboardPower}
         exitVoteCount={state.exitVoteCount}
         exitVoteTotal={state.exitVoteTotal}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickThrow={actions.onQuickThrow}
       />
     );
   }
@@ -301,13 +290,11 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
-        slidePower={state.keyboardPower}
         exitVoteCount={state.exitVoteCount}
         exitVoteTotal={state.exitVoteTotal}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickSlide={actions.onQuickThrow}
       />
     );
   }
@@ -327,7 +314,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickSwing={actions.onQuickThrow}
       />
     );
   }
@@ -347,7 +333,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickSlash={actions.onQuickThrow}
         onAdvanceBracket={actions.onAdvanceChambaraBracket}
       />
     );
@@ -371,7 +356,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickShoot={actions.onQuickThrow}
       />
     );
   }
@@ -385,13 +369,11 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
-        drawPower={state.keyboardPower}
         exitVoteCount={state.exitVoteCount}
         exitVoteTotal={state.exitVoteTotal}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickShoot={actions.onQuickThrow}
       />
     );
   }
@@ -410,7 +392,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         muted={state.muted}
         showTelemetry={state.showTelemetry}
         telemetry={state.telemetry}
-        keyboardPower={state.keyboardPower}
         exitVotes={state.exitVotes}
         exitVoteCount={state.exitVoteCount}
         exitVoteTotal={state.exitVoteTotal}
@@ -419,7 +400,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onCloseQrModal={actions.onCloseQrModal}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickPutt={actions.onQuickThrow}
       />
     );
   }
@@ -446,7 +426,6 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onCloseQrModal={actions.onCloseQrModal}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
-        onQuickThrow={actions.onQuickThrow}
       />
     );
   }
@@ -472,22 +451,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
     <div class="w-full h-full flex flex-col justify-between p-4 sm:p-6 pointer-events-none">
       {/* Top TV Scoreboard */}
       <div class="w-full max-w-6xl mx-auto flex flex-col gap-2 pointer-events-auto">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <span class="px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 font-black tracking-wider text-sm">
-              AIRSPORTS BOWLING
-            </span>
-            {state.roomCode && (
-              <button
-                onClick={actions.onOpenQrModal}
-                class="px-3 py-1 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-600/60 text-slate-200 text-xs font-bold tracking-widest cursor-pointer"
-              >
-                ROOM {state.roomCode} • {onlineCount}/{state.connectedPlayers.length} PHONE
-                {state.connectedPlayers.length === 1 ? '' : 'S'}
-              </button>
-            )}
-          </div>
-
+        <div class="flex items-center justify-end gap-3">
           <div class="flex items-center gap-2">
             {state.exitVoteCount > 0 && (
               <div
@@ -706,9 +670,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
                 <div
                   class="h-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500 transition-all duration-75"
                   style={{
-                    width: `${Math.round(
-                      Math.max(state.keyboardPower, snap.aim.swingProgress) * 100,
-                    )}%`,
+                    width: `${Math.round(snap.aim.swingProgress * 100)}%`,
                   }}
                 />
               </div>
@@ -730,21 +692,8 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
                 {Math.round(snap.aim.spinRpm)} RPM
               </div>
             </div>
-
-            <button
-              onClick={actions.onQuickThrow}
-              disabled={snap.phase !== 'aiming'}
-              class="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
-            >
-              Bowl (Space)
-            </button>
           </div>
         )}
-
-        <div class="bg-slate-950/72 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300 font-medium">
-          <span class="text-sky-300 font-bold">Controls:</span> A/D Move • Q/E Aim • Z/C Hook •
-          Hold SPACE Throw • F Stats
-        </div>
       </div>
 
       {/* Add Player QR Modal while inside a match */}

@@ -16,7 +16,6 @@ interface ChambaraHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickSlash: () => void;
   onAdvanceBracket?: () => void;
 }
 
@@ -112,7 +111,6 @@ export function ChambaraHud(props: ChambaraHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickSlash,
     onAdvanceBracket,
   } = props;
 
@@ -158,27 +156,9 @@ export function ChambaraHud(props: ChambaraHudProps) {
       <div class="relative z-10 flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-rose-600 to-orange-500 text-white font-black text-xs tracking-wider shadow-lg">
-              ⚔️ CHAMBARA
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-rose-400/40 text-rose-100 text-xs font-bold">
-              {tState ? `${tState.matches[tState.currentMatchIndex]?.label ?? 'Match'} • ` : ''}
-              Round {snapshot.round} • Best of 3
-            </span>
-            <span
-              class={`px-3 py-1 rounded-full border text-xs font-black ${
-                snapshot.ringWarning
-                  ? 'bg-red-600/90 border-yellow-200 text-white animate-pulse'
-                  : 'bg-slate-950/75 border-amber-400/40 text-amber-200'
-              }`}
-            >
-              {snapshot.ringWarning
-                ? '⚠️ RING SHRINKING!'
-                : `⭕ Ring ${snapshot.currentRingRadius.toFixed(1)}m`}
-            </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount} PHONE{onlineCount === 1 ? '' : 'S'}
+            {snapshot.ringWarning && (
+              <span class="px-3 py-1 rounded-full bg-red-600/90 border border-yellow-200 text-white text-xs font-black animate-pulse">
+                ⚠️ RING SHRINKING!
               </span>
             )}
           </div>
@@ -407,20 +387,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
         </div>
       )}
 
-      {/* Bottom Controls Strip */}
-      <div class="relative z-10 flex items-end justify-between gap-3">
-        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-950/82 backdrop-blur-md border border-white/15">
-          <button onClick={onQuickSlash} class="px-4 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-black text-xs cursor-pointer">
-            ⚔️ Slash (Space)
-          </button>
-          <span class="text-xs font-bold text-slate-300">
-            Point tip to aim sword • Hold Guard to parry (1s stagger!) • Rings shrink!
-          </span>
-        </div>
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          {isSplitScreen ? '2P Split-Screen • ' : ''}Keyboard: Space/A/D/W Slash • Shift Guard • F Stats
-        </span>
-      </div>
+      <div />
     </div>
   );
 }

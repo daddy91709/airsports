@@ -678,7 +678,7 @@ export function GameBriefing(props: GameBriefingProps) {
             Ready {readyCount}/{totalPlayers}
           </div>
           {onlinePlayers.length === 0 ? (
-            <span class="text-xs font-bold text-slate-500">Solo / Keyboard Ready</span>
+            <span class="text-xs font-bold text-slate-500">Connect a smartphone to play!</span>
           ) : (
             onlinePlayers.map((p) => {
               const c = getCharacterById(p.characterId);

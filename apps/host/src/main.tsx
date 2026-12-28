@@ -39,17 +39,11 @@ import {
   MINIGAME_CATALOG,
   PROTOCOL_VERSION,
   type ArcheryReleasePayload,
-  type BaseballSwingPayload,
   type BasketballShotPayload,
   type BowlReleasePayload,
-  type BoxingActionPayload,
   type ChambaraActionPayload,
-  type CurlingThrowPayload,
   type DartReleasePayload,
-  type FrisbeeThrowPayload,
   type GolfPuttPayload,
-  type PingPongStrokePayload,
-  type ShuffleboardSlidePayload,
   type HostMode,
   type MinigameId,
   type MinigameSpec,
@@ -278,9 +272,8 @@ async function bootstrap(): Promise<void> {
     partyHostId: null,
     qrModalOpen: false,
     muted: false,
-    showTelemetry: true,
+    showTelemetry: false,
     telemetry: scene.getRenderTelemetry(),
-    keyboardPower: 0,
     hubPage: 0,
     hubTotalPages: TOTAL_HUB_PAGES,
     hubVotes: {},
@@ -304,8 +297,6 @@ async function bootstrap(): Promise<void> {
   };
 
   let hudDirty = true;
-  let spaceCharging = false;
-  let spaceChargeStart = 0;
   let lastTurnBroadcastKey = '';
   let lastHubBroadcastKey = '';
   let lastTurnBuzzPlayerId = '';
@@ -2179,190 +2170,10 @@ async function bootstrap(): Promise<void> {
 
   transport.connect(signalingUrl);
 
-  const performKeyboardThrow = (powerNorm: number) => {
-    audio.unlock();
-    if (hudState.mode !== 'game') return;
-    if (hudState.activeGameId === 'darts') {
-      const ds = dartsGame.getSnapshot();
-      if (ds.phase !== 'aiming') return;
-      const release: DartReleasePayload = {
-        aimX: ds.aimX,
-        aimY: ds.aimY,
-        power: 0.74,
-        stability: 0.95,
-        source: 'keyboard',
-        clientTimestampMs: performance.now(),
-      };
-      dartsGame.applyInput({ type: 'DART_RELEASE', release });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'golf') {
-      const gs = golfGame.getSnapshot();
-      if (gs.phase !== 'aiming') return;
-      const putt: GolfPuttPayload = {
-        aimAngleRad: gs.aimAngleRad,
-        power: clamp(powerNorm, 0.25, 1),
-        source: 'keyboard',
-        clientTimestampMs: performance.now(),
-      };
-      golfGame.applyInput({ type: 'GOLF_PUTT', putt });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'archery') {
-      const as = archeryGame.getSnapshot();
-      if (as.phase !== 'aiming') return;
-      const release: ArcheryReleasePayload = {
-        aimX: as.aimX,
-        aimY: as.aimY,
-        drawPower: clamp(powerNorm, 0.55, 1),
-        stability: 1,
-        source: 'keyboard',
-        clientTimestampMs: performance.now(),
-      };
-      archeryGame.applyInput({ type: 'ARCHERY_RELEASE', release });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'basketball') {
-      const bs = basketballGame.getSnapshot();
-      if (bs.phase === 'pick_money_rack') {
-        basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: bs.hoveredRackIndex ?? 4 });
-        hudDirty = true;
-        return;
-      }
-      if (bs.phase !== 'ready' && bs.phase !== 'grabbing' && bs.phase !== 'holding') return;
-      const shot: BasketballShotPayload = {
-        aimAngleRad: bs.aimAngleRad,
-        power: clamp(powerNorm, 0.45, 0.98),
-        arc: 0.7,
-        source: 'keyboard',
-        clientTimestampMs: performance.now(),
-      };
-      basketballGame.applyInput({ type: 'BASKETBALL_SHOT', shot });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'chambara') {
-      const cs = chambaraGame.getSnapshot();
-      if (cs.phase === 'bracket_intro' || cs.phase === 'bracket_between') {
-        chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
-        hudDirty = true;
-        return;
-      }
-      if (cs.phase !== 'fighting') return;
-      chambaraGame.applyInput({
-        type: 'CHAMBARA_ACTION',
-        playerId: cs.fighters[0].playerId,
-        action: {
-          kind: 'slash',
-          slashDir: 'down',
-          power: clamp(powerNorm, 0.65, 1.0),
-          source: 'keyboard',
-          clientTimestampMs: performance.now(),
-        },
-      });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'baseball') {
-      baseballGame.applyInput({
-        type: 'BASEBALL_SWING',
-        swing: { power: 0.92, elevation: 0.2, source: 'keyboard', clientTimestampMs: performance.now() },
-      });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'curling') {
-      const curs = curlingGame.getSnapshot();
-      if (curs.phase === 'sliding') {
-        curlingGame.applyInput({ type: 'CURLING_SWEEP', intensity: 0.95 });
-        hudDirty = true;
-        return;
-      }
-      if (curs.phase !== 'aiming') return;
-      curlingGame.applyInput({
-        type: 'CURLING_THROW',
-        throwPayload: {
-          aimAngleRad: curs.aimAngleRad,
-          power: clamp(powerNorm, 0.3, 1),
-          curlSpin: curs.curlSpin,
-          source: 'keyboard',
-          clientTimestampMs: performance.now(),
-        },
-      });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'frisbee') {
-      const fs = frisbeeGame.getSnapshot();
-      if (fs.phase !== 'aiming') return;
-      frisbeeGame.applyInput({
-        type: 'FRISBEE_THROW',
-        throwPayload: {
-          aimAngleRad: fs.aimAngleRad,
-          power: clamp(powerNorm, 0.35, 1),
-          tiltRad: fs.tiltRad,
-          source: 'keyboard',
-          clientTimestampMs: performance.now(),
-        },
-      });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'boxing') {
-      const bx = boxingGame.getSnapshot();
-      if (bx.phase !== 'fighting') return;
-      boxingGame.applyInput({
-        type: 'BOXING_ACTION',
-        playerId: bx.boxers[0].playerId,
-        action: { kind: 'uppercut', power: 0.92, source: 'keyboard', clientTimestampMs: performance.now() },
-      });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'pingpong') {
-      const pp = pingpongGame.getSnapshot();
-      pingpongGame.applyInput({
-        type: 'PINGPONG_STROKE',
-        playerId: pp.players[0].playerId,
-        stroke: { aimX: 0.2, power: 0.85, spin: 0.25, source: 'keyboard', clientTimestampMs: performance.now() },
-      });
-      hudDirty = true;
-      return;
-    }
-    if (hudState.activeGameId === 'shuffleboard') {
-      const ss = shuffleboardGame.getSnapshot();
-      if (ss.phase !== 'aiming') return;
-      shuffleboardGame.applyInput({
-        type: 'SHUFFLEBOARD_SLIDE',
-        slide: { aimAngleRad: ss.aimAngleRad, power: clamp(powerNorm, 0.3, 1), source: 'keyboard', clientTimestampMs: performance.now() },
-      });
-      hudDirty = true;
-      return;
-    }
-    const snap = game.getSnapshot();
-    if (snap.phase !== 'aiming') return;
-    const speedMps = clamp(4.6 + powerNorm * 6.2, 4.6, 10.8);
-    const release: BowlReleasePayload = {
-      speedMps,
-      aimAngleRad: snap.aim.aimAngleRad,
-      lateralOffsetM: snap.aim.lateralOffsetM,
-      spinRpm: snap.aim.spinRpm,
-      loft: 0,
-      source: 'keyboard',
-      clientTimestampMs: performance.now(),
-    };
-    game.applyInput({ type: 'BOWL_RELEASE', release });
-    hudDirty = true;
-  };
-
   const actions = {
     onEnterHub: () => enterHub(),
     onReturnToHub: () => abandonToHub(),
     onStartFromBriefing: () => startActiveGame(),
-    onQuickSoloBowling: () => launchGame('bowling'),
     onOpenQrModal: () => {
       hudState.qrModalOpen = true;
       hudDirty = true;
@@ -2391,10 +2202,6 @@ async function bootstrap(): Promise<void> {
     onToggleMute: () => {
       audio.unlock();
       hudState.muted = audio.toggleMute();
-      hudDirty = true;
-    },
-    onToggleTelemetry: () => {
-      hudState.showTelemetry = !hudState.showTelemetry;
       hudDirty = true;
     },
     onResetGame: () => {
@@ -2443,7 +2250,6 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
     },
     onStartNewMatch: () => launchGame('bowling'),
-    onQuickThrow: () => performKeyboardThrow(0.78),
     onAdvanceChambaraBracket: () => {
       audio.unlock();
       chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
@@ -2455,202 +2261,6 @@ async function bootstrap(): Promise<void> {
       hudDirty = true;
     },
   };
-
-  // Keyboard debug controls (Bowling only)
-  const keysDown = new Set<string>();
-  window.addEventListener('keydown', (ev) => {
-    audio.unlock();
-    const code = ev.code;
-    keysDown.add(code);
-
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'chambara') {
-      const cs = chambaraGame.getSnapshot();
-      const pid = cs.fighters[0].playerId;
-      if (code === 'ShiftLeft' || code === 'ShiftRight') {
-        chambaraGame.applyInput({
-          type: 'CHAMBARA_ACTION',
-          playerId: pid,
-          action: { kind: 'guard', guardAngle: code === 'ShiftLeft' ? 'horizontal' : 'vertical', source: 'keyboard', clientTimestampMs: performance.now() },
-        });
-      } else if (!ev.repeat && (code === 'KeyA' || code === 'KeyD' || code === 'KeyW')) {
-        chambaraGame.applyInput({
-          type: 'CHAMBARA_ACTION',
-          playerId: pid,
-          action: {
-            kind: 'slash',
-            slashDir: code === 'KeyA' ? 'left' : code === 'KeyD' ? 'right' : 'thrust',
-            power: 0.85,
-            source: 'keyboard',
-            clientTimestampMs: performance.now(),
-          },
-        });
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'boxing') {
-      const bx = boxingGame.getSnapshot();
-      const pid = bx.boxers[0].playerId;
-      if (code === 'ShiftLeft' || code === 'ShiftRight') {
-        boxingGame.applyInput({ type: 'BOXING_ACTION', playerId: pid, action: { kind: 'guard', guardActive: true, source: 'keyboard', clientTimestampMs: performance.now() } });
-      } else if (!ev.repeat && (code === 'KeyA' || code === 'KeyD' || code === 'KeyW' || code === 'KeyS')) {
-        boxingGame.applyInput({
-          type: 'BOXING_ACTION',
-          playerId: pid,
-          action: {
-            kind: code === 'KeyA' ? 'jab_left' : code === 'KeyD' ? 'hook_right' : code === 'KeyW' ? 'dodge_left' : 'dodge_right',
-            power: 0.88,
-            source: 'keyboard',
-            clientTimestampMs: performance.now(),
-          },
-        });
-      }
-    }
-
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'pingpong') {
-      if (!ev.repeat && (code === 'KeyA' || code === 'ArrowLeft' || code === 'KeyD' || code === 'ArrowRight')) {
-        const pp = pingpongGame.getSnapshot();
-        const aimX = code === 'KeyA' || code === 'ArrowLeft' ? -0.65 : 0.65;
-        pingpongGame.applyInput({
-          type: 'PINGPONG_STROKE',
-          playerId: pp.players[0].playerId,
-          stroke: { aimX, power: 0.86, spin: aimX * 0.45, source: 'keyboard', clientTimestampMs: performance.now() },
-        });
-        hudDirty = true;
-      }
-    }
-
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'basketball') {
-      const bs = basketballGame.getSnapshot();
-      if (!ev.repeat && bs.phase === 'pick_money_rack' && code.startsWith('Digit')) {
-        const num = Number(code.slice(5));
-        if (num >= 1 && num <= 5) {
-          basketballGame.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: num - 1 });
-          hudDirty = true;
-          return;
-        }
-      }
-      if (!ev.repeat && code === 'Space' && bs.phase === 'ready') {
-        basketballGame.applyInput({ type: 'GRAB_BALL' });
-        hudDirty = true;
-      }
-    }
-
-    if (code === 'Space' && !spaceCharging && hudState.mode === 'game' && !hudState.qrModalOpen) {
-      ev.preventDefault();
-      spaceCharging = true;
-      spaceChargeStart = performance.now();
-    } else if (code === 'KeyR' && hudState.mode === 'game') {
-      actions.onResetGame();
-    } else if (code === 'KeyM') {
-      actions.onToggleMute();
-    } else if (code === 'KeyF') {
-      actions.onToggleTelemetry();
-    } else if (code === 'Escape' && hudState.qrModalOpen) {
-      actions.onCloseQrModal();
-    }
-  });
-
-  window.addEventListener('keyup', (ev) => {
-    keysDown.delete(ev.code);
-    if (
-      hudState.mode === 'game' &&
-      hudState.activeGameId === 'chambara' &&
-      (ev.code === 'ShiftLeft' || ev.code === 'ShiftRight')
-    ) {
-      const cs = chambaraGame.getSnapshot();
-      chambaraGame.applyInput({
-        type: 'CHAMBARA_ACTION',
-        playerId: cs.fighters[0].playerId,
-        action: { kind: 'guard', guardAngle: 'none', source: 'keyboard', clientTimestampMs: performance.now() },
-      });
-    }
-    if (
-      hudState.mode === 'game' &&
-      hudState.activeGameId === 'boxing' &&
-      (ev.code === 'ShiftLeft' || ev.code === 'ShiftRight')
-    ) {
-      const bx = boxingGame.getSnapshot();
-      boxingGame.applyInput({
-        type: 'BOXING_ACTION',
-        playerId: bx.boxers[0].playerId,
-        action: { kind: 'guard', guardActive: false, source: 'keyboard', clientTimestampMs: performance.now() },
-      });
-    }
-    if (ev.code === 'Space' && spaceCharging) {
-      ev.preventDefault();
-      spaceCharging = false;
-      const pwr = hudState.keyboardPower || 0.72;
-      hudState.keyboardPower = 0;
-      performKeyboardThrow(pwr);
-      hudDirty = true;
-    }
-  });
-
-  // Mouse debug controls on the 3D Bowling canvas
-  let mouseDragging = false;
-  let mouseStartX = 0;
-  let mouseStartY = 0;
-  let mouseStartT = 0;
-
-  canvasRoot.addEventListener('pointerdown', (ev) => {
-    if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || hudState.qrModalOpen || ev.button !== 0) return;
-    audio.unlock();
-    const snap = game.getSnapshot();
-    if (snap.phase !== 'aiming') return;
-    mouseDragging = true;
-    mouseStartX = ev.clientX;
-    mouseStartY = ev.clientY;
-    mouseStartT = performance.now();
-  });
-
-  window.addEventListener('pointermove', (ev) => {
-    if (!mouseDragging || hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || hudState.qrModalOpen) return;
-    const snap = game.getSnapshot();
-    if (snap.phase !== 'aiming') return;
-    const dx = ev.clientX - mouseStartX;
-    const dy = mouseStartY - ev.clientY;
-    const power = clamp(dy / 240, 0, 1);
-    hudState.keyboardPower = power;
-    game.applyInput({
-      type: 'AIM_UPDATE',
-      lateralOffsetM: snap.aim.lateralOffsetM,
-      aimAngleRad: clamp((dx / 380) * 0.24, -0.24, 0.24),
-      spinRpm: snap.aim.spinRpm,
-      swingProgress: power,
-    });
-    hudDirty = true;
-  });
-
-  window.addEventListener('pointerup', (ev) => {
-    if (!mouseDragging) return;
-    mouseDragging = false;
-    const dy = mouseStartY - ev.clientY;
-    const elapsedSec = Math.max(0.1, (performance.now() - mouseStartT) / 1000);
-    hudState.keyboardPower = 0;
-    if (hudState.mode === 'game' && hudState.activeGameId === 'bowling' && !hudState.qrModalOpen && dy > 45) {
-      const power = clamp(dy / Math.max(220, elapsedSec * 600), 0.2, 1);
-      performKeyboardThrow(power);
-    }
-    hudDirty = true;
-  });
-
-  canvasRoot.addEventListener(
-    'wheel',
-    (ev) => {
-      if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || hudState.qrModalOpen) return;
-      const snap = game.getSnapshot();
-      if (snap.phase !== 'aiming') return;
-      ev.preventDefault();
-      game.applyInput({
-        type: 'AIM_UPDATE',
-        lateralOffsetM: snap.aim.lateralOffsetM,
-        aimAngleRad: snap.aim.aimAngleRad,
-        spinRpm: snap.aim.spinRpm - Math.sign(ev.deltaY) * 35,
-        swingProgress: snap.aim.swingProgress,
-      });
-      hudDirty = true;
-    },
-    { passive: false },
-  );
 
   // Main 60fps Host loop
   let prevTime = performance.now();
@@ -2674,202 +2284,7 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    // 2. Continuous keyboard aim adjustments
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'darts') {
-      const ds = dartsGame.getSnapshot();
-      if (ds.phase === 'aiming') {
-        let dx = 0;
-        let dy = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) dx -= 0.35 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) dx += 0.35 * dt;
-        if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) dy += 0.35 * dt;
-        if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) dy -= 0.35 * dt;
-        if (dx !== 0 || dy !== 0) {
-          dartsGame.applyInput({ type: 'AIM_UPDATE', aimX: ds.aimX + dx, aimY: ds.aimY + dy });
-        }
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'golf') {
-      const gs = golfGame.getSnapshot();
-      if (gs.phase === 'aiming') {
-        let da = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da += 1.05 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da -= 1.05 * dt;
-        if (da !== 0) {
-          golfGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimAngleRad: gs.aimAngleRad + da,
-            powerPreview: hudState.keyboardPower,
-          });
-        }
-        if (spaceCharging) {
-          const elapsed = (now - spaceChargeStart) / 1000;
-          const wave = 1 - Math.abs(((elapsed * 1.1) % 2) - 1);
-          hudState.keyboardPower = clamp(0.18 + wave * 0.82, 0.18, 1);
-          golfGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimAngleRad: gs.aimAngleRad + da,
-            powerPreview: hudState.keyboardPower,
-          });
-          hudDirty = true;
-        }
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'archery') {
-      const as = archeryGame.getSnapshot();
-      if (as.phase === 'aiming') {
-        let dx = 0;
-        let dy = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) dx -= 0.72 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) dx += 0.72 * dt;
-        if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) dy += 0.72 * dt;
-        if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) dy -= 0.72 * dt;
-        if (dx !== 0 || dy !== 0 || spaceCharging) {
-          if (spaceCharging) {
-            hudState.keyboardPower = clamp((now - spaceChargeStart) / 950, 0.15, 1);
-          }
-          archeryGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimX: as.aimX + dx,
-            aimY: as.aimY + dy,
-            drawPreview: hudState.keyboardPower,
-          });
-        }
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'basketball') {
-      const bs = basketballGame.getSnapshot();
-      if (bs.phase === 'ready' || bs.phase === 'grabbing' || bs.phase === 'holding') {
-        let da = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da += 0.6 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da -= 0.6 * dt;
-        if (da !== 0 || spaceCharging) {
-          if (spaceCharging) {
-            const elapsed = (now - spaceChargeStart) / 1000;
-            const wave = 1 - Math.abs(((elapsed * 1.1) % 2) - 1);
-            hudState.keyboardPower = clamp(0.35 + wave * 0.6, 0.35, 0.95);
-          }
-          basketballGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimAngleRad: bs.aimAngleRad + da,
-            powerPreview: hudState.keyboardPower,
-          });
-        }
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'curling') {
-      const curs = curlingGame.getSnapshot();
-      if (curs.phase === 'aiming') {
-        let da = 0;
-        let dc = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da -= 0.45 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da += 0.45 * dt;
-        if (keysDown.has('KeyZ')) dc -= 1.2 * dt;
-        if (keysDown.has('KeyC')) dc += 1.2 * dt;
-        if (da !== 0 || dc !== 0 || spaceCharging) {
-          if (spaceCharging) {
-            const elapsed = (now - spaceChargeStart) / 1000;
-            const wave = 1 - Math.abs(((elapsed * 1.0) % 2) - 1);
-            hudState.keyboardPower = clamp(0.3 + wave * 0.7, 0.3, 1);
-          }
-          curlingGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimAngleRad: curs.aimAngleRad + da,
-            curlSpin: curs.curlSpin + dc,
-            powerPreview: hudState.keyboardPower,
-          });
-        }
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'frisbee') {
-      const fs = frisbeeGame.getSnapshot();
-      if (fs.phase === 'aiming') {
-        let da = 0;
-        let dtilt = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da -= 0.7 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da += 0.7 * dt;
-        if (keysDown.has('KeyZ')) dtilt -= 0.8 * dt;
-        if (keysDown.has('KeyC')) dtilt += 0.8 * dt;
-        if (da !== 0 || dtilt !== 0 || spaceCharging) {
-          if (spaceCharging) {
-            const elapsed = (now - spaceChargeStart) / 1000;
-            const wave = 1 - Math.abs(((elapsed * 1.1) % 2) - 1);
-            hudState.keyboardPower = clamp(0.35 + wave * 0.65, 0.35, 1);
-          }
-          frisbeeGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimAngleRad: fs.aimAngleRad + da,
-            tiltRad: fs.tiltRad + dtilt,
-            powerPreview: hudState.keyboardPower,
-          });
-        }
-      }
-    }
-    if (hudState.mode === 'game' && !hudState.qrModalOpen && hudState.activeGameId === 'shuffleboard') {
-      const ss = shuffleboardGame.getSnapshot();
-      if (ss.phase === 'aiming') {
-        let da = 0;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) da -= 0.45 * dt;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) da += 0.45 * dt;
-        if (da !== 0 || spaceCharging) {
-          if (spaceCharging) {
-            const elapsed = (now - spaceChargeStart) / 1000;
-            const wave = 1 - Math.abs(((elapsed * 1.05) % 2) - 1);
-            hudState.keyboardPower = clamp(0.3 + wave * 0.7, 0.3, 1);
-          }
-          shuffleboardGame.applyInput({
-            type: 'AIM_UPDATE',
-            aimAngleRad: ss.aimAngleRad + da,
-            powerPreview: hudState.keyboardPower,
-          });
-          hudDirty = true;
-        }
-      }
-    }
-    const currentSnap = game.getSnapshot();
-    if (
-      hudState.mode === 'game' &&
-      hudState.activeGameId === 'bowling' &&
-      !hudState.qrModalOpen &&
-      currentSnap.phase === 'aiming'
-    ) {
-      let latDelta = 0;
-      let aimDelta = 0;
-      let spinDelta = 0;
-      if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) latDelta -= 0.45 * dt;
-      if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) latDelta += 0.45 * dt;
-      if (keysDown.has('KeyQ')) aimDelta -= 0.35 * dt;
-      if (keysDown.has('KeyE')) aimDelta += 0.35 * dt;
-      if (keysDown.has('KeyZ')) spinDelta -= 320 * dt;
-      if (keysDown.has('KeyC')) spinDelta += 320 * dt;
-
-      if (latDelta !== 0 || aimDelta !== 0 || spinDelta !== 0) {
-        game.applyInput({
-          type: 'AIM_UPDATE',
-          lateralOffsetM: currentSnap.aim.lateralOffsetM + latDelta,
-          aimAngleRad: currentSnap.aim.aimAngleRad + aimDelta,
-          spinRpm: currentSnap.aim.spinRpm + spinDelta,
-          swingProgress: hudState.keyboardPower,
-        });
-        hudDirty = true;
-      }
-
-      if (spaceCharging) {
-        const elapsed = (now - spaceChargeStart) / 1000;
-        const wave = 1 - Math.abs(((elapsed * 1.15) % 2) - 1);
-        hudState.keyboardPower = clamp(0.15 + wave * 0.85, 0.15, 1);
-        game.applyInput({
-          type: 'AIM_UPDATE',
-          lateralOffsetM: currentSnap.aim.lateralOffsetM,
-          aimAngleRad: currentSnap.aim.aimAngleRad,
-          spinRpm: currentSnap.aim.spinRpm,
-          swingProgress: hudState.keyboardPower,
-        });
-        hudDirty = true;
-      }
-    }
-
-    // 3. Step authoritative physics & game rules (render the active/briefing sport's 3D scene!)
+    // 2. Step authoritative physics & game rules (render the active/briefing sport's 3D scene!)
     const activeSceneSport =
       hudState.mode === 'briefing' ? hudState.briefingGameId : hudState.activeGameId;
     if (activeSceneSport === 'darts' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {

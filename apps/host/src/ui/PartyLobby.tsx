@@ -15,7 +15,6 @@ export interface PartyLobbyProps {
   muted: boolean;
   isModalOverlay?: boolean;
   onEnterHub: () => void;
-  onQuickSoloBowling?: () => void;
   onCloseModal?: () => void;
   onToggleMute: () => void;
 }
@@ -30,7 +29,6 @@ export function PartyLobby(props: PartyLobbyProps) {
     muted,
     isModalOverlay = false,
     onEnterHub,
-    onQuickSoloBowling,
     onCloseModal,
     onToggleMute,
   } = props;
@@ -207,22 +205,12 @@ export function PartyLobby(props: PartyLobbyProps) {
                 Done • Return to Game Menu
               </button>
             ) : (
-              <div class="flex flex-col gap-2">
-                <button
-                  onClick={onEnterHub}
-                  class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600 hover:brightness-105 text-white font-black text-base shadow-[0_8px_24px_rgba(14,165,233,0.4)] cursor-pointer transition-transform active:scale-[0.98]"
-                >
-                  Open Game Menu →
-                </button>
-                {connectedPlayers.length === 0 && onQuickSoloBowling && (
-                  <button
-                    onClick={onQuickSoloBowling}
-                    class="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
-                  >
-                    Quick Play Solo Bowling (Keyboard / Mouse)
-                  </button>
-                )}
-              </div>
+              <button
+                onClick={onEnterHub}
+                class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600 hover:brightness-105 text-white font-black text-base shadow-[0_8px_24px_rgba(14,165,233,0.4)] cursor-pointer transition-transform active:scale-[0.98]"
+              >
+                Open Game Menu →
+              </button>
             )}
           </div>
         </div>

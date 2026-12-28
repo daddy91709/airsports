@@ -16,7 +16,6 @@ interface PingPongHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickStroke: () => void;
 }
 
 export function PingPongHud(props: PingPongHudProps) {
@@ -33,7 +32,6 @@ export function PingPongHud(props: PingPongHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickStroke,
   } = props;
 
   const [p0, p1] = snapshot.players;
@@ -47,21 +45,7 @@ export function PingPongHud(props: PingPongHudProps) {
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
       <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-          <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs tracking-wider shadow-lg">
-              🏓 PING PONG
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-amber-400/40 text-amber-100 text-xs font-bold">
-              First to 7 • Rally: {snapshot.rallyCount}
-            </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount} PHONE{onlineCount === 1 ? '' : 'S'}
-              </span>
-            )}
-          </div>
-
+        <div class="flex items-center justify-end gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
             {showTelemetry && (
               <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-amber-300 font-mono text-[11px]">
@@ -121,19 +105,7 @@ export function PingPongHud(props: PingPongHudProps) {
         </div>
       )}
 
-      <div class="flex items-end justify-between gap-3">
-        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-950/82 backdrop-blur-md border border-white/15">
-          <button onClick={onQuickStroke} class="px-4 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer">
-            🏓 Swing (Space)
-          </button>
-          <span class="text-xs font-bold text-slate-300">
-            Swing when the GREEN halo lights up on the ball!
-          </span>
-        </div>
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          Keyboard: Space / A / D Swing • F Stats
-        </span>
-      </div>
+      <div />
     </div>
   );
 }

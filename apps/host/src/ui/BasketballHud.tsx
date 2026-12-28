@@ -26,7 +26,6 @@ interface BasketballHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickShoot: () => void;
 }
 
 export function BasketballHud(props: BasketballHudProps) {
@@ -46,7 +45,6 @@ export function BasketballHud(props: BasketballHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickShoot,
   } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
@@ -62,32 +60,7 @@ export function BasketballHud(props: BasketballHudProps) {
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
       <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-          <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 font-black text-xs tracking-wider shadow-lg">
-              🏀 BASKETBALL
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-orange-400/40 text-orange-100 text-xs font-bold">
-              {isPicking ? 'Choose Money Rack' : `Spot ${snapshot.spotIndex + 1}/5 • ${snapshot.spotName}`}
-            </span>
-            {!isPicking && (
-              <span
-                class={`px-3 py-1 rounded-full border text-xs font-black ${
-                  snapshot.isMoneyBall
-                    ? 'bg-amber-400 text-slate-950 border-yellow-200 animate-pulse'
-                    : 'bg-slate-950/75 text-slate-200 border-white/15'
-                }`}
-              >
-                {snapshot.isMoneyBall ? '💰 MONEY BALL (+2)' : `Ball ${snapshot.ballInRack}/3`}
-              </span>
-            )}
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount}/{Math.max(1, snapshot.players.length)}
-              </span>
-            )}
-          </div>
-
+        <div class="flex items-center justify-end gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
             {showTelemetry && (
               <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-amber-300 font-mono text-[11px]">
@@ -287,18 +260,7 @@ export function BasketballHud(props: BasketballHudProps) {
               {active?.name ?? 'Player'}
             </div>
           </div>
-          {!isPicking && (
-            <button onClick={onQuickShoot} class="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer">
-              Shoot (Space)
-            </button>
-          )}
         </div>
-
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          {isPicking
-            ? 'Point hand & Click (or Keys 1–5) to place Golden Money Rack!'
-            : 'Hold pad to grab ball • Swing upward & release! • F Stats'}
-        </span>
       </div>
     </div>
   );

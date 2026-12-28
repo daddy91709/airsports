@@ -11,13 +11,11 @@ interface FrisbeeHudProps {
   muted: boolean;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
-  throwPower: number;
   exitVoteCount: number;
   exitVoteTotal: number;
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
-  onQuickThrow: () => void;
 }
 
 export function FrisbeeHud(props: FrisbeeHudProps) {
@@ -29,20 +27,18 @@ export function FrisbeeHud(props: FrisbeeHudProps) {
     muted,
     showTelemetry,
     telemetry,
-    throwPower,
     exitVoteCount,
     exitVoteTotal,
     onReturnToHub,
     onToggleMute,
     onResetGame,
-    onQuickThrow,
   } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
   const onlineCount = connectedPlayers.filter((p) => p.connected).length;
-  const pct = Math.round(Math.max(throwPower, snapshot.powerPreview) * 100);
+  const pct = Math.round(snapshot.powerPreview * 100);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.bullseyes - a.bullseyes);
   const windLabel =
     Math.abs(snapshot.hole.windX) < 0.1
@@ -54,20 +50,9 @@ export function FrisbeeHud(props: FrisbeeHudProps) {
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-cyan-400 to-teal-500 text-slate-950 font-black text-xs tracking-wider shadow-lg">
-              🥏 FRISBEE COVE
-            </span>
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-cyan-400/40 text-cyan-100 text-xs font-bold">
-              Hole {snapshot.holeIndex + 1}/4 • {snapshot.hole.name}
-            </span>
             <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-amber-300/40 text-amber-200 text-xs font-bold">
               🌬️ {windLabel}
             </span>
-            {roomCode && (
-              <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-slate-200 text-xs font-bold">
-                ROOM {roomCode} • {onlineCount}/{Math.max(1, snapshot.players.length)}
-              </span>
-            )}
           </div>
 
           <div class="flex items-center gap-2 pointer-events-auto">
@@ -174,14 +159,7 @@ export function FrisbeeHud(props: FrisbeeHudProps) {
               />
             </div>
           </div>
-          <button onClick={onQuickThrow} class="px-3.5 py-1.5 rounded-full bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer">
-            🥏 Throw (Space)
-          </button>
         </div>
-
-        <span class="px-3 py-1 rounded-full bg-slate-950/70 text-[11px] font-bold text-slate-300 border border-white/10">
-          A/D Aim • Z/C Curve Tilt • Hold SPACE Throw • F Stats
-        </span>
       </div>
     </div>
   );
