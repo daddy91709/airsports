@@ -6,6 +6,14 @@ import { createAllFoodGeometries } from './characters.js';
 
 export type CharacterAssetListener = (id: CharacterId, geo: THREE.BufferGeometry) => void;
 
+export function resolvePublicAssetUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  const base = import.meta.env.BASE_URL || '/';
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  const cleanPath = url.startsWith('/') ? url.slice(1) : url;
+  return `${cleanBase}${cleanPath}`;
+}
+
 /**
  * Shared singleton cache of all 8 smooth Blender `.glb` food character body geometries
  * so switching between Bowling, Darts, and Mini Golf is instant with zero duplicate fetches.
@@ -44,7 +52,7 @@ export class CharacterAssetCache {
 
     void Promise.all(
       CHARACTER_CATALOG.map(async (spec) => {
-        const url = `/assets/characters/${spec.id}.glb`;
+        const url = resolvePublicAssetUrl(`/assets/characters/${spec.id}.glb`);
         try {
           const gltf = await loader.loadAsync(url);
           const parts: THREE.BufferGeometry[] = [];
@@ -102,7 +110,7 @@ export class CharacterAssetCache {
 export async function loadSingleGlbGeometry(url: string): Promise<THREE.BufferGeometry | null> {
   try {
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(url);
+    const gltf = await loader.loadAsync(resolvePublicAssetUrl(url));
     const parts: THREE.BufferGeometry[] = [];
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh && (obj as THREE.Mesh).geometry) {

@@ -20,7 +20,7 @@ import {
   buildAlleyEnvironment,
   type AlleyStaticBuild,
 } from './alleyEnvironment.js';
-import { CharacterAssetCache } from './characterAssets.js';
+import { CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
 import {
   CharacterPoseSolver,
   composeLimbSegmentMatrix,
@@ -625,10 +625,11 @@ export class BowlingScene {
 
   private async tryLoadOptimizedPinGlb(): Promise<void> {
     try {
-      const resp = await fetch('/assets/bowling_pin.glb', { method: 'HEAD' });
+      const pinUrl = resolvePublicAssetUrl('/assets/bowling_pin.glb');
+      const resp = await fetch(pinUrl, { method: 'HEAD' });
       if (!resp.ok) return;
       const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync('/assets/bowling_pin.glb');
+      const gltf = await loader.loadAsync(pinUrl);
       let foundGeo: THREE.BufferGeometry | null = null;
       gltf.scene.traverse((obj) => {
         if (!foundGeo && obj instanceof THREE.Mesh && obj.geometry) {

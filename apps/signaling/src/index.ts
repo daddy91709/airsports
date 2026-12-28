@@ -20,7 +20,7 @@ function resolveCertDir(): string {
 }
 
 async function main(): Promise<void> {
-  const port = Number(process.env['SIGNALING_PORT'] ?? DEFAULT_PORTS.signaling);
+  const port = Number(process.env['PORT'] ?? process.env['SIGNALING_PORT'] ?? DEFAULT_PORTS.signaling);
   const useHttps = process.env['AIRSPORTS_HTTPS'] === '1';
 
   let tls: { key: Buffer; cert: Buffer } | null = null;

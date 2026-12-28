@@ -89,6 +89,8 @@ function resolveSignalingUrl(): string {
   const params = new URLSearchParams(window.location.search);
   const explicit = params.get('sig');
   if (explicit) return explicit;
+  const envSig = (import.meta.env['VITE_SIGNALING_URL'] as string | undefined)?.trim();
+  if (envSig) return envSig;
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   if (import.meta.env.DEV) {
     return `${proto}//${window.location.host}/ws`;
@@ -101,10 +103,19 @@ function resolveControllerUrl(roomCode: string, signalingUrl: string): string {
   if (!roomCode) return '';
   const params = new URLSearchParams(window.location.search);
   const explicitOrigin = params.get('controller');
+  const envCtrl = (import.meta.env['VITE_CONTROLLER_URL'] as string | undefined)?.trim();
+  const envSig = (import.meta.env['VITE_SIGNALING_URL'] as string | undefined)?.trim();
   const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
   const host = window.location.hostname || 'localhost';
-  const base = explicitOrigin || `${proto}//${host}:${DEFAULT_PORTS.controller}`;
-  if (params.get('sig') || !import.meta.env.DEV) {
+  const isRemoteHost = !import.meta.env.DEV && host !== 'localhost' && host !== '127.0.0.1';
+  const rawBase =
+    explicitOrigin ||
+    envCtrl ||
+    (isRemoteHost
+      ? `${window.location.origin}${import.meta.env.BASE_URL}controller`
+      : `${proto}//${host}:${DEFAULT_PORTS.controller}`);
+  const base = rawBase.replace(/\/+$/, '');
+  if (params.get('sig') || envSig || !import.meta.env.DEV) {
     return `${base}/?room=${encodeURIComponent(roomCode)}&sig=${encodeURIComponent(signalingUrl)}`;
   }
   return `${base}/?room=${encodeURIComponent(roomCode)}`;

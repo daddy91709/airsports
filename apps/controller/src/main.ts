@@ -148,6 +148,8 @@ function resolveDefaultSignalingUrl(): string {
   const params = new URLSearchParams(window.location.search);
   const explicit = params.get('sig');
   if (explicit) return explicit;
+  const envSig = (import.meta.env['VITE_SIGNALING_URL'] as string | undefined)?.trim();
+  if (envSig) return envSig;
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   if (import.meta.env.DEV) {
     return `${proto}//${window.location.host}/ws`;

@@ -172,7 +172,7 @@ export class CharacterPreview3D {
   private load(id: CharacterId): void {
     if (!this.gl || this.cache.has(id) || this.loading.has(id)) return;
     this.loading.add(id);
-    fetch(`/characters/${id}.glb`)
+    fetch(`${import.meta.env.BASE_URL}characters/${id}.glb`)
       .then((r) => r.arrayBuffer())
       .then((buf) => {
         if (this.dead || !this.gl) return;

@@ -24,6 +24,7 @@ const httpsConfig = loadOptionalHttps();
 const signalingTarget = `${httpsConfig ? 'https' : 'http'}://127.0.0.1:${process.env['SIGNALING_PORT'] || 8787}`;
 
 export default defineConfig({
+  base: process.env['VITE_BASE_PATH'] || '/',
   plugins: [preact(), tailwindcss()],
   server: {
     host: '0.0.0.0',
