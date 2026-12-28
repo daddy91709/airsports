@@ -504,7 +504,7 @@ export function GameBriefing(props: GameBriefingProps) {
                     : isBasketball
                       ? 'Point your phone toward the rooftop hoop to line up the shooting arc across 5 three-point racks!'
                       : isChambara
-                        ? 'Swing your phone left, right, or chop downward (or swipe on Touch Pad) to knock your rival back toward the water!'
+                        ? 'Point your phone tip to steer your 3D katana! Swing freely along any angle (including diagonals!) to knock your rival back.'
                         : isBaseball
                           ? 'Keep your eyes on the pitcher! Wait for fastballs, curveballs, and changeups to reach the glowing ring over home plate!'
                           : isCurling
@@ -541,7 +541,7 @@ export function GameBriefing(props: GameBriefingProps) {
                 </>
               ) : isChambara ? (
                 <>
-                  Hold the Guard button and tilt sideways (blocks chops) or upright (blocks side slashes) to <strong>PARRY &amp; STUN</strong>!
+                  Press &amp; hold the pad to <strong>GUARD</strong> along your phone&apos;s angle. Parry a strike to leave your rival <strong>off-balance for 1 second</strong>!
                 </>
               ) : isBaseball ? (
                 <>
@@ -588,7 +588,7 @@ export function GameBriefing(props: GameBriefingProps) {
                     : isBasketball
                       ? 'Flick upward cleanly to shoot! Every rack finishes with a gleaming Golden Money Ball worth 2 points!'
                       : isChambara
-                        ? 'Punish stunned rivals with huge Counter Blasts to knock them off the floating ring! Best of 3 rounds wins!'
+                        ? 'Watch out — the concentric arena rings shrink over time! Local 2P uses split-screen; 3–4P runs a Best-of-3 elimination tournament!'
                         : isBaseball
                           ? 'Swing across your body for towering 120m+ Home Runs! Pitch #5 is a Golden Fireball worth DOUBLE points!'
                           : isCurling
@@ -618,7 +618,7 @@ export function GameBriefing(props: GameBriefingProps) {
                   : isBasketball
                     ? '👆 Touch Mode: Drag to aim • Flick UP to shoot (Golden ball = +2!)'
                     : isChambara
-                      ? '👆 Touch Mode: Swipe Left/Right/Down to Slash • Hold Guard button to Parry!'
+                      ? '👆 Touch Mode: Swipe any angle (incl. diagonal) to Slash • Hold Guard to Parry!'
                       : isBaseball
                         ? '👆 Touch Mode: Tap or Swipe the Bat Pad right when the pitch crosses home plate!'
                         : isCurling

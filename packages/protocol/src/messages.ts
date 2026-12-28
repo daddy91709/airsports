@@ -102,16 +102,20 @@ export interface BasketballShotPayload {
   clientTimestampMs: number;
 }
 
-export type ChambaraStrikeDir = 'left' | 'right' | 'down' | 'thrust';
-export type ChambaraGuardAngle = 'none' | 'horizontal' | 'vertical';
+export type ChambaraStrikeDir = 'left' | 'right' | 'down' | 'up' | 'diag_dl' | 'diag_dr' | 'thrust';
+export type ChambaraGuardAngle = 'none' | 'horizontal' | 'vertical' | 'diag_left' | 'diag_right';
 
 export interface ChambaraActionPayload {
   kind: 'slash' | 'guard';
   slashDir?: ChambaraStrikeDir;
+  /** Optional continuous slash blade angle in radians (0 = horizontal, PI/2 = vertical). */
+  slashAngleRad?: number;
   /** Normalized slash power (0.35..1.0). */
   power?: number;
-  /** Guard stance: horizontal blocks overhead/thrust, vertical blocks left/right slashes. */
+  /** Guard stance: horizontal blocks overhead/thrust, vertical blocks left/right slashes, diag blocks opposite diagonal. */
   guardAngle?: ChambaraGuardAngle;
+  /** Optional continuous guard blade angle in radians (0 = horizontal, PI/2 = vertical). */
+  guardBladeAngleRad?: number;
   source: 'imu' | 'touch' | 'keyboard';
   clientTimestampMs: number;
 }

@@ -924,9 +924,10 @@ async function bootstrap(): Promise<void> {
 
   const pushChambaraTurnStateToPeer = (playerId: string, cSnap: ChambaraSnapshot) => {
     const me = cSnap.fighters.find((f) => f.playerId === playerId) ?? cSnap.fighters[0];
+    const isBracket = cSnap.phase === 'bracket_intro' || cSnap.phase === 'bracket_between';
     const isDuelist =
       cSnap.fighters.some((f) => f.playerId === playerId) ||
-      (cSnap.fighters[0].playerId === 'p1' && cSnap.fighters[1].isAi);
+      (!cSnap.tournament && cSnap.fighters[0].playerId === 'p1' && cSnap.fighters[1].isAi);
     const mappedPhase =
       hudState.mode !== 'game'
         ? 'lobby'
@@ -940,13 +941,13 @@ async function bootstrap(): Promise<void> {
       v: PROTOCOL_VERSION,
       sportId: 'chambara',
       activePlayerId: isDuelist ? playerId : cSnap.fighters[0].playerId,
-      activePlayerName: me.name,
+      activePlayerName: isDuelist ? me.name : `${cSnap.fighters[0].name} vs ${cSnap.fighters[1].name}`,
       frame: cSnap.round,
       roll: me.roundsWon,
       canThrow: hudState.mode === 'game' && cSnap.phase === 'fighting' && isDuelist,
       phase: mappedPhase,
       totalScore: me.roundsWon,
-      lastCallout: cSnap.lastCallout ?? undefined,
+      lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (cSnap.lastCallout ?? undefined),
     });
   };
 
@@ -1785,6 +1786,8 @@ async function bootstrap(): Promise<void> {
         chambaraGame.applyInput({
           type: 'SWORD_POSE',
           playerId,
+          yawRad: pose.aimYaw,
+          pitchRad: pose.pitch,
           rollRad: pose.roll,
         });
         return;
@@ -2003,6 +2006,8 @@ async function bootstrap(): Promise<void> {
             frisbeeGame.applyInput({ type: 'AIM_UPDATE', aimAngleRad: 0, tiltRad: 0, powerPreview: 0 });
           } else if (hudState.activeGameId === 'shuffleboard') {
             shuffleboardGame.applyInput({ type: 'AIM_UPDATE', aimAngleRad: 0, powerPreview: 0 });
+          } else if (hudState.activeGameId === 'chambara') {
+            chambaraGame.applyInput({ type: 'SWORD_POSE', playerId, yawRad: 0, pitchRad: 0, rollRad: 0 });
           } else {
             game.applyInput({
               type: 'AIM_UPDATE',
@@ -2019,6 +2024,12 @@ async function bootstrap(): Promise<void> {
             launchGame(hudState.activeGameId);
           } else if (hudState.mode === 'briefing' && playerId === hudState.partyHostId) {
             startActiveGame();
+          } else if (hudState.mode === 'game' && hudState.activeGameId === 'chambara') {
+            const cPhase = chambaraGame.getSnapshot().phase;
+            if (cPhase === 'bracket_intro' || cPhase === 'bracket_between') {
+              chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
+              hudDirty = true;
+            }
           }
         } else if (msg.action === 'TOGGLE_MUTE') {
           audio.unlock();
@@ -2142,6 +2153,11 @@ async function bootstrap(): Promise<void> {
     }
     if (hudState.activeGameId === 'chambara') {
       const cs = chambaraGame.getSnapshot();
+      if (cs.phase === 'bracket_intro' || cs.phase === 'bracket_between') {
+        chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
+        hudDirty = true;
+        return;
+      }
       if (cs.phase !== 'fighting') return;
       chambaraGame.applyInput({
         type: 'CHAMBARA_ACTION',
@@ -2335,6 +2351,11 @@ async function bootstrap(): Promise<void> {
     },
     onStartNewMatch: () => launchGame('bowling'),
     onQuickThrow: () => performKeyboardThrow(0.78),
+    onAdvanceChambaraBracket: () => {
+      audio.unlock();
+      chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
   };
 
   // Keyboard debug controls (Bowling only)
@@ -2897,6 +2918,10 @@ async function bootstrap(): Promise<void> {
         } else if (ev.type === 'GUARD_CHIP') {
           audio.playSwordClash();
           chambaraScene.triggerBurst(ev.x, 0.72, 'parry');
+        } else if (ev.type === 'RING_SHRINK') {
+          audio.playRingShrink();
+          chambaraScene.triggerBurst(0, -0.25, 'splash');
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'fumble' });
         } else if (ev.type === 'RING_OUT') {
           audio.playChambaraSplash();
           chambaraScene.triggerBurst(ev.x, -0.35, 'splash');
@@ -3273,6 +3298,10 @@ async function bootstrap(): Promise<void> {
     getCurlingSnapshot: () => curlingGame.getSnapshot(),
     getBaseballSnapshot: () => baseballGame.getSnapshot(),
     getChambaraSnapshot: () => chambaraGame.getSnapshot(),
+    advanceChambaraBracket: () => {
+      chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
     triggerChambaraAction: (action?: Partial<ChambaraActionPayload>, playerId?: string) => {
       hudState.mode = 'game';
       hudState.activeGameId = 'chambara';

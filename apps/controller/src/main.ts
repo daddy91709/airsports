@@ -857,6 +857,7 @@ function attachMotionListener(): void {
 
     if (state.hub.activeGameId === 'chambara') {
       const cout = chambaraEngine.processRawSample(sample);
+      state.aimYaw = cout.swordYawRad;
       if (cout.action && (state.canThrow || (cout.action.kind === 'guard' && cout.action.guardAngle === 'none'))) {
         haptics.trigger(cout.action.kind === 'slash' ? 'release' : 'hold');
         transport.sendCtrl({ type: 'CHAMBARA_ACTION', v: PROTOCOL_VERSION, action: cout.action });
@@ -871,7 +872,7 @@ function attachMotionListener(): void {
           t: nowC,
           phase: cout.phase,
           lateralOffset: 0,
-          aimYaw: 0,
+          aimYaw: cout.swordYawRad,
           pitch: cout.swordPitchRad,
           roll: cout.swordRollRad,
           swingProgress: 0,
@@ -1573,23 +1574,37 @@ function updateDynamicHud(): void {
     if (fVal) fVal.textContent = `Rd ${state.frame || 1}`;
     const sVal = document.getElementById('stat-score');
     if (sVal) sVal.textContent = `${state.totalScore}/2`;
+    const bladeBar = document.getElementById('ch-sword-dot');
+    if (bladeBar) {
+      bladeBar.style.left = `${50 + clamp(state.aimYaw / 1.0, -1, 1) * 42}%`;
+      bladeBar.style.transform = `translate(-50%, -50%) rotate(${Math.round(chambaraEngine.getSwordPose().rollRad * 57)}deg)`;
+    }
     const pad = document.getElementById('chambara-pad');
     const padBig = document.getElementById('pad-big');
     const padHint = document.getElementById('pad-hint');
     if (pad && padBig && padHint) {
+      const isBracketWait = state.callout.includes('TOURNAMENT BRACKET');
+      const isSpectating = !state.canThrow && state.turnPhase !== 'game_over' && state.turnPhase !== 'resetting';
       pad.classList.toggle('active', state.holding);
+      pad.style.opacity = isSpectating || isBracketWait ? '0.68' : '1';
       if (state.turnPhase === 'game_over') {
         padBig.textContent = 'DUEL COMPLETE!';
         padHint.textContent = 'Tap to Rematch!';
+      } else if (isBracketWait) {
+        padBig.textContent = '🏆 BRACKET ON TV!';
+        padHint.textContent = state.hub.isHost ? 'Tap here to start match now!' : 'Watching tournament bracket...';
+      } else if (isSpectating) {
+        padBig.textContent = '🏟️ WATCHING MATCH';
+        padHint.textContent = `${state.activePlayerName || 'Duel'} • Your turn next!`;
       } else if (state.holding) {
         padBig.textContent = '🛡️ GUARDING!';
-        padHint.textContent = 'Match slash angle to PARRY & STUN!';
+        padHint.textContent = 'Parry leaves rival off-balance for 1.0s!';
       } else {
-        padBig.textContent = state.inputMode === 'imu' ? 'SWING TO SLASH!' : 'SWIPE / TAP TO SLASH!';
+        padBig.textContent = state.inputMode === 'imu' ? 'POINT TIP & SLASH!' : 'SWIPE ANY ANGLE TO SLASH!';
         padHint.textContent =
           state.inputMode === 'imu'
-            ? 'Swing left/right/down • Hold pad to Guard & Parry!'
-            : 'Swipe Left / Right / Down • Hold Guard buttons below!';
+            ? 'Hold pad = Guard (3D wrist angle) • Swing = Slash!'
+            : 'Swipe Left/Right/Up/Down/Diag • Hold Guard below!';
       }
     }
     const calloutEl = document.getElementById('callout-text');
@@ -2051,9 +2066,9 @@ function render(): void {
         '3️⃣ <strong>Swing arm</strong> forward &amp; release thumb',
       ],
       chambara: [
-        '1️⃣ <strong>Swing phone</strong> (or swipe) to slash left, right or down',
-        '2️⃣ Hold Guard button to <strong>Parry &amp; Stun</strong> rivals',
-        '3️⃣ Knock your rival off the ring for <strong>Ring-Out!</strong>',
+        '1️⃣ <strong>Point phone tip</strong> to aim your 3D katana &amp; swing any angle',
+        '2️⃣ <strong>Hold pad</strong> to Guard &amp; Parry (1.0s off-balance!)',
+        '3️⃣ <strong>Ring-Out</strong> rival as rings shrink • 3–4P = BO3 Tournament!',
       ],
       darts: [
         '1️⃣ Point phone (or drag) to <strong>Aim Crosshair</strong>',
@@ -3347,13 +3362,16 @@ function render(): void {
         </div>
         <div id="callout-text" class="callout">${escapeHtml(state.callout)}</div>
         <div id="chambara-pad" class="pointer-pad" role="button" aria-label="Chambara Sword Pad">
-          <div style="font-size:48px;line-height:1;margin-bottom:8px;">⚔️</div>
-          <div id="pad-big" class="pad-big" style="font-size:21px;">SWIPE / TAP TO SLASH!</div>
-          <div id="pad-hint" class="pad-hint">Swipe Left / Right / Down • Hold Guard buttons below!</div>
+          <div style="position:relative;width:136px;height:68px;border-radius:16px;border:2px solid rgba(251,191,36,0.4);background:rgba(15,23,42,0.55);margin-bottom:10px;pointer-events:none;overflow:hidden;">
+            <div id="ch-sword-dot" style="position:absolute;left:50%;top:50%;width:10px;height:46px;border-radius:6px;background:var(--accent);box-shadow:0 0 12px var(--accent);transform:translate(-50%,-50%);"></div>
+          </div>
+          <div id="pad-big" class="pad-big" style="font-size:21px;">${state.inputMode === 'imu' ? 'POINT TIP &amp; SLASH!' : 'SWIPE ANY ANGLE TO SLASH!'}</div>
+          <div id="pad-hint" class="pad-hint">Swipe Left/Right/Up/Down/Diag • Hold Guard below!</div>
         </div>
-        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr;">
-          <button id="ch-guard-h" class="btn secondary small">🛡️ Top Guard</button>
-          <button id="ch-guard-v" class="btn secondary small">🛡️ Side Guard</button>
+        <div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr 1fr;">
+          <button id="ch-guard-h" class="btn secondary small">🛡️ Top</button>
+          <button id="ch-guard-v" class="btn secondary small">🛡️ Side</button>
+          <button id="ch-center-btn" class="btn secondary small">Center</button>
           <button id="ch-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button>
         </div>
       </div>
@@ -3361,6 +3379,14 @@ function render(): void {
     bindExitButton();
     const sendChambara = (action: ChambaraActionPayload) =>
       transport.sendCtrl({ type: 'CHAMBARA_ACTION', v: PROTOCOL_VERSION, action });
+    document.getElementById('ch-center-btn')?.addEventListener('click', () => {
+      haptics.unlock();
+      haptics.trigger('calibrated');
+      chambaraEngine.recenter();
+      state.aimYaw = 0;
+      transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RECALIBRATE' });
+      updateDynamicHud();
+    });
     const bindGuardBtn = (id: string, angle: 'horizontal' | 'vertical') => {
       const btn = document.getElementById(id);
       if (!btn) return;
@@ -3409,6 +3435,10 @@ function render(): void {
           transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
           return;
         }
+        if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) {
+          transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'START_GAME' });
+          return;
+        }
         cPad.setPointerCapture(ev.pointerId);
         if (state.inputMode === 'imu') {
           state.holding = true;
@@ -3430,20 +3460,27 @@ function render(): void {
         const dx = ev.clientX - sx;
         const dy = ev.clientY - sy;
         const dist = Math.hypot(dx, dy);
-        const dir =
-          dist < 18
-            ? 'right'
-            : Math.abs(dy) >= Math.abs(dx)
-              ? dy > 0
-                ? 'down'
-                : 'thrust'
-              : dx > 0
-                ? 'right'
-                : 'left';
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        let dir: ChambaraActionPayload['slashDir'] = 'right';
+        let slashAngleRad = 0;
+        if (dist >= 18) {
+          if (absX > 20 && absY > 20 && absX / absY > 0.45 && absX / absY < 2.2) {
+            dir = dx >= 0 ? 'diag_dr' : 'diag_dl';
+            slashAngleRad = Math.atan2(absY, dx);
+          } else if (absY >= absX) {
+            dir = dy > 0 ? 'down' : 'up';
+            slashAngleRad = Math.PI / 2;
+          } else {
+            dir = dx > 0 ? 'right' : 'left';
+            slashAngleRad = 0;
+          }
+        }
         haptics.trigger('release');
         sendChambara({
           kind: 'slash',
           slashDir: dir,
+          slashAngleRad: Number(slashAngleRad.toFixed(3)),
           power: clamp(0.65 + dist / 320, 0.65, 1.0),
           source: 'touch',
           clientTimestampMs: performance.now(),

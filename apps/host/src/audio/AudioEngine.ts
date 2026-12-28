@@ -936,6 +936,22 @@ export class AudioEngine {
     o.stop(now + 0.06);
   }
 
+  public playRingShrink(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(115, now);
+    o.frequency.exponentialRampToValueAtTime(42, now + 0.42);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.46);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.48);
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

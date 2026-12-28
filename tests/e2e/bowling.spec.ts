@@ -478,6 +478,7 @@ test('2-player local multiplayer gates turns strictly and rotates between two co
   await hostContext.close();
 });
 
+
 test('Character uniqueness, theme color selection, and mid-match reconnect on own turn', async ({
   browser,
 }) => {
@@ -709,6 +710,7 @@ test('Character uniqueness, theme color selection, and mid-match reconnect on ow
   await ctrl2Context.close();
   await hostContext.close();
 });
+
 
 test('All 8 food characters and distinct reaction animations render cleanly with zero errors', async ({
   browser,
@@ -1000,6 +1002,7 @@ test('Party Hub: Lobby -> Page Arrows -> Pointer Hands -> Briefing -> Vote-to-Ex
   await hostContext.close();
 });
 
+
 test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rotation, < 35 DC', async ({
   browser,
 }) => {
@@ -1116,6 +1119,7 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
   await ctrl2Context.close();
   await hostContext.close();
 });
+
 
 test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill hole, < 35 DC', async ({
   browser,
@@ -1991,6 +1995,10 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   await ctrl1Page.waitForSelector('#chambara-pad');
   await ctrl2Page.waitForSelector('#chambara-pad');
 
+  // Capture local 2P Split-Screen behind-the-player duel view!
+  await hostPage.waitForTimeout(450);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-splitscreen.png') });
+
   const is2pHuman = await hostPage.evaluate(() => {
     const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ isAi: boolean; name: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
     return !cs.fighters[0]!.isAi && !cs.fighters[1]!.isAi && cs.fighters[0]!.name === 'Kenji' && cs.fighters[1]!.name === 'Yuki';
@@ -2047,5 +2055,123 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
 
   await ctrl1Context.close();
   await ctrl2Context.close();
+  await hostContext.close();
+});
+
+test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking Rings & Champion', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (msg) => {
+    if (msg.type() === 'error') hostErrors.push(msg.text());
+  });
+  hostPage.on('pageerror', (err) => hostErrors.push(err.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 8);
+  });
+  const controllerUrl = await hostPage.evaluate(() => {
+    return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
+  });
+
+  const roster = [
+    { name: 'Kenji', char: 'pizza', color: 'sky' },
+    { name: 'Yuki', char: 'onigiri', color: 'coral' },
+    { name: 'Marco', char: 'burger', color: 'emerald' },
+    { name: 'Sofia', char: 'carrot', color: 'amber' },
+  ] as const;
+
+  const contexts: Array<Awaited<ReturnType<typeof browser.newContext>>> = [];
+  const pages: Array<Awaited<ReturnType<typeof hostContext.newPage>>> = [];
+  for (const pl of roster) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pg = await ctx.newPage();
+    pg.on('console', (msg) => { if (msg.type() === 'error') hostErrors.push(`[${pl.name}] ${msg.text()}`); });
+    pg.on('pageerror', (err) => hostErrors.push(`[${pl.name}] ${err.message}`));
+    await pg.goto(controllerUrl);
+    await pg.fill('#name-input', pl.name);
+    await pg.click(`[data-char-id="${pl.char}"]`);
+    await pg.click(`[data-theme-color="${pl.color}"]`);
+    await pg.click('#connect-touch-btn');
+    contexts.push(ctx);
+    pages.push(pg);
+  }
+
+  await hostPage.waitForFunction(() => {
+    return (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__']!.getConnectedPlayers().length === 4;
+  }, undefined, { timeout: 15000 });
+
+  // Host launches Chambara directly into 4-player single-elimination bracket!
+  await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { launchGame: (g: string, skip?: boolean) => void }>)['__AIRSPORTS_DEBUG__']!;
+    dbg.launchGame('chambara', true);
+  });
+  await hostPage.waitForFunction(() => {
+    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string; tournament: unknown } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    return cs.phase === 'bracket_intro' && Boolean(cs.tournament);
+  });
+  await hostPage.waitForTimeout(350);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-bracket-start.png') });
+
+  const playMatch = async (winnerSlot: number, expectedNextPhase: string) => {
+    await hostPage.evaluate(() => {
+      (window as unknown as Record<string, { advanceChambaraBracket: () => void }>)['__AIRSPORTS_DEBUG__']!.advanceChambaraBracket();
+    });
+    for (let r = 0; r < 2; r++) {
+      await hostPage.waitForFunction(() => {
+        const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+        return cs.phase === 'fighting';
+      }, undefined, { timeout: 8000 });
+      for (let s = 0; s < 12; s++) {
+        const st = await hostPage.evaluate(() => {
+          return (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot().phase;
+        });
+        if (st !== 'fighting') break;
+        await pages[winnerSlot]!.evaluate(() => {
+          (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'down', power: 1.0 });
+        });
+        await hostPage.waitForTimeout(360);
+      }
+    }
+    await hostPage.waitForFunction(
+      (exp) => {
+        const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+        return cs.phase === exp;
+      },
+      expectedNextPhase,
+      { timeout: 10000 },
+    );
+  };
+
+  // SF1: Kenji (slot 0) wins Best-of-3 vs Yuki (slot 1)
+  await playMatch(0, 'bracket_between');
+  await hostPage.waitForTimeout(300);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-bracket-after-sf1.png') });
+
+  // SF2: Sofia (slot 3) wins Best-of-3 vs Marco (slot 2)
+  await playMatch(3, 'bracket_between');
+
+  // Grand Final: Sofia (slot 3) defeats Kenji (slot 0) -> Champion!
+  await playMatch(3, 'game_over');
+  await hostPage.waitForTimeout(300);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-bracket-final.png') });
+
+  const finalState = await hostPage.evaluate(() => {
+    const dbg = (window as unknown as Record<string, { getChambaraSnapshot: () => { tournament: { championId: string | null } | null }; getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!;
+    return { championId: dbg.getChambaraSnapshot().tournament?.championId, drawCalls: dbg.getTelemetry().drawCalls };
+  });
+  expect(finalState.championId).toBeTruthy();
+  expect(finalState.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+
+  for (const ctx of contexts) await ctx.close();
   await hostContext.close();
 });

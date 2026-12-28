@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type ChambaraSnapshot } from '@airsports/game-core';
+import { CHAMBARA_CONSTANTS, type ChambaraSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import type { RenderTelemetry } from './BowlingScene.js';
 import { buildChambaraEnvironment } from './chambaraEnvironment.js';
@@ -24,12 +24,12 @@ interface PierNpcSpec {
 }
 
 const PIER_NPCS: readonly PierNpcSpec[] = [
-  { characterId: 'burger', x: -5.3, y: 0.08, z: -2.6, yaw: 1.18, seed: 0.3 },
-  { characterId: 'gyoza', x: -5.35, y: 0.08, z: -1.4, yaw: 1.38, seed: 1.1 },
-  { characterId: 'broccoli', x: -5.3, y: 0.08, z: -0.2, yaw: 1.65, seed: 2.0 },
-  { characterId: 'hotdog', x: 5.3, y: 0.08, z: -2.6, yaw: -1.18, seed: 2.8 },
-  { characterId: 'nigiri', x: 5.35, y: 0.08, z: -1.4, yaw: -1.38, seed: 3.6 },
-  { characterId: 'carrot', x: 5.3, y: 0.08, z: -0.2, yaw: -1.65, seed: 4.4 },
+  { characterId: 'burger', x: -5.3, y: 0.08, z: -1.6, yaw: 1.45, seed: 0.3 },
+  { characterId: 'gyoza', x: -5.35, y: 0.08, z: 0.0, yaw: 1.57, seed: 1.1 },
+  { characterId: 'broccoli', x: -5.3, y: 0.08, z: 1.6, yaw: 1.72, seed: 2.0 },
+  { characterId: 'hotdog', x: 5.3, y: 0.08, z: -1.6, yaw: -1.45, seed: 2.8 },
+  { characterId: 'nigiri', x: 5.35, y: 0.08, z: 0.0, yaw: -1.57, seed: 3.6 },
+  { characterId: 'carrot', x: 5.3, y: 0.08, z: 1.6, yaw: -1.72, seed: 4.4 },
 ];
 
 const TOTAL_CHARS = 2 + PIER_NPCS.length; // 2 duelists + 6 cheering food spectators
@@ -37,12 +37,15 @@ const PARTICLE_COUNT = 96;
 
 /**
  * Stylized 3D Chambara Swordplay scene set in the "Sunset Pagoda Floating Arena".
- * Renders both food duelists with Blender `chambara_sword.glb` foam katanas,
- * `torii_gate.glb`, parry sparks, water ring-out splash, & cheering pier spectators (< 28 DC).
+ * - Duel axis along World Z (`worldZ = -f.x`): P1 faces -Z toward Torii/Pagoda, P2 faces +Z toward Sakura Pavilion.
+ * - Behind-the-player 3rd-person camera (1P) and side-by-side Split-Screen (local 2P human duel).
+ * - Live 3D phone-tip foam katana tracking + Hold-to-Guard + shrinking concentric arena rings (< 28 DC per pass).
  */
 export class ChambaraScene {
   private scene: THREE.Scene;
-  private camera: THREE.PerspectiveCamera;
+  private cameraP1: THREE.PerspectiveCamera;
+  private cameraP2: THREE.PerspectiveCamera;
+  private cameraOrbit: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildChambaraEnvironment>;
   private toriiMesh: THREE.Mesh;
 
@@ -72,9 +75,12 @@ export class ChambaraScene {
   private clock = 0;
   private cheerTimer = 0;
   private shakeTimer = 0;
-  private camCurrentLook = new THREE.Vector3(0, 0.95, 0);
-  private camTargetPos = new THREE.Vector3(0, 2.85, 6.9);
-  private camTargetLook = new THREE.Vector3(0, 0.95, 0);
+  private outerRingY = 0;
+  private midRingY = 0;
+  private camP1Look = new THREE.Vector3(0, 0.86, -1.2);
+  private camP2Look = new THREE.Vector3(0, 0.86, 1.2);
+  private camP1Target = new THREE.Vector3(0.42, 1.62, 3.45);
+  private camP2Target = new THREE.Vector3(-0.38, 1.58, -3.45);
 
   private lastDrawCalls = 0;
   private lastTriangles = 0;
@@ -86,6 +92,8 @@ export class ChambaraScene {
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler();
+  private readonly tmpBaseQuat = new THREE.Quaternion();
+  private readonly tmpLocalQuat = new THREE.Quaternion();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -101,23 +109,34 @@ export class ChambaraScene {
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 100);
-    this.camera.position.copy(this.camTargetPos);
-    this.camera.lookAt(this.camCurrentLook);
+    this.cameraP1 = new THREE.PerspectiveCamera(52, w / h, 0.1, 100);
+    this.cameraP2 = new THREE.PerspectiveCamera(52, w / h, 0.1, 100);
+    this.cameraOrbit = new THREE.PerspectiveCamera(46, w / h, 0.1, 100);
+    this.cameraP1.position.copy(this.camP1Target);
+    this.cameraP1.lookAt(this.camP1Look);
+    this.cameraP2.position.copy(this.camP2Target);
+    this.cameraP2.lookAt(this.camP2Look);
 
     this.scene.add(new THREE.HemisphereLight('#fef3c7', '#1e3a8a', 1.25));
     const sun = new THREE.DirectionalLight('#fed7aa', 1.65);
     sun.position.set(5, 11, 8);
     this.scene.add(sun);
 
-    // 1. Sunset Pagoda Floating Arena
+    // 1. Sunset Pagoda Floating Arena with 3 concentric shrinking rings
     this.envBuild = buildChambaraEnvironment();
-    this.scene.add(this.envBuild.staticMesh, this.envBuild.emissiveMesh, this.envBuild.waterMesh);
+    this.scene.add(
+      this.envBuild.staticMesh,
+      this.envBuild.emissiveMesh,
+      this.envBuild.waterMesh,
+      this.envBuild.outerRingMesh,
+      this.envBuild.midRingMesh,
+      this.envBuild.innerRingMesh,
+    );
 
     // 2. Vermilion Torii Gate (Blender torii_gate.glb)
     const toriiMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.06 });
     this.toriiMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), toriiMat);
-    this.toriiMesh.position.set(0, -0.58, -7.2);
+    this.toriiMesh.position.set(0, -0.58, -7.4);
     this.toriiMesh.scale.setScalar(1.55);
     this.scene.add(this.toriiMesh);
     void loadSingleGlbGeometry('/assets/torii_gate.glb').then((g) => {
@@ -216,7 +235,8 @@ export class ChambaraScene {
     this.leaderPlayerId = id;
   }
 
-  public triggerBurst(x: number, y: number, kind: 'hit' | 'parry' | 'splash'): void {
+  /** `duelX` maps cleanly onto World Z (`worldZ = -duelX`). */
+  public triggerBurst(duelX: number, y: number, kind: 'hit' | 'parry' | 'splash'): void {
     const palHex =
       kind === 'splash'
         ? ['#e0f2fe', '#38bdf8', '#7dd3fc', '#ffffff']
@@ -228,13 +248,14 @@ export class ChambaraScene {
     if (kind === 'splash') this.cheerTimer = 1.8;
     this.shakeTimer = kind === 'hit' ? 0.18 : 0.12;
 
+    const wz = -duelX;
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const p = this.particles[i]!;
       const ang = Math.random() * Math.PI * 2;
       const spd = (kind === 'splash' ? 1.8 : 2.4) + Math.random() * 3.2;
-      p.x = x;
+      p.x = (Math.random() - 0.5) * 0.4;
       p.y = y;
-      p.z = (Math.random() - 0.5) * 0.4;
+      p.z = wz;
       p.vx = Math.cos(ang) * spd;
       p.vy = (kind === 'splash' ? 3.5 : 1.8) + Math.random() * 2.8;
       p.vz = Math.sin(ang) * spd;
@@ -250,8 +271,13 @@ export class ChambaraScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
+    const safeH = Math.max(1, h);
+    this.cameraP1.aspect = w / safeH;
+    this.cameraP1.updateProjectionMatrix();
+    this.cameraP2.aspect = w / safeH;
+    this.cameraP2.updateProjectionMatrix();
+    this.cameraOrbit.aspect = w / safeH;
+    this.cameraOrbit.updateProjectionMatrix();
   }
 
   private writeShared(slot: number, pose: CharacterFrameOutput): void {
@@ -274,12 +300,50 @@ export class ChambaraScene {
     this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
   }
 
+  private updateShrinkingRings(snap: ChambaraSnapshot, dt: number): void {
+    const warnPulse = snap.ringWarning ? 0.45 + 0.45 * Math.sin(this.clock * 14) : 0;
+
+    // Outer ring (drops at stage >= 1)
+    const targetOuterY = snap.ringStage >= 1 ? -1.55 : 0;
+    this.outerRingY += (targetOuterY - this.outerRingY) * Math.min(1, dt * 4.2);
+    this.envBuild.outerRingMesh.position.y = this.outerRingY;
+    this.envBuild.outerRingMesh.visible = this.outerRingY > -1.35;
+    if (snap.ringStage === 0 && snap.ringWarning) {
+      this.envBuild.outerRingMat.emissive.set('#ef4444');
+      this.envBuild.outerRingMat.emissiveIntensity = warnPulse;
+    } else {
+      this.envBuild.outerRingMat.emissiveIntensity = 0;
+    }
+
+    // Mid ring (drops at stage >= 2)
+    const targetMidY = snap.ringStage >= 2 ? -1.55 : 0;
+    this.midRingY += (targetMidY - this.midRingY) * Math.min(1, dt * 4.2);
+    this.envBuild.midRingMesh.position.y = this.midRingY;
+    this.envBuild.midRingMesh.visible = this.midRingY > -1.35;
+    if (snap.ringStage === 1 && snap.ringWarning) {
+      this.envBuild.midRingMat.emissive.set('#ef4444');
+      this.envBuild.midRingMat.emissiveIntensity = warnPulse;
+    } else {
+      this.envBuild.midRingMat.emissiveIntensity = 0;
+    }
+
+    // Inner ring tightens smoothly during final 5 seconds (1.85 -> 1.55)
+    const innerScale =
+      snap.currentRingRadius < CHAMBARA_CONSTANTS.RING_STAGE_2_RADIUS
+        ? snap.currentRingRadius / CHAMBARA_CONSTANTS.RING_STAGE_2_RADIUS
+        : 1.0;
+    this.envBuild.innerRingMesh.scale.set(innerScale, 1, innerScale);
+  }
+
   public update(snap: ChambaraSnapshot, dt: number): void {
     this.clock += dt;
     if (this.cheerTimer > 0) this.cheerTimer = Math.max(0, this.cheerTimer - dt);
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
 
+    this.updateShrinkingRings(snap, dt);
+
     let crownTargetIdx: number | null = null;
+    const isDuelPlaying = snap.phase === 'fighting' || snap.phase === 'round_over';
 
     for (let idx = 0; idx < 2; idx++) {
       const f = snap.fighters[idx]!;
@@ -287,7 +351,8 @@ export class ChambaraScene {
         this.fighterCharIds[idx] = f.characterId;
         this.fighterMeshes[idx]!.geometry = this.charCache.getGeometry(f.characterId);
       }
-      this.swordMats[idx]!.color.set(getThemeColorById(f.themeColor).hex);
+      const themeHex = getThemeColorById(f.themeColor).hex;
+      this.swordMats[idx]!.color.set(themeHex);
 
       if (this.leaderPlayerId && f.playerId === this.leaderPlayerId) {
         crownTargetIdx = idx;
@@ -297,25 +362,27 @@ export class ChambaraScene {
       let reactTime = this.clock;
       if (f.falling) {
         reaction = 'chambara_fall';
-      } else if (snap.phase !== 'fighting' && snap.roundWinnerIndex === idx) {
+      } else if ((snap.phase === 'round_over' || snap.phase === 'game_over') && snap.roundWinnerIndex === idx) {
         reaction = 'strike';
       } else if (f.stunTimer > 0) {
         reaction = 'chambara_stun';
       } else if (f.slashTimer > 0) {
         reaction = 'chambara_slash';
-        reactTime = 0.28 - f.slashTimer;
+        reactTime = CHAMBARA_CONSTANTS.SLASH_DURATION_S - f.slashTimer;
       } else if (f.guardAngle !== 'none') {
         reaction = 'chambara_guard';
       }
 
-      const faceYaw = idx === 0 ? Math.PI / 2 : -Math.PI / 2;
+      // World Z duel axis: Fighter 0 at +1.08 facing -Z (PI), Fighter 1 at -1.08 facing +Z (0)
+      const worldZ = -f.x;
+      const faceYaw = idx === 0 ? Math.PI : 0;
       const pose = this.fighterPoses[idx]!;
       this.poseSolver.solve(
         {
           characterId: f.characterId,
-          rootX: f.x,
+          rootX: 0,
           rootY: 0.05 + f.fallY,
-          rootZ: 0,
+          rootZ: worldZ,
           baseYaw: faceYaw,
           reaction,
           reactionTime: reactTime,
@@ -331,45 +398,62 @@ export class ChambaraScene {
       bodyMesh.scale.copy(pose.bodyScale);
       this.writeShared(idx, pose);
 
-      // Attach foam katana cleanly to fighter's right hand with expressive slash/guard angles!
+      // Attach foam katana in fighter's local coordinate space (rotates cleanly with live 3D phone orientation!)
       const sword = this.swordMeshes[idx]!;
       sword.position.copy(pose.rightHandWorld);
-      const sign = idx === 0 ? 1 : -1;
-      let rotX = 0;
-      let rotY = faceYaw;
-      let rotZ = -sign * 0.55; // default angled forward ready stance
+      this.tmpBaseQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), faceYaw);
 
-      if (f.guardAngle === 'horizontal') {
-        // Horizontal overhead guard bar across body
-        rotX = Math.PI / 2;
-        rotZ = -sign * 0.15;
-      } else if (f.guardAngle === 'vertical') {
-        // Vertical upright parry shield
-        rotX = 0.12;
-        rotZ = -sign * 0.08;
-      } else if (f.slashTimer > 0) {
-        const u = 1 - f.slashTimer / 0.28;
-        if (f.slashDir === 'down') {
-          rotZ = -sign * (-0.75 + u * 2.35);
-          rotX = 0.15;
-        } else if (f.slashDir === 'thrust') {
-          rotZ = -sign * 1.48;
-          sword.position.x += sign * Math.sin(u * Math.PI) * 0.34;
-        } else {
-          // Horizontal sweeping cleave
-          rotX = Math.PI / 2;
-          rotY = faceYaw + (f.slashDir === 'left' ? -1 : 1) * (-1.1 + u * 2.2);
-          rotZ = -sign * 0.9;
-        }
-      } else if (f.stunTimer > 0) {
-        rotZ = sign * 0.7;
-        rotX = Math.sin(this.clock * 14) * 0.35;
+      let lx = 0.55; // leaned slightly forward toward rival
+      let ly = 0;
+      let lz = -0.15;
+
+      if (f.guardAngle !== 'none') {
+        // Guard holds katana horizontally/vertically/diagonally directly across torso
+        lx = 0.25;
+        lz = f.guardBladeAngleRad - Math.PI / 2;
+        sword.position.y += 0.08;
+        this.swordMats[idx]!.emissive.set(themeHex);
+        this.swordMats[idx]!.emissiveIntensity = 0.35;
       } else {
-        // Live subtle wrist tilt from phone IMU!
-        rotX = f.swordRollRad * 0.55;
+        this.swordMats[idx]!.emissiveIntensity = 0;
+        if (f.slashTimer > 0) {
+          const u = 1 - f.slashTimer / CHAMBARA_CONSTANTS.SLASH_DURATION_S;
+          const forwardZ = idx === 0 ? -1 : 1;
+          if (f.slashDir === 'down') {
+            lx = -0.45 + u * 2.35;
+            lz = 0;
+          } else if (f.slashDir === 'up') {
+            lx = 1.95 - u * 2.4;
+            lz = 0;
+          } else if (f.slashDir === 'thrust') {
+            lx = 1.52;
+            lz = 0;
+            sword.position.z += forwardZ * Math.sin(u * Math.PI) * 0.38;
+          } else if (f.slashDir === 'diag_dl' || f.slashDir === 'diag_dr') {
+            const side = f.slashDir === 'diag_dr' ? 1 : -1;
+            lx = 0.15 + u * 1.85;
+            ly = side * (-0.55 + u * 1.1);
+            lz = side * 0.65;
+          } else {
+            const side = f.slashDir === 'left' ? -1 : 1;
+            lx = 1.18;
+            ly = side * (-1.1 + u * 2.2);
+            lz = side * 1.15;
+          }
+        } else if (f.stunTimer > 0) {
+          // Off-balance vulnerability stagger: blade swings wide & droops open!
+          lx = -0.55;
+          lz = 0.85 + Math.sin(this.clock * 14) * 0.25;
+        } else {
+          // LIVE 3D PHONE-TIP DIRECTION TRACKING!
+          lx = 0.45 + f.swordPitchRad * 0.95;
+          ly = -f.swordYawRad * 0.85;
+          lz = -f.swordRollRad * 0.85;
+        }
       }
 
-      sword.rotation.set(rotX, rotY, rotZ);
+      this.tmpLocalQuat.setFromEuler(this.tmpEuler.set(lx, ly, lz, 'YXZ'));
+      sword.quaternion.copy(this.tmpBaseQuat).multiply(this.tmpLocalQuat);
     }
 
     // 3D Golden Crown on #1 Party Champion
@@ -388,7 +472,7 @@ export class ChambaraScene {
     }
 
     // Cheering pier spectators
-    const excited = this.cheerTimer > 0 || snap.phase !== 'fighting';
+    const excited = this.cheerTimer > 0 || !isDuelPlaying;
     PIER_NPCS.forEach((n, idx) => {
       const pose = this.npcPoses[idx]!;
       this.poseSolver.solve(
@@ -446,18 +530,71 @@ export class ChambaraScene {
       }
     }
 
-    // Dynamic duel framing camera following midpoint between duelists + subtle impact shake
-    const midX = (snap.fighters[0].x + snap.fighters[1].x) * 0.45;
-    const shakeX = this.shakeTimer > 0 ? Math.sin(this.clock * 65) * 0.14 * (this.shakeTimer / 0.18) : 0;
-    const shakeY = this.shakeTimer > 0 ? Math.cos(this.clock * 55) * 0.1 * (this.shakeTimer / 0.18) : 0;
-    this.camTargetPos.set(midX * 0.65 + shakeX, 2.75 + shakeY, 6.75);
-    this.camTargetLook.set(midX * 0.55, 0.92, -0.4);
-    const lr = Math.min(1, dt * 6);
-    this.camera.position.lerp(this.camTargetPos, lr);
-    this.camCurrentLook.lerp(this.camTargetLook, lr);
-    this.camera.lookAt(this.camCurrentLook);
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    const shakeX = this.shakeTimer > 0 ? Math.sin(this.clock * 65) * 0.12 * (this.shakeTimer / 0.18) : 0;
+    const shakeY = this.shakeTimer > 0 ? Math.cos(this.clock * 55) * 0.08 * (this.shakeTimer / 0.18) : 0;
 
-    this.renderer.render(this.scene, this.camera);
+    const wz0 = -snap.fighters[0].x;
+    const wz1 = -snap.fighters[1].x;
+    const isBracket =
+      snap.phase === 'bracket_intro' ||
+      snap.phase === 'bracket_between' ||
+      (snap.phase === 'game_over' && Boolean(snap.tournament));
+    const isSplitScreen = !isBracket && !snap.fighters[0].isAi && !snap.fighters[1].isAi;
+
+    const lr = Math.min(1, dt * 6.5);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+
+    if (isBracket) {
+      // Scenic orbiting camera around Sunset Pagoda floating ring behind tournament bracket!
+      const ang = this.clock * 0.22;
+      this.cameraOrbit.aspect = w / h;
+      this.cameraOrbit.updateProjectionMatrix();
+      this.cameraOrbit.position.set(Math.sin(ang) * 7.6, 3.2, Math.cos(ang) * 7.6);
+      this.cameraOrbit.lookAt(0, 0.85, 0);
+      this.renderer.render(this.scene, this.cameraOrbit);
+    } else if (isSplitScreen) {
+      // Local 2P Split-Screen: Left = behind P1, Right = behind P2!
+      const halfW = Math.floor(w / 2);
+      const rightW = w - halfW;
+      this.cameraP1.aspect = halfW / h;
+      this.cameraP1.updateProjectionMatrix();
+      this.cameraP2.aspect = rightW / h;
+      this.cameraP2.updateProjectionMatrix();
+
+      this.camP1Target.set(0.66 + shakeX, 1.66 + shakeY, wz0 + 2.48);
+      this.camP2Target.set(-0.66 - shakeX, 1.66 + shakeY, wz1 - 2.48);
+      this.cameraP1.position.lerp(this.camP1Target, lr);
+      this.cameraP2.position.lerp(this.camP2Target, lr);
+      this.camP1Look.lerp(this.tmpPos.set(-0.08, 0.84, wz1 - 0.55), lr);
+      this.cameraP1.lookAt(this.camP1Look);
+      this.camP2Look.lerp(this.tmpPos.set(0.08, 0.84, wz0 + 0.55), lr);
+      this.cameraP2.lookAt(this.camP2Look);
+
+      this.renderer.setScissorTest(true);
+      this.renderer.setViewport(0, 0, halfW, h);
+      this.renderer.setScissor(0, 0, halfW, h);
+      this.renderer.render(this.scene, this.cameraP1);
+
+      this.renderer.setViewport(halfW, 0, rightW, h);
+      this.renderer.setScissor(halfW, 0, rightW, h);
+      this.renderer.render(this.scene, this.cameraP2);
+
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+    } else {
+      // 1P vs AI: Full-screen behind Fighter 0 looking toward rival & crimson Torii!
+      this.cameraP1.aspect = w / h;
+      this.cameraP1.updateProjectionMatrix();
+      this.camP1Target.set(0.68 + shakeX, 1.68 + shakeY, wz0 + 2.52);
+      this.cameraP1.position.lerp(this.camP1Target, lr);
+      this.camP1Look.lerp(this.tmpPos.set(-0.08, 0.86, wz1 - 0.55), lr);
+      this.cameraP1.lookAt(this.camP1Look);
+      this.renderer.render(this.scene, this.cameraP1);
+    }
+
     this.lastDrawCalls = this.renderer.info.render.calls;
     this.lastTriangles = this.renderer.info.render.triangles;
     this.fpsAccum += dt;

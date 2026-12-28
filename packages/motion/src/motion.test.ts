@@ -603,25 +603,57 @@ describe('HoldToShootEngine', () => {
 });
 
 describe('ChambaraDuelEngine', () => {
-  it('switches between horizontal/vertical guard when holding and emits directional slashes on crisp swings', () => {
+  it('tracks 3D sword orientation, holds guard by wrist angle (incl. diagonal), and emits 3D slash directions', () => {
     const engine = new ChambaraDuelEngine();
+    // Neutral sample seeds tip heading & pitch reference
+    const init = engine.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 45, gamma: 0 },
+      holdButton: false,
+    });
+    expect(init.swordYawRad).toBeCloseTo(0, 3);
+    expect(init.swordPitchRad).toBeCloseTo(0, 3);
+
+    // Move phone tip right & up -> swordYawRad & swordPitchRad respond in 3D
+    const aim = engine.processRawSample({
+      timestampMs: 80,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 80, beta: 60, gamma: 10 },
+      holdButton: false,
+    });
+    expect(aim.swordYawRad).toBeGreaterThan(0.15);
+    expect(aim.swordPitchRad).toBeGreaterThan(0.15);
+
     // Hold upright -> vertical guard
     const gVert = engine.processRawSample({
       timestampMs: 100,
       accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
-      orientationDeg: { alpha: 0, beta: 45, gamma: 5 },
+      orientationDeg: { alpha: 100, beta: 45, gamma: 5 },
       holdButton: true,
     });
     expect(gVert.action?.kind).toBe('guard');
     expect(gVert.action?.guardAngle).toBe('vertical');
 
+    // Hold tilted at ~40deg -> diagonal guard
+    const gDiag = engine.processRawSample({
+      timestampMs: 130,
+      accelIncludingGravity: { x: 5, y: 8, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 45, gamma: 40 },
+      holdButton: true,
+    });
+    expect(gDiag.action?.guardAngle).toBe('diag_right');
+
     // Tilt sideways while holding -> horizontal guard
     const gHoriz = engine.processRawSample({
-      timestampMs: 150,
+      timestampMs: 160,
       accelIncludingGravity: { x: 8, y: 5, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
-      orientationDeg: { alpha: 0, beta: 45, gamma: 62 },
+      orientationDeg: { alpha: 100, beta: 45, gamma: 68 },
       holdButton: true,
     });
     expect(gHoriz.action?.kind).toBe('guard');
@@ -632,7 +664,7 @@ describe('ChambaraDuelEngine', () => {
       timestampMs: 200,
       accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
-      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 45, gamma: 0 },
       holdButton: false,
     });
     expect(rel.action?.guardAngle).toBe('none');
@@ -642,12 +674,24 @@ describe('ChambaraDuelEngine', () => {
       timestampMs: 520,
       accelIncludingGravity: { x: 0, y: 12, z: 4 },
       rotationRateDegPerSec: { alpha: 20, beta: -240, gamma: 15 },
-      orientationDeg: { alpha: 0, beta: 10, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
       holdButton: false,
     });
     expect(slash.action?.kind).toBe('slash');
     expect(slash.action?.slashDir).toBe('down');
     expect(slash.action?.power).toBeGreaterThan(0.5);
+
+    // Diagonal down-right swing
+    const diagSlash = engine.processRawSample({
+      timestampMs: 850,
+      accelIncludingGravity: { x: 4, y: 11, z: 3 },
+      rotationRateDegPerSec: { alpha: -180, beta: -165, gamma: 10 },
+      orientationDeg: { alpha: 100, beta: 25, gamma: 0 },
+      holdButton: false,
+    });
+    expect(diagSlash.action?.kind).toBe('slash');
+    expect(diagSlash.action?.slashDir).toBe('diag_dr');
+    expect(diagSlash.action?.slashAngleRad).toBeGreaterThan(2.0);
   });
 });
 

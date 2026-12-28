@@ -205,7 +205,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     accentHex: '#f43f5e',
     bgFrom: '#e11d48',
     bgTo: '#7f1d1d',
-    playersLabel: '1–2 Players',
+    playersLabel: '1–4 Players',
   },
   {
     id: 'darts',

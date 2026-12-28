@@ -101,6 +101,7 @@ export interface HostHudActions {
   onResetGame: () => void;
   onStartNewMatch: () => void;
   onQuickThrow: () => void;
+  onAdvanceChambaraBracket?: () => void;
 }
 
 function getCalloutStyle(callout: BowlingCallout): { border: string; text: string; sub?: string } {
@@ -369,6 +370,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
         onQuickSlash={actions.onQuickThrow}
+        onAdvanceBracket={actions.onAdvanceChambaraBracket}
       />
     );
   }
