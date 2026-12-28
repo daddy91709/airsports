@@ -1,6 +1,7 @@
 import type { ArcherySnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface ArcheryHudProps {
   snapshot: ArcherySnapshot;
@@ -142,11 +143,7 @@ export function ArcheryHud(props: ArcheryHudProps) {
 
       {/* Callout Toast (positioned clear of the center bullseye) */}
       {snapshot.lastCallout && (snapshot.phase === 'impact' || snapshot.phase === 'turn_pause') && (
-        <div class="self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/88 border-2 border-amber-300 shadow-[0_0_45px_rgba(250,204,21,0.45)] animate-bounce">
-          <div class="text-2xl sm:text-3xl font-black tracking-wide bg-gradient-to-r from-amber-200 via-yellow-300 to-emerald-300 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout text={snapshot.lastCallout} theme="gold" size="md" />
       )}
 
       {/* Game Over Podium */}

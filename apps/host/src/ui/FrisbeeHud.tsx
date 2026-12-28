@@ -1,6 +1,7 @@
 import type { FrisbeeSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface FrisbeeHudProps {
   snapshot: FrisbeeSnapshot;
@@ -127,11 +128,7 @@ export function FrisbeeHud(props: FrisbeeHudProps) {
 
       {/* Callout Toast */}
       {snapshot.lastCallout && snapshot.phase === 'result' && (
-        <div class="self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/88 border-2 border-cyan-300 shadow-2xl">
-          <div class="text-2xl sm:text-3xl font-black bg-gradient-to-r from-cyan-200 via-yellow-200 to-rose-300 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout text={snapshot.lastCallout} theme="sky" size="md" />
       )}
 
       {/* Game Over Podium */}

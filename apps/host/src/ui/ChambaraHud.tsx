@@ -1,6 +1,7 @@
 import type { ChambaraBracketMatch, ChambaraSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface ChambaraHudProps {
   snapshot: ChambaraSnapshot;
@@ -374,11 +375,14 @@ export function ChambaraHud(props: ChambaraHudProps) {
 
       {/* Center Action Callout (non-bracket play) */}
       {!isBracketOverlay && snapshot.lastCallout && !snapshot.isGameFinished && (
-        <div class="relative z-10 self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/85 border-2 border-amber-300 shadow-[0_0_45px_rgba(244,63,94,0.45)]">
-          <div class="text-2xl sm:text-3xl font-black tracking-wide bg-gradient-to-r from-yellow-200 via-rose-300 to-orange-300 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout
+          text={snapshot.lastCallout}
+          theme={
+            /WIN|PARRY|RING OUT/i.test(snapshot.lastCallout) ? 'gold' : 'rose'
+          }
+          size="md"
+          className="relative z-10 self-center mt-3 mb-auto"
+        />
       )}
 
       {/* Standard 1P/2P Victory Podium (no tournament) */}

@@ -25,6 +25,7 @@ import {
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { ArcheryHud } from './ArcheryHud.js';
 import { BaseballHud } from './BaseballHud.js';
+import { ArcadeCallout, type CalloutTheme } from './ArcadeCallout.js';
 import { BasketballHud, type BasketballRackScreenPos } from './BasketballHud.js';
 import { BoxingHud } from './BoxingHud.js';
 import { ChambaraHud } from './ChambaraHud.js';
@@ -106,47 +107,22 @@ export interface HostHudActions {
   onSelectBasketballMoneyRack?: (rackIndex: number) => void;
 }
 
-function getCalloutStyle(callout: BowlingCallout): { border: string; text: string; sub?: string } {
+function getCalloutStyle(callout: BowlingCallout): { theme: CalloutTheme; sub?: string } {
   switch (callout) {
     case 'TURKEY!':
-      return {
-        border: 'border-amber-300 shadow-[0_0_65px_rgba(251,191,36,0.65)]',
-        text: 'from-yellow-200 via-amber-300 to-rose-400',
-        sub: '3 STRIKES IN A ROW!',
-      };
+      return { theme: 'gold', sub: '3 STRIKES IN A ROW!' };
     case 'DOUBLE!':
-      return {
-        border: 'border-amber-400 shadow-[0_0_55px_rgba(251,191,36,0.55)]',
-        text: 'from-amber-200 via-yellow-300 to-orange-400',
-        sub: 'BACK-TO-BACK STRIKES!',
-      };
+      return { theme: 'gold', sub: 'BACK-TO-BACK STRIKES!' };
     case 'SPLIT SPARE!':
-      return {
-        border: 'border-emerald-400 shadow-[0_0_60px_rgba(52,211,153,0.6)]',
-        text: 'from-emerald-200 via-teal-300 to-sky-300',
-        sub: 'INCREDIBLE CONVERSION!',
-      };
+      return { theme: 'emerald', sub: 'INCREDIBLE CONVERSION!' };
     case 'SPARE!':
-      return {
-        border: 'border-sky-400 shadow-[0_0_45px_rgba(56,189,248,0.45)]',
-        text: 'from-sky-200 via-cyan-300 to-indigo-300',
-      };
+      return { theme: 'sky' };
     case 'SPLIT!':
-      return {
-        border: 'border-rose-400 shadow-[0_0_45px_rgba(251,113,133,0.45)]',
-        text: 'from-rose-300 via-orange-300 to-amber-300',
-        sub: 'TOUGH LEAVE!',
-      };
+      return { theme: 'rose', sub: 'TOUGH LEAVE!' };
     case 'GUTTER':
-      return {
-        border: 'border-slate-500 shadow-[0_0_30px_rgba(148,163,184,0.3)]',
-        text: 'from-slate-300 via-slate-200 to-slate-400',
-      };
+      return { theme: 'slate' };
     default:
-      return {
-        border: 'border-amber-400 shadow-[0_0_50px_rgba(251,191,36,0.45)]',
-        text: 'from-amber-300 via-yellow-200 to-orange-400',
-      };
+      return { theme: 'sunset' };
   }
 }
 
@@ -691,21 +667,14 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
 
       {/* Upper-middle Callout Banner */}
       {snap?.lastCallout && calloutStyle && (
-        <div class="flex items-start justify-center mb-auto mt-2">
-          <div
-            class={`animate-callout px-8 py-2.5 rounded-2xl bg-slate-950/88 border-2 text-center ${calloutStyle.border}`}
-          >
-            <div
-              class={`text-4xl sm:text-5xl font-black tracking-wider bg-gradient-to-r ${calloutStyle.text} bg-clip-text text-transparent`}
-            >
-              {snap.lastCallout}
-            </div>
-            {calloutStyle.sub && (
-              <div class="text-[11px] font-extrabold tracking-[0.2em] text-slate-200 mt-0.5">
-                {calloutStyle.sub}
-              </div>
-            )}
-          </div>
+        <div class="flex items-start justify-center mb-auto mt-3">
+          <ArcadeCallout
+            text={snap.lastCallout}
+            subtitle={calloutStyle.sub}
+            theme={calloutStyle.theme}
+            size="lg"
+            className=""
+          />
         </div>
       )}
 

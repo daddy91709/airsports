@@ -1,6 +1,7 @@
 import type { ShuffleboardSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface ShuffleboardHudProps {
   snapshot: ShuffleboardSnapshot;
@@ -116,11 +117,7 @@ export function ShuffleboardHud(props: ShuffleboardHudProps) {
       </div>
 
       {snapshot.lastCallout && !snapshot.isGameFinished && (
-        <div class="self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/85 border-2 border-purple-300 shadow-2xl">
-          <div class="text-2xl font-black bg-gradient-to-r from-fuchsia-200 via-yellow-200 to-sky-200 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout text={snapshot.lastCallout} theme="violet" size="md" />
       )}
 
       {snapshot.isGameFinished && (

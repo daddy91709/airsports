@@ -5,6 +5,7 @@ import {
   getThemeColorById,
 } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 import { PartyLobby } from './PartyLobby.js';
 
 export interface GolfHudProps {
@@ -178,11 +179,7 @@ export function GolfHud(props: GolfHudProps) {
       {/* Callout Banner */}
       {snap.lastCallout && (
         <div class="flex items-start justify-center mb-auto mt-3">
-          <div class="animate-callout px-8 py-2 rounded-2xl bg-slate-950/88 border-2 border-emerald-400 shadow-[0_0_50px_rgba(52,211,153,0.5)] text-center">
-            <div class="text-4xl sm:text-5xl font-black tracking-wider bg-gradient-to-r from-emerald-200 via-yellow-200 to-sky-300 bg-clip-text text-transparent">
-              {snap.lastCallout}
-            </div>
-          </div>
+          <ArcadeCallout text={snap.lastCallout} theme="emerald" size="lg" className="" />
         </div>
       )}
 

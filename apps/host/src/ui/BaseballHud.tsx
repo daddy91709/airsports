@@ -1,6 +1,7 @@
 import type { BaseballSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface BaseballHudProps {
   snapshot: BaseballSnapshot;
@@ -125,11 +126,7 @@ export function BaseballHud(props: BaseballHudProps) {
 
       {/* Callout Toast */}
       {snapshot.lastCallout && (snapshot.phase === 'ball_flight' || snapshot.phase === 'result') && (
-        <div class="self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/88 border-2 border-amber-300 shadow-[0_0_45px_rgba(251,146,60,0.5)]">
-          <div class="text-2xl sm:text-3xl font-black tracking-wide bg-gradient-to-r from-yellow-200 via-orange-300 to-rose-300 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout text={snapshot.lastCallout} theme="sunset" size="md" />
       )}
 
       {/* Game Over Podium */}

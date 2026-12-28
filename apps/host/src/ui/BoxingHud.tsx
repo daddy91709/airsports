@@ -1,6 +1,7 @@
 import type { BoxingSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface BoxingHudProps {
   snapshot: BoxingSnapshot;
@@ -124,11 +125,7 @@ export function BoxingHud(props: BoxingHudProps) {
 
       {/* Action Callout */}
       {snapshot.lastCallout && !snapshot.isGameFinished && (
-        <div class="self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/88 border-2 border-rose-400 shadow-2xl">
-          <div class="text-2xl sm:text-3xl font-black bg-gradient-to-r from-yellow-200 via-rose-300 to-sky-300 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout text={snapshot.lastCallout} theme="rose" size="md" />
       )}
 
       {/* Game Over Podium */}

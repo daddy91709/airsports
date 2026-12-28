@@ -1,6 +1,7 @@
 import { BASKETBALL_SPOTS, type BasketballSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 import type { HubPointerView } from './PartyHub.js';
 
 export interface BasketballRackScreenPos {
@@ -235,42 +236,13 @@ export function BasketballHud(props: BasketballHudProps) {
 
       {/* Perfect Swish Floating Typography (no box, only on clean swish!) */}
       {snapshot.phase === 'result' && snapshot.lastOutcome?.made && snapshot.lastOutcome.pureSwish && (
-        <div class="self-center mt-4 mb-auto pointer-events-none select-none animate-swish-callout flex flex-col items-center">
-          <div class="flex items-baseline gap-2.5">
-            <span
-              class={`text-5xl sm:text-6xl font-black uppercase tracking-tight bg-clip-text text-transparent ${
-                snapshot.lastOutcome.points === 2
-                  ? 'bg-gradient-to-b from-white via-yellow-200 to-amber-400'
-                  : 'bg-gradient-to-b from-white via-amber-100 to-orange-400'
-              }`}
-              style={{
-                filter:
-                  snapshot.lastOutcome.points === 2
-                    ? 'drop-shadow(0 4px 0 rgba(120,53,15,0.92)) drop-shadow(0 0 26px rgba(250,204,21,0.75))'
-                    : 'drop-shadow(0 4px 0 rgba(15,23,42,0.88)) drop-shadow(0 0 22px rgba(251,146,60,0.65))',
-              }}
-            >
-              SWISH!
-            </span>
-            <span
-              class={`text-2xl sm:text-3xl font-black ${
-                snapshot.lastOutcome.points === 2 ? 'text-yellow-300' : 'text-amber-200'
-              }`}
-              style={{
-                filter: 'drop-shadow(0 3px 0 rgba(15,23,42,0.88))',
-              }}
-            >
-              +{snapshot.lastOutcome.points}
-            </span>
-          </div>
-          <div
-            class={`mt-1 h-[3px] w-36 rounded-full ${
-              snapshot.lastOutcome.points === 2
-                ? 'bg-gradient-to-r from-transparent via-yellow-300 to-transparent shadow-[0_0_14px_rgba(250,204,21,0.9)]'
-                : 'bg-gradient-to-r from-transparent via-orange-300 to-transparent shadow-[0_0_12px_rgba(251,146,60,0.8)]'
-            }`}
-          />
-        </div>
+        <ArcadeCallout
+          text="SWISH!"
+          accent={`+${snapshot.lastOutcome.points}`}
+          theme={snapshot.lastOutcome.points === 2 ? 'gold' : 'sunset'}
+          size="lg"
+          className="self-center mt-4 mb-auto"
+        />
       )}
 
       {/* Game Over Podium */}

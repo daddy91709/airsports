@@ -1,6 +1,7 @@
 import type { CurlingSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface CurlingHudProps {
   snapshot: CurlingSnapshot;
@@ -118,18 +119,15 @@ export function CurlingHud(props: CurlingHudProps) {
 
       {/* Live Sweeping Heat Banner / Callout */}
       {snapshot.phase === 'sliding' && (
-        <div class="self-center mt-2 mb-auto px-5 py-2 rounded-3xl bg-slate-950/85 border-2 border-sky-300 shadow-xl text-center">
-          <div class="text-lg font-black text-sky-200">
-            🧹 SWEEP! {sweepPct > 15 ? `ICE MELTING (${sweepPct}%)!` : 'TAP SPACE / SHAKE PHONE!'}
-          </div>
-        </div>
+        <ArcadeCallout
+          text="SWEEP!"
+          subtitle={sweepPct > 15 ? `ICE MELTING (${sweepPct}%)!` : 'TAP SPACE / SHAKE PHONE!'}
+          theme="sky"
+          size="md"
+        />
       )}
       {snapshot.lastCallout && snapshot.phase === 'end_summary' && (
-        <div class="self-center mt-2 mb-auto px-6 py-2 rounded-3xl bg-slate-950/88 border-2 border-amber-300 shadow-2xl">
-          <div class="text-2xl sm:text-3xl font-black bg-gradient-to-r from-sky-200 via-cyan-300 to-amber-300 bg-clip-text text-transparent">
-            {snapshot.lastCallout}
-          </div>
-        </div>
+        <ArcadeCallout text={snapshot.lastCallout} theme="sky" size="md" />
       )}
 
       {/* Game Over Podium */}

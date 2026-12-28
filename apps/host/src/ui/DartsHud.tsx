@@ -5,6 +5,7 @@ import {
   getThemeColorById,
 } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { ArcadeCallout } from './ArcadeCallout.js';
 import { PartyLobby } from './PartyLobby.js';
 
 export interface DartsHudProps {
@@ -163,16 +164,13 @@ export function DartsHud(props: DartsHudProps) {
       {/* Center Callout Banner */}
       {snap.lastCallout && (
         <div class="flex items-start justify-center mb-auto mt-3">
-          <div class="animate-callout px-8 py-2 rounded-2xl bg-slate-950/88 border-2 border-amber-400 shadow-[0_0_50px_rgba(251,191,36,0.5)] text-center">
-            <div class="text-4xl sm:text-5xl font-black tracking-wider bg-gradient-to-r from-yellow-200 via-amber-300 to-rose-400 bg-clip-text text-transparent">
-              {snap.lastCallout}
-            </div>
-            {snap.lastHit && (
-              <div class="text-xs font-extrabold tracking-[0.2em] text-slate-200 mt-0.5">
-                {snap.lastHit.label} • +{snap.lastHit.score}
-              </div>
-            )}
-          </div>
+          <ArcadeCallout
+            text={snap.lastCallout}
+            subtitle={snap.lastHit ? `${snap.lastHit.label} • +${snap.lastHit.score}` : undefined}
+            theme="gold"
+            size="lg"
+            className=""
+          />
         </div>
       )}
 
