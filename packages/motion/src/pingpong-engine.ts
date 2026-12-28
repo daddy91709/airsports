@@ -72,7 +72,7 @@ export class PingPongPaddleEngine {
   public setHandedness(h: PingPongHandedness): void {
     this.handedness = h;
     const handSign = h === 'right' ? 1 : -1;
-    this.strokeSide = this.paddleX * handSign >= -0.08 ? 'forehand' : 'backhand';
+    this.strokeSide = this.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
   }
 
   public getHandedness(): PingPongHandedness {
@@ -128,7 +128,7 @@ export class PingPongPaddleEngine {
       this.paddleRoll += EMA_ALPHA * (rawRoll - this.paddleRoll);
     }
 
-    this.strokeSide = this.paddleX * handSign >= -0.08 ? 'forehand' : 'backhand';
+    this.strokeSide = this.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
     const powerHeld = Boolean(sample.holdButton);
 
     // 2. Forehand / Backhand swing detection

@@ -17,7 +17,8 @@ export const DARTS_CONSTANTS = {
   DARTS_PER_TURN: 3,
   FLIGHT_DURATION_S: 0.34,
   IMPACT_HOLD_S: 0.48,
-  TURN_END_HOLD_S: 1.35,
+  REACTION_IMPACT_HOLD_S: 1.45,
+  TURN_END_HOLD_S: 1.75,
 } as const;
 
 /** Standard regulation dartboard sector order clockwise starting at 12 o'clock (+Y). */

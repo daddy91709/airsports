@@ -153,6 +153,7 @@ export class DartsSportModule
   private isHolding = false;
   private powerPreview = 0;
   private phaseTimer = 0;
+  private currentImpactHoldS: number = DARTS_CONSTANTS.IMPACT_HOLD_S;
   private lastHit: DartHitScore | null = null;
   private lastCallout: DartsCallout | null = null;
   private events: DartsEvent[] = [];
@@ -188,6 +189,7 @@ export class DartsSportModule
     this.flyingDart = null;
     this.aimX = 0;
     this.aimY = 0;
+    this.currentImpactHoldS = DARTS_CONSTANTS.IMPACT_HOLD_S;
     this.isHolding = false;
     this.powerPreview = 0;
     this.phaseTimer = 0;
@@ -300,7 +302,7 @@ export class DartsSportModule
 
     if (this.phase === 'impact') {
       this.phaseTimer += dt;
-      if (this.phaseTimer >= DARTS_CONSTANTS.IMPACT_HOLD_S) {
+      if (this.phaseTimer >= this.currentImpactHoldS) {
         this.phase = 'aiming';
         this.phaseTimer = 0;
       }
@@ -386,6 +388,14 @@ export class DartsSportModule
       this.phase = 'turn_end';
       this.phaseTimer = 0;
     } else {
+      const isEmotionalHit =
+        hit.ring === 'bullseye' ||
+        hit.ring === 'outer_bull' ||
+        hit.ring === 'triple' ||
+        hit.ring === 'miss';
+      this.currentImpactHoldS = isEmotionalHit
+        ? DARTS_CONSTANTS.REACTION_IMPACT_HOLD_S
+        : DARTS_CONSTANTS.IMPACT_HOLD_S;
       this.phase = 'impact';
       this.phaseTimer = 0;
     }

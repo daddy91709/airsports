@@ -9,17 +9,17 @@ import {
 import type { SportModule } from './sport-module.js';
 
 export const PINGPONG_CONSTANTS = {
-  TABLE_HALF_W: 0.85,
-  TABLE_HALF_L: 1.45,
+  TABLE_HALF_W: 1.12,
+  TABLE_HALF_L: 1.85,
   TABLE_Y: 0.78,
-  NET_HEIGHT: 0.16,
-  NET_TOP_Y: 0.94,
-  BALL_RADIUS: 0.032,
+  NET_HEIGHT: 0.18,
+  NET_TOP_Y: 0.96,
+  BALL_RADIUS: 0.034,
   GRAVITY: 9.81,
-  HIT_PLANE_Z: 1.54,
-  PADDLE_REACH_X: 0.56,
-  HIT_WINDOW_Z: 0.82,
-  PERFECT_TIMING_Z: 0.28,
+  HIT_PLANE_Z: 1.96,
+  PADDLE_REACH_X: 0.72,
+  HIT_WINDOW_Z: 0.96,
+  PERFECT_TIMING_Z: 0.32,
   POINTS_TO_WIN: 7,
   POINT_PAUSE_S: 1.15,
 } as const;
@@ -125,7 +125,7 @@ export class PingPongSportModule
   private hitterIndex: 0 | 1 = 0;
   private lastHitterIndex: 0 | 1 = 0;
 
-  private ballPos = { x: 0, y: 1.05, z: 1.38 };
+  private ballPos = { x: 0, y: 1.05, z: 1.76 };
   private ballVel = { x: 0, y: 0, z: 0 };
   private ballSpin = { side: 0, top: 0 };
   private bouncedOnReceiverHalf = false;
@@ -210,7 +210,7 @@ export class PingPongSportModule
     this.physicsAccum = 0;
     this.bouncedOnReceiverHalf = false;
     this.netGrazed = false;
-    this.ballPos = { x: 0, y: 1.04, z: 1.38 };
+    this.ballPos = { x: 0, y: 1.04, z: 1.76 };
     this.ballVel = { x: 0, y: 0, z: 0 };
     this.ballSpin = { side: 0, top: 0 };
     this.lastShotKind = null;
@@ -290,7 +290,7 @@ export class PingPongSportModule
     const handSign = (stroke.handedness ?? shooter.handedness) === 'right' ? 1 : -1;
     const side: PingPongStrokeSide =
       stroke.strokeSide ??
-      (shooter.paddleX * handSign >= -0.08 ? 'forehand' : 'backhand');
+      (shooter.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand');
 
     shooter.strokeSide = side;
     shooter.lastShotWasPower = powerMod;
@@ -299,22 +299,22 @@ export class PingPongSportModule
     // Direction: paddle aim + swing direction (extreme aim can genuinely go wide!)
     const dirSign = fromIdx === 0 ? 1 : -1;
     const aimX = clamp(stroke.aimX, -1.15, 1.15);
-    const targetX = aimX * 0.96 * dirSign;
+    const targetX = aimX * (PINGPONG_CONSTANTS.TABLE_HALF_W * 1.13) * dirSign;
 
-    const sx = clamp(this.ballPos.x, -1.15, 1.15);
+    const sx = clamp(this.ballPos.x, -1.45, 1.45);
     const sy = isServe ? 1.05 : clamp(this.ballPos.y, 0.92, 1.38);
-    const sz = isServe ? (fromIdx === 0 ? 1.42 : -1.42) : this.ballPos.z;
+    const sz = isServe ? (fromIdx === 0 ? 1.8 : -1.8) : this.ballPos.z;
     this.ballPos = { x: sx, y: sy, z: sz };
 
     const targetDirZ = toIdx === 1 ? -1 : 1;
-    let targetZ = targetDirZ * (0.94 + pwr * 0.28);
+    let targetZ = targetDirZ * (1.18 + pwr * 0.36);
     let sidespin = sideSpinInput * (powerMod ? 1.1 : 0.52);
     let topspin = topSpinInput;
     let flightT = clamp(0.68 - pwr * 0.16, 0.46, 0.68);
     let shotKind: PingPongShotKind = 'normal';
 
     if (isServe) {
-      targetZ = targetDirZ * 0.92;
+      targetZ = targetDirZ * 1.18;
       flightT = clamp(0.66 - pwr * 0.12, 0.5, 0.68);
       sidespin = sideSpinInput * 0.48;
       topspin = 0.28;
@@ -327,13 +327,13 @@ export class PingPongSportModule
           sidespin = sideSpinInput * 1.38;
           topspin = Math.max(0.55, topSpinInput);
           flightT = 0.44;
-          targetZ = targetDirZ * 1.05;
+          targetZ = targetDirZ * 1.34;
         } else {
           shotKind = 'smash';
           sidespin = sideSpinInput * 0.65;
           topspin = 0.88;
           flightT = 0.34;
-          targetZ = targetDirZ * 1.12;
+          targetZ = targetDirZ * 1.44;
         }
       } else if (timingError < -PINGPONG_CONSTANTS.PERFECT_TIMING_Z) {
         // Too EARLY with Power Modifier -> drive steeply into the NET!
@@ -341,7 +341,7 @@ export class PingPongSportModule
         const ay = -PINGPONG_CONSTANTS.GRAVITY - 0.5 * 4.8;
         const vx = (targetX * 0.5 - sx) / tNet;
         const vz = (0 - sz) / tNet;
-        const vy = (0.85 - sy - 0.5 * ay * tNet * tNet) / tNet;
+        const vy = (PINGPONG_CONSTANTS.TABLE_Y + 0.08 - sy - 0.5 * ay * tNet * tNet) / tNet;
         this.ballVel = { x: vx, y: vy, z: vz };
         this.ballSpin = { side: sidespin * 0.5, top: 0.5 };
         this.lastShotKind = 'smash';
@@ -357,14 +357,14 @@ export class PingPongSportModule
       } else {
         // Too LATE with Power Modifier -> rocket sails LONG past far baseline!
         shotKind = 'smash';
-        targetZ = targetDirZ * 1.98; // Past ±1.45 baseline -> TOO LONG!
+        targetZ = targetDirZ * 2.42; // Past ±1.85 baseline -> TOO LONG!
         flightT = 0.42;
         topspin = 0.08;
         sidespin = sideSpinInput * 0.45;
       }
     } else if (Math.abs(timingError) > 0.64 && timingError > 0) {
       // Very late normal stroke drifts slightly long
-      targetZ = targetDirZ * 1.62;
+      targetZ = targetDirZ * 2.05;
     }
 
     const v = this.solveVelocity(
@@ -421,13 +421,13 @@ export class PingPongSportModule
     if (input.type === 'SET_HANDEDNESS') {
       pl.handedness = input.handedness;
       const handSign = input.handedness === 'right' ? 1 : -1;
-      pl.strokeSide = pl.paddleX * handSign >= -0.08 ? 'forehand' : 'backhand';
+      pl.strokeSide = pl.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
       return;
     }
 
     if (input.type === 'PADDLE_POSE') {
       pl.paddleX = clamp(input.paddleX, -0.95, 0.95);
-      pl.x = pl.paddleX * 0.72;
+      pl.x = pl.paddleX * (PINGPONG_CONSTANTS.TABLE_HALF_W * 0.78);
       pl.paddleYaw = clamp(input.paddleYaw, -0.85, 0.85);
       pl.paddlePitch = clamp(input.paddlePitch, -0.7, 0.7);
       pl.paddleRoll = clamp(input.paddleRoll, -1.1, 1.1);
@@ -436,7 +436,7 @@ export class PingPongSportModule
         pl.strokeSide = input.strokeSide;
       } else {
         const handSign = pl.handedness === 'right' ? 1 : -1;
-        pl.strokeSide = pl.paddleX * handSign >= -0.08 ? 'forehand' : 'backhand';
+        pl.strokeSide = pl.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
       }
       return;
     }
@@ -458,7 +458,7 @@ export class PingPongSportModule
     if (this.phase === 'rally' && idx === this.hitterIndex) {
       const timingError = this.getTimingError(idx);
       const effectivePaddleX =
-        input.stroke.paddleX !== undefined ? input.stroke.paddleX * 0.92 : pl.paddleX;
+        (input.stroke.paddleX ?? pl.paddleX) * PINGPONG_CONSTANTS.TABLE_HALF_W;
       const lateralErr = Math.abs(effectivePaddleX - this.ballPos.x);
       const inTiming =
         (this.bouncedOnReceiverHalf || Math.abs(timingError) <= 0.35) &&
@@ -522,7 +522,7 @@ export class PingPongSportModule
 
       // 1. Net collision when crossing Z = 0
       const crossedNet = (prevZ > 0 && this.ballPos.z <= 0) || (prevZ < 0 && this.ballPos.z >= 0);
-      if (crossedNet && Math.abs(this.ballPos.x) <= 0.96 && this.ballPos.y < netTopY + r * 0.6) {
+      if (crossedNet && Math.abs(this.ballPos.x) <= halfW + 0.14 && this.ballPos.y < netTopY + r * 0.6) {
         if (this.ballPos.y < netTopY - 0.015) {
           this.ballPos.z = prevZ > 0 ? 0.02 : -0.02;
           this.ballVel.z = -this.ballVel.z * 0.18;
@@ -589,7 +589,7 @@ export class PingPongSportModule
       }
 
       // 3. Out-of-bounds safety termination
-      if (Math.abs(this.ballPos.z) > 2.45 || this.ballPos.y < 0.15) {
+      if (Math.abs(this.ballPos.z) > 3.05 || this.ballPos.y < 0.15) {
         if (!this.bouncedOnReceiverHalf) {
           const reason: 'long' | 'wide' = Math.abs(this.ballPos.x) > halfW + 0.03 ? 'wide' : 'long';
           const winner: 0 | 1 = this.lastHitterIndex === 0 ? 1 : 0;
@@ -605,23 +605,25 @@ export class PingPongSportModule
       // 4. AI lateral tracking (realistic max speed so sharp cross-court angles beat it!)
       if (this.hitterIndex === 1 && this.players[1].isAi) {
         const ai = this.players[1];
-        const desiredX = clamp(this.ballPos.x, -0.82, 0.82);
-        const maxMove = 2.6 * fixedDt;
-        const dx = desiredX - ai.paddleX;
+        const desiredNormX = clamp(this.ballPos.x / halfW, -0.95, 0.95);
+        const maxMove = 2.4 * fixedDt;
+        const dx = desiredNormX - ai.paddleX;
         ai.paddleX += clamp(dx, -maxMove, maxMove);
-        ai.x = ai.paddleX * 0.72;
-        ai.strokeSide = ai.paddleX >= -0.05 ? 'forehand' : 'backhand';
+        ai.x = ai.paddleX * (halfW * 0.78);
+        const aiHandSign = ai.handedness === 'right' ? 1 : -1;
+        ai.strokeSide = ai.paddleX * aiHandSign >= -0.02 ? 'forehand' : 'backhand';
 
         const aiErr = this.getTimingError(1);
+        const aiWorldX = ai.paddleX * halfW;
         if (
           this.bouncedOnReceiverHalf &&
           aiErr >= -0.08 &&
           aiErr <= 0.25 &&
-          Math.abs(ai.paddleX - this.ballPos.x) <= 0.44 &&
+          Math.abs(aiWorldX - this.ballPos.x) <= 0.52 &&
           this.ballVel.z < 0
         ) {
           // Chance to miss blistering fast smashes if far away!
-          const tooFast = this.lastShotKind === 'smash' && Math.abs(ai.paddleX - this.ballPos.x) > 0.24;
+          const tooFast = this.lastShotKind === 'smash' && Math.abs(aiWorldX - this.ballPos.x) > 0.28;
           if (!tooFast) {
             const aim = clamp(
               Math.sin(this.rallyCount * 1.9 + this.players[0].score) * 0.58 + this.aiAimNoise,
@@ -664,7 +666,7 @@ export class PingPongSportModule
         this.phase = 'serve';
         this.rallyCount = 0;
         this.bouncedOnReceiverHalf = false;
-        this.ballPos = { x: 0, y: 1.04, z: this.serverIndex === 0 ? 1.38 : -1.38 };
+        this.ballPos = { x: 0, y: 1.04, z: this.serverIndex === 0 ? 1.76 : -1.76 };
         this.ballVel = { x: 0, y: 0, z: 0 };
         this.ballSpin = { side: 0, top: 0 };
         this.aiServeTimer = 0.65;

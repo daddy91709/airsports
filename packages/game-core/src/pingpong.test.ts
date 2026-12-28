@@ -54,7 +54,7 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
         spin: 0.2,
         topspin: 0.85,
         powerModifier: true,
-        paddleX: incoming.ballPos.x / 0.92,
+        paddleX: incoming.ballPos.x / PINGPONG_CONSTANTS.TABLE_HALF_W,
         source: 'imu',
         clientTimestampMs: 500,
       },
@@ -118,7 +118,7 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
             power: 0.92,
             spin: 0,
             powerModifier: true,
-            paddleX: s.ballPos.x / 0.92,
+            paddleX: s.ballPos.x / PINGPONG_CONSTANTS.TABLE_HALF_W,
             source: 'imu',
             clientTimestampMs: 400,
           },
@@ -153,7 +153,7 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
             power: 0.95,
             spin: 0,
             powerModifier: true,
-            paddleX: s.ballPos.x / 0.92,
+            paddleX: s.ballPos.x / PINGPONG_CONSTANTS.TABLE_HALF_W,
             source: 'imu',
             clientTimestampMs: 600,
           },
@@ -178,7 +178,7 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
         aimX: 1.12,
         power: 0.72,
         spin: 0.25,
-        paddleX: ballX / 0.92,
+        paddleX: ballX / PINGPONG_CONSTANTS.TABLE_HALF_W,
         source: 'imu',
         clientTimestampMs: 400,
       },
@@ -189,5 +189,48 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
     }
     expect(game.getSnapshot().lastCallout).toBe('WIDE!');
     expect(game.getSnapshot().players[1].score).toBe(1);
+  });
+
+  it('switches between forehand and backhand cleanly based on paddle side and handedness', () => {
+    const game = new PingPongSportModule();
+    game.reset({ players: [{ playerId: 'p1', name: 'Mina', handedness: 'right' }] });
+
+    // Right-handed: right side = forehand, left side = backhand
+    game.applyInput({
+      type: 'PADDLE_POSE',
+      playerId: 'p1',
+      paddleX: 0.45,
+      paddleYaw: 0,
+      paddlePitch: 0,
+      paddleRoll: 0,
+      powerHeld: false,
+    });
+    expect(game.getSnapshot().players[0].strokeSide).toBe('forehand');
+
+    game.applyInput({
+      type: 'PADDLE_POSE',
+      playerId: 'p1',
+      paddleX: -0.45,
+      paddleYaw: 0,
+      paddlePitch: 0,
+      paddleRoll: 0,
+      powerHeld: false,
+    });
+    expect(game.getSnapshot().players[0].strokeSide).toBe('backhand');
+
+    // Left-handed: mirrored (left side = forehand, right side = backhand)
+    game.applyInput({ type: 'SET_HANDEDNESS', playerId: 'p1', handedness: 'left' });
+    expect(game.getSnapshot().players[0].strokeSide).toBe('forehand');
+
+    game.applyInput({
+      type: 'PADDLE_POSE',
+      playerId: 'p1',
+      paddleX: 0.45,
+      paddleYaw: 0,
+      paddlePitch: 0,
+      paddleRoll: 0,
+      powerHeld: false,
+    });
+    expect(game.getSnapshot().players[0].strokeSide).toBe('backhand');
   });
 });

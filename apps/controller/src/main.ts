@@ -3065,7 +3065,7 @@ function render(): void {
       let down = false;
       const sendTouchPose = (px: number, yaw: number, powerHeld: boolean) => {
         const handSign = state.handedness === 'right' ? 1 : -1;
-        const sideHint = px * handSign >= -0.08 ? 1 : -1;
+        const sideHint = px * handSign >= -0.02 ? 1 : -1;
         transport.sendImu({
           type: 'IMU_AIM_POSE',
           v: PROTOCOL_VERSION,
@@ -4492,7 +4492,7 @@ function bindExitButton(): void {
       pitch: pose.paddlePitch ?? 0,
       roll: pose.paddleRoll ?? 0,
       swingProgress: pose.powerHeld ? 1 : 0,
-      spinHint: pose.paddleX * (state.handedness === 'right' ? 1 : -1) >= -0.08 ? 1 : -1,
+      spinHint: pose.paddleX * (state.handedness === 'right' ? 1 : -1) >= -0.02 ? 1 : -1,
     });
   },
   setPingPongHandedness: (h: PingPongHandedness) => {

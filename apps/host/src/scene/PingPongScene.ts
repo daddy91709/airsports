@@ -25,12 +25,12 @@ interface LoftNpcSpec {
 }
 
 const LOFT_NPCS: readonly LoftNpcSpec[] = [
-  { characterId: 'burger', x: -3.85, y: 0.52, z: -2.0, yaw: 1.4, seed: 0.3 },
-  { characterId: 'hotdog', x: -3.85, y: 0.52, z: -0.4, yaw: 1.55, seed: 1.2 },
-  { characterId: 'broccoli', x: -3.85, y: 0.52, z: 1.1, yaw: 1.7, seed: 2.1 },
-  { characterId: 'carrot', x: 3.85, y: 0.52, z: -2.0, yaw: -1.4, seed: 3.0 },
-  { characterId: 'gyoza', x: 3.85, y: 0.52, z: -0.4, yaw: -1.55, seed: 3.9 },
-  { characterId: 'onigiri', x: 3.85, y: 0.52, z: 1.1, yaw: -1.7, seed: 4.8 },
+  { characterId: 'burger', x: -4.45, y: 0.52, z: -2.0, yaw: 1.4, seed: 0.3 },
+  { characterId: 'hotdog', x: -4.45, y: 0.52, z: -0.4, yaw: 1.55, seed: 1.2 },
+  { characterId: 'broccoli', x: -4.45, y: 0.52, z: 1.1, yaw: 1.7, seed: 2.1 },
+  { characterId: 'carrot', x: 4.45, y: 0.52, z: -2.0, yaw: -1.4, seed: 3.0 },
+  { characterId: 'gyoza', x: 4.45, y: 0.52, z: -0.4, yaw: -1.55, seed: 3.9 },
+  { characterId: 'onigiri', x: 4.45, y: 0.52, z: 1.1, yaw: -1.7, seed: 4.8 },
 ];
 
 const NPC_COUNT = LOFT_NPCS.length;
@@ -67,6 +67,7 @@ export class PingPongScene {
   private sharedEyes: THREE.InstancedMesh;
 
   private paddleMeshes: [THREE.Mesh, THREE.Mesh];
+  private paddleFlipY: [number, number] = [Math.PI, 0];
   private ballMesh: THREE.Mesh;
   private ballTrail: THREE.Line;
   private ballTrailPositions: Float32Array;
@@ -107,9 +108,9 @@ export class PingPongScene {
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 70);
-    this.camera.position.set(0, 2.18, 3.65);
-    this.camera.lookAt(0, 0.9, -0.35);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 70);
+    this.camera.position.set(0, 2.22, 3.55);
+    this.camera.lookAt(0, 0.84, -0.15);
 
     this.scene.add(new THREE.HemisphereLight('#fef9c3', '#312e81', 1.3));
     const lamp = new THREE.DirectionalLight('#ffffff', 1.55);
@@ -201,6 +202,10 @@ export class PingPongScene {
     const fbGeo = new THREE.BoxGeometry(0.16, 0.22, 0.02);
     this.paddleMeshes = [new THREE.Mesh(fbGeo, padMat), new THREE.Mesh(fbGeo, padMat)];
     this.paddleMeshes[0].renderOrder = 3;
+    this.paddleMeshes[0].rotation.order = 'XZY';
+    this.paddleMeshes[1].rotation.order = 'XZY';
+    this.paddleMeshes[0].scale.setScalar(1.22);
+    this.paddleMeshes[1].scale.setScalar(1.22);
     this.scene.add(this.paddleMeshes[0], this.paddleMeshes[1]);
     void loadSingleGlbGeometry('/assets/pingpong_paddle.glb').then((g) => {
       if (!g) return;
@@ -219,7 +224,7 @@ export class PingPongScene {
 
     this.ballTrailPositions = new Float32Array(TRAIL_SAMPLES * 3);
     for (let i = 0; i < TRAIL_SAMPLES; i++) {
-      this.ballTrailHistory.push(new THREE.Vector3(0, 1.04, 1.38));
+      this.ballTrailHistory.push(new THREE.Vector3(0, 1.04, 1.76));
     }
     const trailGeo = new THREE.BufferGeometry();
     trailGeo.setAttribute('position', new THREE.BufferAttribute(this.ballTrailPositions, 3));
@@ -326,7 +331,7 @@ export class PingPongScene {
           characterId: p.characterId,
           rootX: p.x,
           rootY: 0,
-          rootZ: idx === 0 ? 1.88 : -1.86,
+          rootZ: idx === 0 ? PINGPONG_CONSTANTS.TABLE_HALF_L + 0.45 : -(PINGPONG_CONSTANTS.TABLE_HALF_L + 0.43),
           baseYaw: idx === 0 ? Math.PI : 0,
           reaction: react,
           reactionTime: p.swingTimer > 0 ? 0.3 - p.swingTimer : this.clock,
@@ -342,30 +347,42 @@ export class PingPongScene {
         this.heroBodyMesh.scale.copy(pose.bodyScale);
         this.writeHeroShared(pose);
 
-        // Free live 3D paddle for P0 (mirrored by handedness + distinct Forehand/Backhand sweep!)
+        // Free live 3D paddle for P0 (mirrored by handedness + 180° rubber color flip on backhand!)
         const handSign = p.handedness === 'right' ? 1 : -1;
         const sideSign = p.strokeSide === 'forehand' ? 1 : -1;
+        const targetFlipY = p.strokeSide === 'forehand' ? Math.PI : 0;
+        this.paddleFlipY[0] += (targetFlipY - this.paddleFlipY[0]) * Math.min(1, dt * 16);
         const swingProg = p.swingTimer > 0 ? 1 - p.swingTimer / 0.3 : 0;
         const sweepZ = p.swingTimer > 0 ? -Math.sin(swingProg * Math.PI) * 0.24 : 0;
         const sweepYaw = p.swingTimer > 0 ? Math.sin(swingProg * Math.PI) * 0.85 * handSign * sideSign : 0;
-        const padX = p.paddleX * 0.92 + handSign * sideSign * 0.12;
-        const padY = 1.04 + (p.powerHeld ? 0.08 : 0) - p.paddlePitch * 0.16;
-        const padZ = 1.48 + sweepZ;
+        const padX = p.paddleX * PINGPONG_CONSTANTS.TABLE_HALF_W + handSign * sideSign * 0.14;
+        const padY = 1.06 + (p.powerHeld ? 0.08 : 0) - p.paddlePitch * 0.16;
+        const padZ = PINGPONG_CONSTANTS.TABLE_HALF_L + 0.08 + sweepZ;
         const pad = this.paddleMeshes[0]!;
         pad.position.set(padX, padY, padZ);
         pad.rotation.set(
-          0.22 + p.paddlePitch * 0.55 + (p.powerHeld ? -0.18 : 0),
-          Math.PI + p.paddleYaw * 0.65 + sweepYaw,
-          (p.paddleRoll * 0.55 + 0.24 * sideSign) * handSign,
+          -0.20 - p.paddlePitch * 0.50 - (p.powerHeld ? 0.18 : 0),
+          this.paddleFlipY[0] + p.paddleYaw * 0.65 + sweepYaw,
+          -0.28 * sideSign * handSign - p.paddleRoll * 0.45,
         );
       } else {
         this.oppMesh.position.copy(pose.bodyPos);
         this.oppMesh.quaternion.copy(pose.bodyQuat);
         this.oppMesh.scale.copy(pose.bodyScale);
         this.writeShared(0, pose);
+        const targetFlipY = p.strokeSide === 'forehand' ? 0 : Math.PI;
+        this.paddleFlipY[1] += (targetFlipY - this.paddleFlipY[1]) * Math.min(1, dt * 16);
         const pad = this.paddleMeshes[1]!;
-        pad.position.set(p.paddleX * 0.86, 1.06, -1.48);
-        pad.rotation.set(0.2, 0, p.swingTimer > 0 ? -0.85 : 0.2);
+        pad.position.set(
+          p.paddleX * PINGPONG_CONSTANTS.TABLE_HALF_W,
+          1.08,
+          -(PINGPONG_CONSTANTS.TABLE_HALF_L + 0.08),
+        );
+        pad.rotation.set(
+          0.20,
+          this.paddleFlipY[1],
+          p.swingTimer > 0 ? -0.85 : 0.22 * (p.strokeSide === 'forehand' ? 1 : -1),
+        );
       }
     }
 
@@ -456,9 +473,9 @@ export class PingPongScene {
     this.sharedExtremities.instanceMatrix.needsUpdate = true;
     this.sharedEyes.instanceMatrix.needsUpdate = true;
 
-    const targetCamX = snap.players[0].paddleX * 0.25 + snap.ballPos.x * 0.22;
+    const targetCamX = snap.players[0].paddleX * 0.28 + snap.ballPos.x * 0.20;
     this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 4.5);
-    this.camera.lookAt(snap.ballPos.x * 0.2, 0.9, -0.35);
+    this.camera.lookAt(snap.ballPos.x * 0.2, 0.84, -0.15);
 
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

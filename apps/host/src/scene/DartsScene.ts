@@ -46,6 +46,20 @@ const PUB_NPCS: readonly PubNpcSpec[] = [
 const TOTAL_PUB_CHARS = 1 + PUB_NPCS.length; // 8 total
 const MAX_DART_INSTANCES = 6; // 1 flying + up to 3 stuck + spare
 const PARTICLE_COUNT = 100;
+const TURN_INTRO_DURATION_S = 1.25;
+
+// Camera framing presets for turn showcase, aiming zoom, impact stick, and reaction dezoom
+const INTRO_CAM_POS = new THREE.Vector3(0.26, 1.36, 2.35);
+const INTRO_CAM_LOOK = new THREE.Vector3(-0.20, 1.16, -1.35);
+const INTRO_CAM_FOV = 52;
+
+const REACTION_CAM_POS = new THREE.Vector3(0.36, 1.28, 2.45);
+const REACTION_CAM_LOOK = new THREE.Vector3(-0.32, 0.96, -0.15);
+const REACTION_CAM_FOV = 52;
+
+const IMPACT_CAM_POS = new THREE.Vector3(0.0, DARTS_CONSTANTS.BULL_Y + 0.04, DARTS_CONSTANTS.BOARD_Z + 1.05);
+const IMPACT_CAM_LOOK = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
+const IMPACT_CAM_FOV = 46;
 
 interface BurstParticle {
   x: number;
@@ -90,13 +104,17 @@ export class DartsScene {
   private cheerTimer = 0;
   private heroReaction: CharacterReaction = 'dart_aim';
   private heroReactionTime = 0;
+  private heroCurrentYaw = Math.PI * 0.84;
   private prevPhase: DartsSnapshot['phase'] = 'aiming';
+  private phaseElapsed = 0;
+  private turnIntroTimer = TURN_INTRO_DURATION_S;
+  private lastTurnKey = '';
 
-  private camTargetPos = new THREE.Vector3(0.06, DARTS_CONSTANTS.BULL_Y - 0.01, -0.58);
-  private camTargetLook = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y - 0.015, DARTS_CONSTANTS.BOARD_Z);
-  private camCurrentLook = new THREE.Vector3(0, DARTS_CONSTANTS.BULL_Y - 0.015, DARTS_CONSTANTS.BOARD_Z);
-  private camTargetFov = 42;
-  private cameraMode: RenderTelemetry['cameraMode'] = 'aiming';
+  private camTargetPos = INTRO_CAM_POS.clone();
+  private camTargetLook = INTRO_CAM_LOOK.clone();
+  private camCurrentLook = INTRO_CAM_LOOK.clone();
+  private camTargetFov = INTRO_CAM_FOV;
+  private cameraMode: RenderTelemetry['cameraMode'] = 'reset';
   private lastDrawCalls = 0;
   private lastTriangles = 0;
   private fpsAccum = 0;
@@ -125,7 +143,7 @@ export class DartsScene {
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 40);
+    this.camera = new THREE.PerspectiveCamera(INTRO_CAM_FOV, w / h, 0.1, 40);
     this.camera.position.copy(this.camTargetPos);
     this.camera.lookAt(this.camTargetLook);
 
@@ -374,7 +392,7 @@ export class DartsScene {
     this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
   }
 
-  public update(snap: DartsSnapshot, dt: number): void {
+  public update(snap: DartsSnapshot, dt: number, inBriefing = false): void {
     this.clock += dt;
     this.heroReactionTime += dt;
     if (this.cheerTimer > 0) this.cheerTimer = Math.max(0, this.cheerTimer - dt);
@@ -388,6 +406,7 @@ export class DartsScene {
     }
 
     if (snap.phase !== this.prevPhase) {
+      this.phaseElapsed = 0;
       if (snap.phase === 'flying') {
         this.heroReaction = 'dart_throw';
         this.heroReactionTime = 0;
@@ -396,10 +415,41 @@ export class DartsScene {
         this.heroReactionTime = 0;
       }
       this.prevPhase = snap.phase;
+    } else {
+      this.phaseElapsed += dt;
     }
 
+    // Trigger wide turn-intro showcase on match start (post-briefing) and every turn rotation
+    if (inBriefing) {
+      this.turnIntroTimer = TURN_INTRO_DURATION_S;
+      this.lastTurnKey = '';
+    } else if (snap.phase === 'aiming' && snap.stuckDarts.length === 0) {
+      const turnKey = `${snap.round}:${snap.activePlayerIndex}`;
+      if (turnKey !== this.lastTurnKey) {
+        this.lastTurnKey = turnKey;
+        this.turnIntroTimer = TURN_INTRO_DURATION_S;
+      }
+    }
+
+    if (!inBriefing && snap.phase === 'aiming' && this.turnIntroTimer > 0) {
+      // Never block an eager player from aiming/throwing immediately
+      if (snap.isHolding || Math.hypot(snap.aimX, snap.aimY) > 0.04) {
+        this.turnIntroTimer = 0;
+      } else {
+        this.turnIntroTimer = Math.max(0, this.turnIntroTimer - dt);
+      }
+    }
+
+    const isIntroActive = inBriefing || (snap.phase === 'aiming' && this.turnIntroTimer > 0);
+    const hasEmotionalReaction = this.heroReaction === 'strike' || this.heroReaction === 'gutter';
+    const isReactionDezoom =
+      snap.phase === 'game_over' ||
+      (snap.phase === 'turn_end' && this.phaseElapsed >= 0.25) ||
+      (snap.phase === 'impact' && hasEmotionalReaction && this.phaseElapsed >= 0.30);
+
     // Hero food character standing left of the oche so camera sees board AND thrower clearly!
-    const heroYaw = snap.phase === 'turn_end' || snap.phase === 'game_over' ? 0.35 : Math.PI * 0.84;
+    const targetHeroYaw = isReactionDezoom ? 0.35 : Math.PI * 0.84;
+    this.heroCurrentYaw += (targetHeroYaw - this.heroCurrentYaw) * Math.min(1, dt * 10);
     const reaction: CharacterReaction =
       snap.phase === 'game_over' ? 'strike' : this.heroReaction;
 
@@ -409,7 +459,7 @@ export class DartsScene {
         rootX: -0.68,
         rootY: 0,
         rootZ: 0.35,
-        baseYaw: heroYaw,
+        baseYaw: this.heroCurrentYaw,
         reaction,
         reactionTime: this.heroReactionTime,
         clock: this.clock,
@@ -522,9 +572,10 @@ export class DartsScene {
       this.dartsInstanced.instanceColor.needsUpdate = true;
     }
 
-    // Glowing aiming reticle
-    this.aimReticle.visible = snap.phase === 'aiming';
-    if (snap.phase === 'aiming') {
+    // Glowing aiming reticle (hidden during wide turn-intro showcase)
+    const showReticle = snap.phase === 'aiming' && !inBriefing && this.turnIntroTimer <= 0.15;
+    this.aimReticle.visible = showReticle;
+    if (showReticle) {
       const pulse = 1 + Math.sin(this.clock * 8) * 0.08;
       this.aimReticle.position.set(
         snap.aimX,
@@ -561,8 +612,15 @@ export class DartsScene {
       }
     }
 
-    // Dynamic pub broadcast camera (zoomed in when aiming, extra focus while holding!)
-    if (snap.phase === 'aiming') {
+    // Dynamic pub broadcast camera: turn-intro wide -> zoomed aim -> impact stick -> reaction dezoom
+    let lerpSpeed = 6;
+    if (isIntroActive) {
+      this.cameraMode = 'reset';
+      this.camTargetPos.copy(INTRO_CAM_POS);
+      this.camTargetLook.copy(INTRO_CAM_LOOK);
+      this.camTargetFov = INTRO_CAM_FOV;
+      lerpSpeed = 5.5;
+    } else if (snap.phase === 'aiming') {
       this.cameraMode = 'aiming';
       this.camTargetPos.set(
         0.06 + snap.aimX * 0.28,
@@ -575,23 +633,27 @@ export class DartsScene {
         DARTS_CONSTANTS.BOARD_Z,
       );
       this.camTargetFov = snap.isHolding ? 39 : 42;
+      lerpSpeed = 4.8;
     } else if (snap.phase === 'flying') {
       this.cameraMode = 'follow';
       this.camTargetPos.set(0.04, DARTS_CONSTANTS.BULL_Y + 0.05, -0.95);
       this.camTargetLook.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
       this.camTargetFov = 44;
-    } else if (snap.phase === 'impact') {
-      this.cameraMode = 'impact';
-      this.camTargetPos.set(0.0, DARTS_CONSTANTS.BULL_Y + 0.04, DARTS_CONSTANTS.BOARD_Z + 1.05);
-      this.camTargetLook.set(0, DARTS_CONSTANTS.BULL_Y, DARTS_CONSTANTS.BOARD_Z);
-      this.camTargetFov = 46;
-    } else {
+      lerpSpeed = 6.5;
+    } else if (isReactionDezoom) {
       this.cameraMode = 'celebration';
-      this.camTargetPos.set(0.32, 1.48, 2.05);
-      this.camTargetLook.set(-0.08, 1.32, DARTS_CONSTANTS.BOARD_Z);
-      this.camTargetFov = 50;
+      this.camTargetPos.copy(REACTION_CAM_POS);
+      this.camTargetLook.copy(REACTION_CAM_LOOK);
+      this.camTargetFov = REACTION_CAM_FOV;
+      lerpSpeed = 5.5;
+    } else {
+      this.cameraMode = 'impact';
+      this.camTargetPos.copy(IMPACT_CAM_POS);
+      this.camTargetLook.copy(IMPACT_CAM_LOOK);
+      this.camTargetFov = IMPACT_CAM_FOV;
+      lerpSpeed = 6.5;
     }
-    const lerp = Math.min(1, dt * 6);
+    const lerp = Math.min(1, dt * lerpSpeed);
     this.camera.position.lerp(this.camTargetPos, lerp);
     this.camCurrentLook.lerp(this.camTargetLook, lerp);
     this.camera.lookAt(this.camCurrentLook);

@@ -1855,7 +1855,7 @@ async function bootstrap(): Promise<void> {
         pingpongGame.applyInput({
           type: 'PADDLE_POSE',
           playerId,
-          paddleX: pose.lateralOffset * 0.92,
+          paddleX: pose.lateralOffset,
           paddleYaw: pose.aimYaw,
           paddlePitch: pose.pitch,
           paddleRoll: pose.roll,
@@ -2317,17 +2317,30 @@ async function bootstrap(): Promise<void> {
           audio.playDartThrow();
         } else if (ev.type === 'DART_HIT') {
           const isBull = ev.hit.ring === 'bullseye';
+          const isOuterBull = ev.hit.ring === 'outer_bull';
           const isTriple = ev.hit.ring === 'triple';
+          const isBig =
+            isBull ||
+            isOuterBull ||
+            isTriple ||
+            ev.callout === '180!' ||
+            ev.callout === 'HIGH TON!';
           audio.playDartThud(isBull, isTriple);
-          dartsScene.triggerHitReaction(isBull || isTriple || ev.callout === '180!', ev.hit.ring === 'miss');
+          dartsScene.triggerHitReaction(isBig, ev.hit.ring === 'miss');
           if (isBull || isTriple) sendHapticToActive('strike');
           else if (ev.hit.ring === 'miss') sendHapticToActive('gutter');
           else sendHapticToActive('pin_hit');
+        } else if (ev.type === 'TURN_COMPLETE') {
+          if (ev.turnScore >= 80) {
+            dartsScene.triggerHitReaction(true, false);
+          } else if (ev.turnScore <= 15) {
+            dartsScene.triggerHitReaction(false, true);
+          }
         } else if (ev.type === 'GAME_OVER') {
           awardDartsWins(dSnap);
         }
       }
-      dartsScene.update(dSnap, dt);
+      dartsScene.update(dSnap, dt, hudState.mode === 'briefing');
       broadcastActiveTurnState();
       hudRefreshAccum += dt;
       if (hudDirty || hudRefreshAccum >= 0.25) {

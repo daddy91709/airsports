@@ -53,7 +53,7 @@ describe('Darts scoring & SportModule', () => {
           clientTimestampMs: d * 1000,
         },
       });
-      for (let i = 0; i < 55; i++) darts.step(0.02);
+      for (let i = 0; i < 95; i++) darts.step(0.02);
     }
 
     const afterP1 = darts.getSnapshot();
@@ -80,7 +80,7 @@ describe('Darts scoring & SportModule', () => {
           clientTimestampMs: 4000 + d * 1000,
         },
       });
-      for (let i = 0; i < 55; i++) darts.step(0.02);
+      for (let i = 0; i < 95; i++) darts.step(0.02);
     }
     for (let i = 0; i < 40; i++) darts.step(0.05);
 
@@ -88,5 +88,64 @@ describe('Darts scoring & SportModule', () => {
     expect(endSnap.phase).toBe('game_over');
     expect(endSnap.players[1]?.totalScore).toBe(150);
     expect(DARTS_CONSTANTS.MAX_ROUNDS).toBe(5);
+  });
+
+  it('holds longer in impact phase for bullseye and miss than regular single hits', async () => {
+    const darts = new DartsSportModule();
+    await darts.init({
+      maxRounds: 1,
+      players: [{ playerId: 'p1', name: 'Luca', characterId: 'pizza', themeColor: 'sky' }],
+    });
+
+    // Regular single 20 -> short impact hold
+    darts.applyInput({
+      type: 'DART_RELEASE',
+      release: {
+        aimX: 0,
+        aimY: 0.06,
+        power: 0.74,
+        stability: 0.95,
+        source: 'keyboard',
+        clientTimestampMs: 0,
+      },
+    });
+    for (let i = 0; i < 48; i++) darts.step(0.02); // 0.96s > 0.34 + 0.48
+    expect(darts.getSnapshot().phase).toBe('aiming');
+
+    // Bullseye -> extended reaction impact hold
+    darts.applyInput({
+      type: 'DART_RELEASE',
+      release: {
+        aimX: 0,
+        aimY: 0,
+        power: 0.74,
+        stability: 0.95,
+        source: 'keyboard',
+        clientTimestampMs: 1000,
+      },
+    });
+    for (let i = 0; i < 48; i++) darts.step(0.02); // still showcasing reaction
+    expect(darts.getSnapshot().phase).toBe('impact');
+    for (let i = 0; i < 47; i++) darts.step(0.02); // total 1.90s > 0.34 + 1.45
+    expect(darts.getSnapshot().phase).toBe('aiming');
+
+    // Restart and verify miss also uses extended reaction impact hold
+    darts.reset();
+    darts.applyInput({
+      type: 'DART_RELEASE',
+      release: {
+        aimX: 0.21,
+        aimY: 0,
+        power: 0.74,
+        stability: 0.95,
+        source: 'keyboard',
+        clientTimestampMs: 2000,
+      },
+    });
+    for (let i = 0; i < 48; i++) darts.step(0.02);
+    expect(darts.getSnapshot().phase).toBe('impact');
+    expect(darts.getSnapshot().lastHit?.ring).toBe('miss');
+    for (let i = 0; i < 47; i++) darts.step(0.02);
+    expect(darts.getSnapshot().phase).toBe('aiming');
   });
 });

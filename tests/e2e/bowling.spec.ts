@@ -1073,8 +1073,12 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
   await ctrl1Page.waitForSelector('#dart-pad');
 
-  // Let GLB dartboard & darts settle, capture aiming view + mobile controller!
-  await hostPage.waitForTimeout(450);
+  // Capture wide turn-intro view showing hero character preparing to throw
+  await hostPage.waitForTimeout(280);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-intro.png') });
+
+  // Wait for turn intro to finish and camera to zoom onto the dartboard
+  await hostPage.waitForTimeout(1350);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-aiming.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-darts.png') });
 
@@ -1088,6 +1092,10 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
   }, { timeout: 6000 });
   await hostPage.waitForTimeout(180);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-impact.png') });
+
+  // Wait into the extended bullseye reaction hold so camera dezooms to hero + pub NPCs
+  await hostPage.waitForTimeout(700);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-reaction.png') });
 
   // Wait for impact pause -> throw T20 (60) & single 20 (20) -> rotates to P2!
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getDartsSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot().phase === 'aiming');
@@ -1901,6 +1909,17 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
 
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-pingpong-loft.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-pingpong.png') });
+
+  // Move right-handed player's paddle to the LEFT side -> switches to backhand & flips rubber color!
+  await ctrl1Page.evaluate(() => {
+    (window as unknown as Record<string, { simulatePingPongPose: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongPose({ paddleX: -0.55, paddleYaw: -0.25, paddleRoll: -0.2 });
+  });
+  await hostPage.waitForFunction(() => {
+    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ paddleX: number; strokeSide: string }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    return pp.players[0]!.paddleX < -0.4 && pp.players[0]!.strokeSide === 'backhand';
+  }, undefined, { timeout: 4000 });
+  await hostPage.waitForTimeout(280);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-pingpong-backhand.png') });
 
   // Serve & verify live rally!
   await ctrl1Page.evaluate(() => {
