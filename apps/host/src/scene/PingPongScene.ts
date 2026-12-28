@@ -109,8 +109,8 @@ export class PingPongScene {
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 70);
-    this.camera.position.set(0, 2.22, 3.55);
-    this.camera.lookAt(0, 0.84, -0.15);
+    this.camera.position.set(0, 2.02, 4.28);
+    this.camera.lookAt(0, 0.86, -0.08);
 
     this.scene.add(new THREE.HemisphereLight('#fef9c3', '#312e81', 1.3));
     const lamp = new THREE.DirectionalLight('#ffffff', 1.55);
@@ -126,7 +126,7 @@ export class PingPongScene {
       roughness: 0.48,
       metalness: 0.04,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.36,
       depthWrite: false,
     });
     this.heroLimbMat = new THREE.MeshStandardMaterial({
@@ -134,7 +134,7 @@ export class PingPongScene {
       roughness: 0.46,
       metalness: 0.08,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.36,
       depthWrite: false,
     });
     this.heroEyeMat = new THREE.MeshStandardMaterial({
@@ -142,7 +142,7 @@ export class PingPongScene {
       roughness: 0.16,
       metalness: 0.06,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.36,
       depthWrite: false,
     });
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
@@ -475,7 +475,7 @@ export class PingPongScene {
 
     const targetCamX = snap.players[0].paddleX * 0.28 + snap.ballPos.x * 0.20;
     this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 4.5);
-    this.camera.lookAt(snap.ballPos.x * 0.2, 0.84, -0.15);
+    this.camera.lookAt(snap.ballPos.x * 0.2, 0.86, -0.08);
 
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

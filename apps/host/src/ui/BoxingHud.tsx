@@ -2,6 +2,7 @@ import type { BoxingSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
 
 interface BoxingHudProps {
   snapshot: BoxingSnapshot;
@@ -16,6 +17,7 @@ interface BoxingHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
+  onAdvanceBracket?: () => void;
 }
 
 export function BoxingHud(props: BoxingHudProps) {
@@ -32,6 +34,7 @@ export function BoxingHud(props: BoxingHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
+    onAdvanceBracket,
   } = props;
 
   const [b0, b1] = snapshot.boxers;
@@ -39,8 +42,11 @@ export function BoxingHud(props: BoxingHudProps) {
   const c1 = getCharacterById(b1.characterId);
   const t0 = getThemeColorById(b0.themeColor);
   const t1 = getThemeColorById(b1.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const winner = snapshot.boxers.find((b) => b.playerId === snapshot.winnerPlayerId) ?? b0;
+  const tState = snapshot.tournament;
+  const isBracketOverlay =
+    Boolean(tState) &&
+    (snapshot.phase === 'bracket_intro' || snapshot.phase === 'bracket_between');
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
@@ -64,8 +70,9 @@ export function BoxingHud(props: BoxingHudProps) {
           </div>
         </div>
 
-        {/* VS Health & Knockdown Bar */}
-        <div class="w-full max-w-4xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/82 backdrop-blur-md border border-white/15 rounded-2xl px-4 py-2.5 shadow-2xl">
+        {/* VS Health & Knockdown Bar (hidden behind full bracket screen) */}
+        {!isBracketOverlay && (
+          <div class="w-full max-w-4xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/82 backdrop-blur-md border border-white/15 rounded-2xl px-4 py-2.5 shadow-2xl">
           <div class="flex items-center gap-3">
             <span class="text-3xl leading-none">{c0.emoji}</span>
             <div class="flex-1 min-w-0">
@@ -104,16 +111,33 @@ export function BoxingHud(props: BoxingHudProps) {
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        )}
       </div>
 
+      {tState && (isBracketOverlay || snapshot.isGameFinished) && (
+        <TournamentBracketOverlay
+          tournament={tState}
+          phase={snapshot.phase}
+          isGameFinished={snapshot.isGameFinished}
+          subtitle="🥊 SINGLE-ELIMINATION BRACKET • 2-KD TKO"
+          championLabel="Neon Candy Heavyweight Champ"
+          nextMatchLabel={`${b0.name} vs ${b1.name}`}
+          accentButtonClass="bg-rose-500 hover:bg-rose-400 text-white"
+          leaderPlayerId={leaderPlayerId}
+          onAdvanceBracket={onAdvanceBracket}
+          onResetGame={onResetGame}
+          onReturnToHub={onReturnToHub}
+        />
+      )}
+
       {/* Action Callout */}
-      {snapshot.lastCallout && !snapshot.isGameFinished && (
+      {!isBracketOverlay && snapshot.lastCallout && !snapshot.isGameFinished && (
         <ArcadeCallout text={snapshot.lastCallout} theme="rose" size="md" />
       )}
 
       {/* Game Over Podium */}
-      {snapshot.isGameFinished && (
+      {!tState && snapshot.isGameFinished && (
         <div class="self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Neon Candy Heavyweight Champ</div>
           <div class="text-5xl mt-2">{getCharacterById(winner.characterId).emoji}</div>

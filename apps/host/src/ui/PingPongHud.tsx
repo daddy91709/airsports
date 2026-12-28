@@ -2,6 +2,7 @@ import type { PingPongSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
 
 interface PingPongHudProps {
   snapshot: PingPongSnapshot;
@@ -16,6 +17,7 @@ interface PingPongHudProps {
   onReturnToHub: () => void;
   onToggleMute: () => void;
   onResetGame: () => void;
+  onAdvanceBracket?: () => void;
 }
 
 export function PingPongHud(props: PingPongHudProps) {
@@ -32,6 +34,7 @@ export function PingPongHud(props: PingPongHudProps) {
     onReturnToHub,
     onToggleMute,
     onResetGame,
+    onAdvanceBracket,
   } = props;
 
   const [p0, p1] = snapshot.players;
@@ -39,8 +42,11 @@ export function PingPongHud(props: PingPongHudProps) {
   const c1 = getCharacterById(p1.characterId);
   const t0 = getThemeColorById(p0.themeColor);
   const t1 = getThemeColorById(p1.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const winner = snapshot.players.find((p) => p.playerId === snapshot.winnerPlayerId) ?? p0;
+  const tState = snapshot.tournament;
+  const isBracketOverlay =
+    Boolean(tState) &&
+    (snapshot.phase === 'bracket_intro' || snapshot.phase === 'bracket_between');
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
@@ -64,31 +70,49 @@ export function PingPongHud(props: PingPongHudProps) {
           </div>
         </div>
 
-        {/* Arcade Match Scoreboard */}
-        <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/82 backdrop-blur-md border border-amber-400/35 rounded-2xl px-5 py-2 shadow-2xl">
-          <div class="flex items-center gap-2.5">
-            <span class="text-2xl">{c0.emoji}</span>
-            <span class="text-sm font-black" style={{ color: t0.hex }}>{leaderPlayerId === p0.playerId ? '👑 ' : ''}{p0.name}</span>
+        {/* Arcade Match Scoreboard (hidden behind full bracket screen) */}
+        {!isBracketOverlay && (
+          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/82 backdrop-blur-md border border-amber-400/35 rounded-2xl px-5 py-2 shadow-2xl">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl">{c0.emoji}</span>
+              <span class="text-sm font-black" style={{ color: t0.hex }}>{leaderPlayerId === p0.playerId ? '👑 ' : ''}{p0.name}</span>
+            </div>
+            <div class="text-3xl font-black font-mono text-white tracking-widest">
+              <span class="text-amber-300">{p0.score}</span>
+              <span class="text-slate-500 mx-2">–</span>
+              <span class="text-sky-300">{p1.score}</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <span class="text-sm font-black" style={{ color: t1.hex }}>
+                {leaderPlayerId === p1.playerId ? '👑 ' : ''}{p1.name} {p1.isAi ? '(AI)' : ''}
+              </span>
+              <span class="text-2xl">{c1.emoji}</span>
+            </div>
           </div>
-          <div class="text-3xl font-black font-mono text-white tracking-widest">
-            <span class="text-amber-300">{p0.score}</span>
-            <span class="text-slate-500 mx-2">–</span>
-            <span class="text-sky-300">{p1.score}</span>
-          </div>
-          <div class="flex items-center gap-2.5">
-            <span class="text-sm font-black" style={{ color: t1.hex }}>
-              {leaderPlayerId === p1.playerId ? '👑 ' : ''}{p1.name} {p1.isAi ? '(AI)' : ''}
-            </span>
-            <span class="text-2xl">{c1.emoji}</span>
-          </div>
-        </div>
+        )}
       </div>
 
-      {snapshot.lastCallout && !snapshot.isGameFinished && (
+      {tState && (isBracketOverlay || snapshot.isGameFinished) && (
+        <TournamentBracketOverlay
+          tournament={tState}
+          phase={snapshot.phase}
+          isGameFinished={snapshot.isGameFinished}
+          subtitle="🏓 SINGLE-ELIMINATION BRACKET • FIRST TO 11"
+          championLabel="Table Tennis Champion"
+          nextMatchLabel={`${p0.name} vs ${p1.name}`}
+          accentButtonClass="bg-amber-400 hover:bg-amber-300 text-slate-950"
+          leaderPlayerId={leaderPlayerId}
+          onAdvanceBracket={onAdvanceBracket}
+          onResetGame={onResetGame}
+          onReturnToHub={onReturnToHub}
+        />
+      )}
+
+      {!isBracketOverlay && snapshot.lastCallout && !snapshot.isGameFinished && (
         <ArcadeCallout text={snapshot.lastCallout} theme="gold" size="md" />
       )}
 
-      {snapshot.isGameFinished && (
+      {!tState && snapshot.isGameFinished && (
         <div class="self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Table Tennis Champion</div>
           <div class="text-5xl mt-2">{getCharacterById(winner.characterId).emoji}</div>

@@ -777,18 +777,22 @@ async function bootstrap(): Promise<void> {
 
   const pushPingPongTurnStateToPeer = (playerId: string, ppSnap: PingPongSnapshot) => {
     const me = ppSnap.players.find((p) => p.playerId === playerId) ?? ppSnap.players[0];
+    const isBracket = ppSnap.phase === 'bracket_intro' || ppSnap.phase === 'bracket_between';
     const isPlayer =
       ppSnap.players.some((p) => p.playerId === playerId) ||
-      (ppSnap.players[0].playerId === 'p1' && ppSnap.players[1].isAi);
+      (!ppSnap.tournament && ppSnap.players[0].playerId === 'p1' && ppSnap.players[1].isAi);
     transport.sendCtrlToPeer(playerId, {
       type: 'TURN_STATE',
       v: PROTOCOL_VERSION,
       sportId: 'pingpong',
       activePlayerId: isPlayer ? playerId : ppSnap.players[0].playerId,
-      activePlayerName: me.name,
+      activePlayerName: isPlayer ? me.name : `${ppSnap.players[0].name} vs ${ppSnap.players[1].name}`,
       frame: ppSnap.rallyCount,
       roll: ppSnap.players[0].score,
-      canThrow: hudState.mode === 'game' && (ppSnap.phase === 'serve' || ppSnap.phase === 'rally') && isPlayer,
+      canThrow:
+        hudState.mode === 'game' &&
+        (ppSnap.phase === 'serve' || ppSnap.phase === 'rally') &&
+        isPlayer,
       phase:
         hudState.mode !== 'game'
           ? 'lobby'
@@ -798,21 +802,22 @@ async function bootstrap(): Promise<void> {
               ? 'aiming'
               : 'resetting',
       totalScore: me.score,
-      lastCallout: ppSnap.lastCallout ?? undefined,
+      lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (ppSnap.lastCallout ?? undefined),
     });
   };
 
   const pushBoxingTurnStateToPeer = (playerId: string, bxSnap: BoxingSnapshot) => {
     const me = bxSnap.boxers.find((b) => b.playerId === playerId) ?? bxSnap.boxers[0];
+    const isBracket = bxSnap.phase === 'bracket_intro' || bxSnap.phase === 'bracket_between';
     const isBoxer =
       bxSnap.boxers.some((b) => b.playerId === playerId) ||
-      (bxSnap.boxers[0].playerId === 'p1' && bxSnap.boxers[1].isAi);
+      (!bxSnap.tournament && bxSnap.boxers[0].playerId === 'p1' && bxSnap.boxers[1].isAi);
     transport.sendCtrlToPeer(playerId, {
       type: 'TURN_STATE',
       v: PROTOCOL_VERSION,
       sportId: 'boxing',
       activePlayerId: isBoxer ? playerId : bxSnap.boxers[0].playerId,
-      activePlayerName: me.name,
+      activePlayerName: isBoxer ? me.name : `${bxSnap.boxers[0].name} vs ${bxSnap.boxers[1].name}`,
       frame: Math.ceil(bxSnap.timeLeft),
       roll: me.hp,
       canThrow: hudState.mode === 'game' && bxSnap.phase === 'fighting' && isBoxer,
@@ -825,7 +830,7 @@ async function bootstrap(): Promise<void> {
               ? 'aiming'
               : 'resetting',
       totalScore: me.hp,
-      lastCallout: bxSnap.lastCallout ?? undefined,
+      lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (bxSnap.lastCallout ?? undefined),
     });
   };
 
@@ -1251,7 +1256,7 @@ async function bootstrap(): Promise<void> {
     }
     if (hudState.activeGameId === 'boxing') {
       const bx = boxingGame.getSnapshot();
-      const key = `boxing:${hudState.mode}:${bx.phase}:${bx.boxers[0].hp}-${bx.boxers[1].hp}:${bx.lastCallout ?? ''}`;
+      const key = `boxing:${hudState.mode}:${bx.phase}:${bx.boxers[0].playerId}-${bx.boxers[1].playerId}:${bx.boxers[0].hp}-${bx.boxers[1].hp}:${bx.lastCallout ?? ''}`;
       if (key === lastTurnBroadcastKey) return;
       lastTurnBroadcastKey = key;
       for (const peer of hudState.connectedPlayers) {
@@ -1261,7 +1266,7 @@ async function bootstrap(): Promise<void> {
     }
     if (hudState.activeGameId === 'pingpong') {
       const pp = pingpongGame.getSnapshot();
-      const key = `pingpong:${hudState.mode}:${pp.phase}:${pp.players[0].score}-${pp.players[1].score}:${pp.rallyCount}:${pp.lastCallout ?? ''}`;
+      const key = `pingpong:${hudState.mode}:${pp.phase}:${pp.players[0].playerId}-${pp.players[1].playerId}:${pp.players[0].score}-${pp.players[1].score}:${pp.rallyCount}:${pp.lastCallout ?? ''}`;
       if (key === lastTurnBroadcastKey) return;
       lastTurnBroadcastKey = key;
       for (const peer of hudState.connectedPlayers) {
@@ -2127,6 +2132,18 @@ async function bootstrap(): Promise<void> {
               chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
               hudDirty = true;
             }
+          } else if (hudState.mode === 'game' && hudState.activeGameId === 'pingpong') {
+            const ppPhase = pingpongGame.getSnapshot().phase;
+            if (ppPhase === 'bracket_intro' || ppPhase === 'bracket_between') {
+              pingpongGame.applyInput({ type: 'ADVANCE_BRACKET' });
+              hudDirty = true;
+            }
+          } else if (hudState.mode === 'game' && hudState.activeGameId === 'boxing') {
+            const bxPhase = boxingGame.getSnapshot().phase;
+            if (bxPhase === 'bracket_intro' || bxPhase === 'bracket_between') {
+              boxingGame.applyInput({ type: 'ADVANCE_BRACKET' });
+              hudDirty = true;
+            }
           }
         } else if (msg.action === 'TOGGLE_MUTE') {
           audio.unlock();
@@ -2271,6 +2288,16 @@ async function bootstrap(): Promise<void> {
     onAdvanceChambaraBracket: () => {
       audio.unlock();
       chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
+    onAdvancePingPongBracket: () => {
+      audio.unlock();
+      pingpongGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
+    onAdvanceBoxingBracket: () => {
+      audio.unlock();
+      boxingGame.applyInput({ type: 'ADVANCE_BRACKET' });
       hudDirty = true;
     },
     onSelectBasketballMoneyRack: (rackIndex: number) => {
@@ -2875,6 +2902,14 @@ async function bootstrap(): Promise<void> {
     getChambaraSnapshot: () => chambaraGame.getSnapshot(),
     advanceChambaraBracket: () => {
       chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
+    advancePingPongBracket: () => {
+      pingpongGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
+    advanceBoxingBracket: () => {
+      boxingGame.applyInput({ type: 'ADVANCE_BRACKET' });
       hudDirty = true;
     },
     triggerChambaraAction: (action?: Partial<ChambaraActionPayload>, playerId?: string) => {

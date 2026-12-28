@@ -227,7 +227,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     accentHex: '#fbbf24',
     bgFrom: '#f59e0b',
     bgTo: '#b45309',
-    playersLabel: '1–2 Players',
+    playersLabel: '1–4 Players',
   },
   {
     id: 'tennis',
@@ -271,7 +271,7 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     accentHex: '#f87171',
     bgFrom: '#ef4444',
     bgTo: '#7f1d1d',
-    playersLabel: '1–2 Players',
+    playersLabel: '1–4 Players',
   },
   {
     id: 'frisbee',

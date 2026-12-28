@@ -628,9 +628,9 @@ export function GameBriefing(props: GameBriefingProps) {
                             : isFrisbee
                               ? 'Flick your wrist smoothly like a real backhand frisbee throw and release to land inside the 100pt Red Bullseye!'
                               : isBoxing
-                                ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO!'
+                                ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO! 3–4P = Elimination Tournament!'
                                 : isPingPong
-                                  ? 'Pick Right/Left hand on your phone, move your paddle freely for forehand & backhand, and HOLD + SWING on the green halo for high-risk Spin & Smashes!'
+                                  ? 'First to 11! Pick Right/Left hand on your phone, move your paddle freely for forehand & backhand, and HOLD + SWING on the green halo for Spin & Smashes! 3–4P = Elimination Tournament!'
                                   : isShuffle
                                     ? 'Glide smoothly onto the 7, 8, or 10 zone — stop right on the far gold lip for a 15pt Hanger, or bump rival pucks off the edge!'
                                     : 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.'}

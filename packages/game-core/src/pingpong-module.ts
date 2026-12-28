@@ -7,6 +7,14 @@ import {
   clamp,
 } from '@airsports/protocol';
 import type { SportModule } from './sport-module.js';
+import {
+  cloneTournamentBracket,
+  createSingleEliminationBracket,
+  recordBracketMatchWinner,
+  updateBracketMetadata,
+  type TournamentBracketSlot,
+  type TournamentBracketState,
+} from './tournament.js';
 
 export const PINGPONG_CONSTANTS = {
   TABLE_HALF_W: 1.12,
@@ -20,8 +28,9 @@ export const PINGPONG_CONSTANTS = {
   PADDLE_REACH_X: 0.72,
   HIT_WINDOW_Z: 0.96,
   PERFECT_TIMING_Z: 0.32,
-  POINTS_TO_WIN: 7,
+  POINTS_TO_WIN: 11,
   POINT_PAUSE_S: 1.15,
+  BRACKET_AUTO_ADVANCE_S: 5.0,
 } as const;
 
 export type PingPongShotKind = 'normal' | 'spin' | 'smash';
@@ -57,7 +66,13 @@ export interface PingPongPlayerSnapshot {
   swingTimer: number;
 }
 
-export type PingPongPhase = 'serve' | 'rally' | 'point_scored' | 'game_over';
+export type PingPongPhase =
+  | 'bracket_intro'
+  | 'serve'
+  | 'rally'
+  | 'point_scored'
+  | 'bracket_between'
+  | 'game_over';
 
 export interface PingPongSnapshot {
   phase: PingPongPhase;
@@ -73,6 +88,7 @@ export interface PingPongSnapshot {
   inPerfectWindow: boolean;
   lastShotKind: PingPongShotKind | null;
   lastCallout: string | null;
+  tournament: TournamentBracketState | null;
   winnerPlayerId: string | null;
   isGameFinished: boolean;
 }
@@ -90,6 +106,7 @@ export type PingPongInput =
       strokeSide?: PingPongStrokeSide;
     }
   | { type: 'SET_HANDEDNESS'; playerId: string; handedness: PingPongHandedness }
+  | { type: 'ADVANCE_BRACKET' }
   | { type: 'RESET_GAME'; players?: PingPongPlayerConfig[] };
 
 export type PingPongEvent =
@@ -121,6 +138,8 @@ export class PingPongSportModule
 
   private players!: [PingPongPlayerSnapshot, PingPongPlayerSnapshot];
   private phase: PingPongPhase = 'serve';
+  private tournament: TournamentBracketState | null = null;
+  private playerHandedness = new Map<string, PingPongHandedness>();
   private serverIndex: 0 | 1 = 0;
   private hitterIndex: 0 | 1 = 0;
   private lastHitterIndex: 0 | 1 = 0;
@@ -150,60 +169,41 @@ export class PingPongSportModule
     this.reset(config);
   }
 
-  public reset(config?: PingPongConfig): void {
-    const p0: PingPongPlayerConfig = config?.players?.[0] ?? {
-      playerId: 'p1',
-      name: 'Player 1',
-      characterId: 'pizza',
-      themeColor: 'sky',
-      handedness: 'right',
+  private toSlot(p: PingPongPlayerConfig, fallbackIdx: number): TournamentBracketSlot {
+    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
+    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
+    return {
+      playerId: p.playerId,
+      name: p.name,
+      characterId: p.characterId ?? defaultChars[fallbackIdx % defaultChars.length]!,
+      themeColor: p.themeColor ?? defaultColors[fallbackIdx % defaultColors.length]!,
     };
-    const p1Raw = config?.players?.[1];
-    const p0Char = p0.characterId ?? 'pizza';
-    const aiChar = AI_CHARS.find((c) => c !== p0Char) ?? 'nigiri';
+  }
 
-    this.players = [
-      {
-        playerId: p0.playerId,
-        name: p0.name,
-        characterId: p0Char,
-        themeColor: p0.themeColor ?? 'sky',
-        isAi: false,
-        score: 0,
-        x: 0,
-        handedness: p0.handedness ?? 'right',
-        paddleX: 0,
-        paddleYaw: 0,
-        paddlePitch: 0,
-        paddleRoll: 0,
-        strokeSide: 'forehand',
-        powerHeld: false,
-        lastShotWasPower: false,
-        swingTimer: 0,
-      },
-      {
-        playerId: p1Raw?.playerId ?? 'ai_pong',
-        name: p1Raw?.name ?? 'Chef Nigiri',
-        characterId: p1Raw?.characterId ?? aiChar,
-        themeColor: p1Raw?.themeColor ?? (p0.themeColor === 'amber' ? 'coral' : 'amber'),
-        isAi: !p1Raw,
-        score: 0,
-        x: 0,
-        handedness: p1Raw?.handedness ?? 'right',
-        paddleX: 0,
-        paddleYaw: 0,
-        paddlePitch: 0,
-        paddleRoll: 0,
-        strokeSide: 'forehand',
-        powerHeld: false,
-        lastShotWasPower: false,
-        swingTimer: 0,
-      },
-    ];
+  private loadPair(p0: TournamentBracketSlot, p1: TournamentBracketSlot, p1IsAi: boolean): void {
+    const makePlayer = (slot: TournamentBracketSlot, isAi: boolean): PingPongPlayerSnapshot => ({
+      playerId: slot.playerId,
+      name: slot.name,
+      characterId: slot.characterId,
+      themeColor: slot.themeColor,
+      isAi,
+      score: 0,
+      x: 0,
+      handedness: this.playerHandedness.get(slot.playerId) ?? 'right',
+      paddleX: 0,
+      paddleYaw: 0,
+      paddlePitch: 0,
+      paddleRoll: 0,
+      strokeSide: 'forehand',
+      powerHeld: false,
+      lastShotWasPower: false,
+      swingTimer: 0,
+    });
+
+    this.players = [makePlayer(p0, false), makePlayer(p1, p1IsAi)];
     this.serverIndex = 0;
     this.hitterIndex = 0;
     this.lastHitterIndex = 0;
-    this.phase = 'serve';
     this.rallyCount = 0;
     this.pauseTimer = 0;
     this.aiServeTimer = 0.75;
@@ -214,15 +214,66 @@ export class PingPongSportModule
     this.ballVel = { x: 0, y: 0, z: 0 };
     this.ballSpin = { side: 0, top: 0 };
     this.lastShotKind = null;
-    this.lastCallout = 'SWING TO SERVE!';
+  }
+
+  public reset(config?: PingPongConfig): void {
+    const rawList: PingPongPlayerConfig[] =
+      config?.players && config.players.length > 0
+        ? config.players
+        : [
+            {
+              playerId: 'p1',
+              name: 'Player 1',
+              characterId: 'pizza',
+              themeColor: 'sky',
+              handedness: 'right',
+            },
+          ];
+
+    for (const p of rawList) {
+      if (p.handedness) {
+        this.playerHandedness.set(p.playerId, p.handedness);
+      }
+    }
+
     this.winnerPlayerId = null;
     this.events = [];
+
+    if (rawList.length >= 3) {
+      const slots = rawList.slice(0, 4).map((p, i) => this.toSlot(p, i));
+      this.tournament = createSingleEliminationBracket(slots, PINGPONG_CONSTANTS.BRACKET_AUTO_ADVANCE_S);
+      const activeMatch = this.tournament.matches[this.tournament.currentMatchIndex];
+      this.loadPair(activeMatch.p1!, activeMatch.p2!, false);
+      this.phase = 'bracket_intro';
+      this.lastCallout = 'TOURNAMENT BRACKET';
+      return;
+    }
+
+    this.tournament = null;
+    const p0 = this.toSlot(rawList[0]!, 0);
+    const p1Raw = rawList[1];
+    const aiChar = AI_CHARS.find((c) => c !== p0.characterId) ?? 'nigiri';
+    const p1: TournamentBracketSlot = p1Raw
+      ? this.toSlot(p1Raw, 1)
+      : {
+          playerId: 'ai_pong',
+          name: 'Chef Nigiri',
+          characterId: aiChar,
+          themeColor: p0.themeColor === 'amber' ? 'coral' : 'amber',
+        };
+    this.loadPair(p0, p1, !p1Raw);
+    this.phase = 'serve';
+    this.lastCallout = 'SWING TO SERVE!';
   }
 
   public updatePlayerMetadata(
     playerId: string,
     meta: Partial<Pick<PingPongPlayerConfig, 'name' | 'characterId' | 'themeColor' | 'handedness'>>,
   ): void {
+    if (meta.handedness) {
+      this.playerHandedness.set(playerId, meta.handedness);
+    }
+    updateBracketMetadata(this.tournament, playerId, meta);
     const p = this.players.find((pl) => pl.playerId === playerId);
     if (!p) return;
     if (meta.name) p.name = meta.name;
@@ -234,7 +285,7 @@ export class PingPongSportModule
   private resolveIdx(playerId: string): 0 | 1 | null {
     if (this.players[0].playerId === playerId) return 0;
     if (this.players[1].playerId === playerId) return 1;
-    if (!this.players[1].isAi) return null;
+    if (this.tournament || !this.players[1].isAi) return null;
     return 0;
   }
 
@@ -414,16 +465,29 @@ export class PingPongSportModule
       return;
     }
 
+    if (input.type === 'ADVANCE_BRACKET') {
+      if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
+        this.phase = 'serve';
+        this.lastCallout = 'SWING TO SERVE!';
+      }
+      return;
+    }
+
+    if (input.type === 'SET_HANDEDNESS') {
+      this.playerHandedness.set(input.playerId, input.handedness);
+      const activeIdx = this.resolveIdx(input.playerId);
+      if (activeIdx !== null) {
+        const activePl = this.players[activeIdx];
+        activePl.handedness = input.handedness;
+        const handSign = input.handedness === 'right' ? 1 : -1;
+        activePl.strokeSide = activePl.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
+      }
+      return;
+    }
+
     const idx = this.resolveIdx(input.playerId);
     if (idx === null) return;
     const pl = this.players[idx];
-
-    if (input.type === 'SET_HANDEDNESS') {
-      pl.handedness = input.handedness;
-      const handSign = input.handedness === 'right' ? 1 : -1;
-      pl.strokeSide = pl.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
-      return;
-    }
 
     if (input.type === 'PADDLE_POSE') {
       pl.paddleX = clamp(input.paddleX, -0.95, 0.95);
@@ -438,6 +502,10 @@ export class PingPongSportModule
         const handSign = pl.handedness === 'right' ? 1 : -1;
         pl.strokeSide = pl.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
       }
+      return;
+    }
+
+    if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
       return;
     }
 
@@ -480,6 +548,27 @@ export class PingPongSportModule
     this.events.push({ type: 'POINT_AWARDED', winnerIndex: winnerIdx, callout });
 
     if (win.score >= PINGPONG_CONSTANTS.POINTS_TO_WIN) {
+      if (this.tournament) {
+        const winnerSlot: TournamentBracketSlot = {
+          playerId: win.playerId,
+          name: win.name,
+          characterId: win.characterId,
+          themeColor: win.themeColor,
+        };
+        const res = recordBracketMatchWinner(
+          this.tournament,
+          winnerSlot,
+          this.players[0].score,
+          this.players[1].score,
+          PINGPONG_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
+        );
+        if (!res.finished && res.nextMatch?.p1 && res.nextMatch.p2) {
+          this.loadPair(res.nextMatch.p1, res.nextMatch.p2, false);
+          this.phase = 'bracket_between';
+          this.lastCallout = 'NEXT MATCH UP!';
+          return;
+        }
+      }
       this.phase = 'game_over';
       this.winnerPlayerId = win.playerId;
       this.lastCallout = `🏆 ${win.name.toUpperCase()} WINS!`;
@@ -656,6 +745,15 @@ export class PingPongSportModule
     const dt = Math.min(0.05, Math.max(0, dtSeconds));
     if (dt <= 0) return;
 
+    if ((this.phase === 'bracket_intro' || this.phase === 'bracket_between') && this.tournament) {
+      this.tournament.autoAdvanceSec = Math.max(0, this.tournament.autoAdvanceSec - dt);
+      if (this.tournament.autoAdvanceSec <= 0) {
+        this.phase = 'serve';
+        this.lastCallout = 'SWING TO SERVE!';
+      }
+      return;
+    }
+
     for (const p of this.players) {
       if (p.swingTimer > 0) p.swingTimer = Math.max(0, p.swingTimer - dt);
     }
@@ -716,6 +814,7 @@ export class PingPongSportModule
       inPerfectWindow: this.isInPerfectWindow(),
       lastShotKind: this.lastShotKind,
       lastCallout: this.lastCallout,
+      tournament: cloneTournamentBracket(this.tournament),
       winnerPlayerId: this.winnerPlayerId,
       isGameFinished: this.phase === 'game_over',
     };

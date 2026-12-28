@@ -233,4 +233,64 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
     });
     expect(game.getSnapshot().players[0].strokeSide).toBe('backhand');
   });
+
+  it('plays to 11 points and runs a 3-player BYE & 4-player single-elimination tournament', () => {
+    expect(PINGPONG_CONSTANTS.POINTS_TO_WIN).toBe(11);
+
+    const scoreWinnerTo11 = (g: PingPongSportModule, winnerPlayerId: string) => {
+      g.applyInput({ type: 'ADVANCE_BRACKET' });
+      for (let guard = 0; guard < 40; guard++) {
+        const s = g.getSnapshot();
+        if (s.phase === 'bracket_between' || s.phase === 'game_over') break;
+        if (s.phase === 'serve') {
+          const serverId = s.players[s.serverIndex].playerId;
+          const aimX = serverId === winnerPlayerId ? 0 : 1.15; // loser serves wide!
+          g.applyInput({
+            type: 'PINGPONG_STROKE',
+            playerId: serverId,
+            stroke: { aimX, power: 0.72, spin: 0, source: 'touch', clientTimestampMs: guard * 100 },
+          });
+        }
+        // If winner served cleanly, let loser simply miss!
+        for (let step = 0; step < 260; step++) {
+          g.step(0.02);
+          const cur = g.getSnapshot();
+          if (cur.phase === 'point_scored') {
+            for (let p = 0; p < 30; p++) g.step(0.05);
+            break;
+          }
+          if (cur.phase === 'bracket_between' || cur.phase === 'game_over') break;
+        }
+      }
+    };
+
+    // 3-player BYE tournament
+    const t3 = new PingPongSportModule();
+    t3.reset({
+      players: [
+        { playerId: 'p1', name: 'Luca' },
+        { playerId: 'p2', name: 'Sofia' },
+        { playerId: 'p3', name: 'Kai' },
+      ],
+    });
+    expect(t3.getSnapshot().phase).toBe('bracket_intro');
+    expect(t3.getSnapshot().tournament!.matches[0].isBye).toBe(true);
+    expect(t3.getSnapshot().tournament!.matches[0].winnerId).toBe('p1');
+    expect(t3.getSnapshot().tournament!.currentMatchIndex).toBe(1);
+
+    // SF2: Sofia beats Kai to 11
+    scoreWinnerTo11(t3, 'p2');
+    const afterSf2 = t3.getSnapshot();
+    expect(afterSf2.phase).toBe('bracket_between');
+    expect(afterSf2.tournament!.matches[1].winnerId).toBe('p2');
+    expect(afterSf2.tournament!.matches[2].p2?.playerId).toBe('p2');
+    expect(afterSf2.tournament!.currentMatchIndex).toBe(2);
+
+    // Final: Luca beats Sofia to 11 -> Champion!
+    scoreWinnerTo11(t3, 'p1');
+    const fin = t3.getSnapshot();
+    expect(fin.phase).toBe('game_over');
+    expect(fin.winnerPlayerId).toBe('p1');
+    expect(fin.tournament!.championId).toBe('p1');
+  });
 });

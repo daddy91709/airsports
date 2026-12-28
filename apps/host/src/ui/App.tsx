@@ -100,6 +100,8 @@ export interface HostHudActions {
   onResetGame: () => void;
   onStartNewMatch: () => void;
   onAdvanceChambaraBracket?: () => void;
+  onAdvancePingPongBracket?: () => void;
+  onAdvanceBoxingBracket?: () => void;
   onSelectBasketballMoneyRack?: (rackIndex: number) => void;
 }
 
@@ -238,6 +240,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
+        onAdvanceBracket={actions.onAdvancePingPongBracket}
       />
     );
   }
@@ -257,6 +260,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
         onResetGame={actions.onResetGame}
+        onAdvanceBracket={actions.onAdvanceBoxingBracket}
       />
     );
   }

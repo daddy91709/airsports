@@ -6,6 +6,14 @@ import {
   clamp,
 } from '@airsports/protocol';
 import type { SportModule } from './sport-module.js';
+import {
+  cloneTournamentBracket,
+  createSingleEliminationBracket,
+  recordBracketMatchWinner,
+  updateBracketMetadata,
+  type TournamentBracketSlot,
+  type TournamentBracketState,
+} from './tournament.js';
 
 export const BOXING_CONSTANTS = {
   MATCH_TIME_S: 45,
@@ -16,6 +24,7 @@ export const BOXING_CONSTANTS = {
   DODGE_WINDOW_S: 0.38,
   COUNTER_WINDOW_S: 1.1,
   KD_RECOVERY_S: 1.8,
+  BRACKET_AUTO_ADVANCE_S: 5.0,
 } as const;
 
 export interface BoxingPlayerConfig {
@@ -49,19 +58,26 @@ export interface BoxerSnapshot {
   punchesLanded: number;
 }
 
-export type BoxingPhase = 'fighting' | 'knockdown' | 'game_over';
+export type BoxingPhase =
+  | 'bracket_intro'
+  | 'fighting'
+  | 'knockdown'
+  | 'bracket_between'
+  | 'game_over';
 
 export interface BoxingSnapshot {
   phase: BoxingPhase;
   timeLeft: number;
   boxers: [BoxerSnapshot, BoxerSnapshot];
   lastCallout: string | null;
+  tournament: TournamentBracketState | null;
   winnerPlayerId: string | null;
   isGameFinished: boolean;
 }
 
 export type BoxingInput =
   | { type: 'BOXING_ACTION'; playerId: string; action: BoxingActionPayload }
+  | { type: 'ADVANCE_BRACKET' }
   | { type: 'RESET_GAME'; players?: BoxingPlayerConfig[] };
 
 export type BoxingEvent =
@@ -81,6 +97,7 @@ export class BoxingSportModule
 
   private boxers!: [BoxerSnapshot, BoxerSnapshot];
   private phase: BoxingPhase = 'fighting';
+  private tournament: TournamentBracketState | null = null;
   private timeLeft: number = BOXING_CONSTANTS.MATCH_TIME_S;
   private kdTimer = 0;
   private cooldowns: [number, number] = [0, 0];
@@ -99,28 +116,23 @@ export class BoxingSportModule
     this.reset(config);
   }
 
-  public reset(config?: BoxingConfig): void {
-    const p0: BoxingPlayerConfig = config?.players?.[0] ?? {
-      playerId: 'p1',
-      name: 'Player 1',
-      characterId: 'pizza',
-      themeColor: 'sky',
+  private toSlot(p: BoxingPlayerConfig, fallbackIdx: number): TournamentBracketSlot {
+    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
+    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
+    return {
+      playerId: p.playerId,
+      name: p.name,
+      characterId: p.characterId ?? defaultChars[fallbackIdx % defaultChars.length]!,
+      themeColor: p.themeColor ?? defaultColors[fallbackIdx % defaultColors.length]!,
     };
-    const p1Raw = config?.players?.[1];
-    const p0Char = p0.characterId ?? 'pizza';
-    const aiChar = AI_CHARS.find((c) => c !== p0Char) ?? 'burger';
+  }
 
-    const makeBoxer = (
-      id: string,
-      name: string,
-      characterId: CharacterId,
-      themeColor: ThemeColorId,
-      isAi: boolean,
-    ): BoxerSnapshot => ({
-      playerId: id,
-      name,
-      characterId,
-      themeColor,
+  private loadPair(p0: TournamentBracketSlot, p1: TournamentBracketSlot, p1IsAi: boolean): void {
+    const makeBoxer = (slot: TournamentBracketSlot, isAi: boolean): BoxerSnapshot => ({
+      playerId: slot.playerId,
+      name: slot.name,
+      characterId: slot.characterId,
+      themeColor: slot.themeColor,
       isAi,
       hp: BOXING_CONSTANTS.MAX_HP,
       stamina: 100,
@@ -136,32 +148,55 @@ export class BoxingSportModule
       punchesLanded: 0,
     });
 
-    this.boxers = [
-      makeBoxer(p0.playerId, p0.name, p0Char, p0.themeColor ?? 'sky', false),
-      makeBoxer(
-        p1Raw?.playerId ?? 'ai_champ',
-        p1Raw?.name ?? 'King Burger',
-        p1Raw?.characterId ?? aiChar,
-        p1Raw?.themeColor ?? (p0.themeColor === 'coral' ? 'amber' : 'coral'),
-        !p1Raw,
-      ),
-    ];
-
-    this.phase = 'fighting';
+    this.boxers = [makeBoxer(p0, false), makeBoxer(p1, p1IsAi)];
     this.timeLeft = BOXING_CONSTANTS.MATCH_TIME_S;
     this.kdTimer = 0;
     this.cooldowns = [0, 0];
     this.aiTimer = 1.4;
     this.aiStep = 0;
-    this.lastCallout = 'DING DING! FIGHT!';
+  }
+
+  public reset(config?: BoxingConfig): void {
+    const rawList: BoxingPlayerConfig[] =
+      config?.players && config.players.length > 0
+        ? config.players
+        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
+
     this.winnerPlayerId = null;
     this.events = [];
+
+    if (rawList.length >= 3) {
+      const slots = rawList.slice(0, 4).map((p, i) => this.toSlot(p, i));
+      this.tournament = createSingleEliminationBracket(slots, BOXING_CONSTANTS.BRACKET_AUTO_ADVANCE_S);
+      const activeMatch = this.tournament.matches[this.tournament.currentMatchIndex];
+      this.loadPair(activeMatch.p1!, activeMatch.p2!, false);
+      this.phase = 'bracket_intro';
+      this.lastCallout = 'TOURNAMENT BRACKET';
+      return;
+    }
+
+    this.tournament = null;
+    const p0 = this.toSlot(rawList[0]!, 0);
+    const p1Raw = rawList[1];
+    const aiChar = AI_CHARS.find((c) => c !== p0.characterId) ?? 'burger';
+    const p1: TournamentBracketSlot = p1Raw
+      ? this.toSlot(p1Raw, 1)
+      : {
+          playerId: 'ai_champ',
+          name: 'King Burger',
+          characterId: aiChar,
+          themeColor: p0.themeColor === 'coral' ? 'amber' : 'coral',
+        };
+    this.loadPair(p0, p1, !p1Raw);
+    this.phase = 'fighting';
+    this.lastCallout = 'DING DING! FIGHT!';
   }
 
   public updatePlayerMetadata(
     playerId: string,
     meta: Partial<Pick<BoxingPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
   ): void {
+    updateBracketMetadata(this.tournament, playerId, meta);
     const b = this.boxers.find((pl) => pl.playerId === playerId);
     if (!b) return;
     if (meta.name) b.name = meta.name;
@@ -172,13 +207,21 @@ export class BoxingSportModule
   private resolveIdx(playerId: string): 0 | 1 | null {
     if (this.boxers[0].playerId === playerId) return 0;
     if (this.boxers[1].playerId === playerId) return 1;
-    if (!this.boxers[1].isAi) return null;
+    if (this.tournament || !this.boxers[1].isAi) return null;
     return 0;
   }
 
   public applyInput(input: BoxingInput): void {
     if (input.type === 'RESET_GAME') {
       this.reset(input.players ? { players: input.players } : undefined);
+      return;
+    }
+
+    if (input.type === 'ADVANCE_BRACKET') {
+      if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
+        this.phase = 'fighting';
+        this.lastCallout = 'DING DING! FIGHT!';
+      }
       return;
     }
 
@@ -261,6 +304,39 @@ export class BoxingSportModule
     }
   }
 
+  private finishBout(winnerIdx: 0 | 1, callout: string): void {
+    const winner = this.boxers[winnerIdx];
+    if (this.tournament) {
+      const winnerSlot: TournamentBracketSlot = {
+        playerId: winner.playerId,
+        name: winner.name,
+        characterId: winner.characterId,
+        themeColor: winner.themeColor,
+      };
+      const res = recordBracketMatchWinner(
+        this.tournament,
+        winnerSlot,
+        this.boxers[0].hp,
+        this.boxers[1].hp,
+        BOXING_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
+      );
+      if (!res.finished && res.nextMatch?.p1 && res.nextMatch.p2) {
+        this.loadPair(res.nextMatch.p1, res.nextMatch.p2, false);
+        this.phase = 'bracket_between';
+        this.lastCallout = 'NEXT BOUT UP!';
+        return;
+      }
+    }
+    this.phase = 'game_over';
+    this.winnerPlayerId = winner.playerId;
+    this.lastCallout = callout;
+    this.events.push({
+      type: 'GAME_OVER',
+      winnerPlayerId: winner.playerId,
+      boxers: [{ ...this.boxers[0] }, { ...this.boxers[1] }],
+    });
+  }
+
   private triggerKnockdown(loserIdx: 0 | 1, winnerIdx: 0 | 1): void {
     const loser = this.boxers[loserIdx];
     const winner = this.boxers[winnerIdx];
@@ -270,14 +346,7 @@ export class BoxingSportModule
     this.events.push({ type: 'KNOCKDOWN', loserIndex: loserIdx, winnerIndex: winnerIdx });
 
     if (loser.knockdownsTaken >= BOXING_CONSTANTS.KNOCKDOWNS_FOR_TKO) {
-      this.phase = 'game_over';
-      this.winnerPlayerId = winner.playerId;
-      this.lastCallout = `🏆 KO! ${winner.name.toUpperCase()} WINS!`;
-      this.events.push({
-        type: 'GAME_OVER',
-        winnerPlayerId: winner.playerId,
-        boxers: [{ ...this.boxers[0] }, { ...this.boxers[1] }],
-      });
+      this.finishBout(winnerIdx, `🏆 KO! ${winner.name.toUpperCase()} WINS!`);
     } else {
       this.phase = 'knockdown';
       this.kdTimer = BOXING_CONSTANTS.KD_RECOVERY_S;
@@ -313,6 +382,15 @@ export class BoxingSportModule
   public step(dtSeconds: number): void {
     const dt = Math.min(0.05, Math.max(0, dtSeconds));
     if (dt <= 0) return;
+
+    if ((this.phase === 'bracket_intro' || this.phase === 'bracket_between') && this.tournament) {
+      this.tournament.autoAdvanceSec = Math.max(0, this.tournament.autoAdvanceSec - dt);
+      if (this.tournament.autoAdvanceSec <= 0) {
+        this.phase = 'fighting';
+        this.lastCallout = 'DING DING! FIGHT!';
+      }
+      return;
+    }
 
     if (this.phase === 'knockdown') {
       this.kdTimer -= dt;
@@ -353,22 +431,15 @@ export class BoxingSportModule
 
     if (this.timeLeft <= 0) {
       const [b0, b1] = this.boxers;
-      const win =
+      const winIdx: 0 | 1 =
         b0.knockdownsTaken !== b1.knockdownsTaken
           ? b0.knockdownsTaken < b1.knockdownsTaken
-            ? b0
-            : b1
+            ? 0
+            : 1
           : b0.hp >= b1.hp
-            ? b0
-            : b1;
-      this.phase = 'game_over';
-      this.winnerPlayerId = win.playerId;
-      this.lastCallout = `DECISION! ${win.name.toUpperCase()} WINS!`;
-      this.events.push({
-        type: 'GAME_OVER',
-        winnerPlayerId: win.playerId,
-        boxers: [{ ...b0 }, { ...b1 }],
-      });
+            ? 0
+            : 1;
+      this.finishBout(winIdx, `DECISION! ${this.boxers[winIdx].name.toUpperCase()} WINS!`);
     }
   }
 
@@ -378,6 +449,7 @@ export class BoxingSportModule
       timeLeft: Number(this.timeLeft.toFixed(1)),
       boxers: [{ ...this.boxers[0] }, { ...this.boxers[1] }],
       lastCallout: this.lastCallout,
+      tournament: cloneTournamentBracket(this.tournament),
       winnerPlayerId: this.winnerPlayerId,
       isGameFinished: this.phase === 'game_over',
     };

@@ -1509,13 +1509,23 @@ function updateDynamicHud(): void {
     const fVal = document.getElementById('stat-frame');
     if (fVal) fVal.textContent = `x${state.frame}`;
     const sVal = document.getElementById('stat-score');
-    if (sVal) sVal.textContent = `${state.totalScore}/7`;
+    if (sVal) sVal.textContent = `${state.totalScore}/11`;
+    const pad = document.getElementById('pingpong-pad');
     const padBig = document.getElementById('pad-big');
     const padHint = document.getElementById('pad-hint');
     if (padBig && padHint) {
+      const isBracketWait = state.callout.includes('TOURNAMENT BRACKET');
+      const isSpectating = !state.canThrow && state.turnPhase !== 'game_over' && state.turnPhase !== 'resetting';
+      if (pad) pad.style.opacity = isSpectating || isBracketWait ? '0.68' : '1';
       if (state.turnPhase === 'game_over') {
         padBig.textContent = 'MATCH DONE!';
         padHint.textContent = 'Tap to Rematch!';
+      } else if (isBracketWait) {
+        padBig.textContent = '🏆 BRACKET ON TV!';
+        padHint.textContent = state.hub.isHost ? 'Tap here to start match now!' : 'Watching tournament bracket...';
+      } else if (isSpectating) {
+        padBig.textContent = '🏟️ WATCHING MATCH';
+        padHint.textContent = `${state.activePlayerName || 'Match'} • Your turn next!`;
       } else {
         padBig.textContent =
           state.inputMode === 'imu'
@@ -1541,12 +1551,22 @@ function updateDynamicHud(): void {
     if (fVal) fVal.textContent = `${state.frame || 45}s`;
     const sVal = document.getElementById('stat-score');
     if (sVal) sVal.textContent = `${state.totalScore}%`;
+    const pad = document.getElementById('boxing-pad');
     const padBig = document.getElementById('pad-big');
     const padHint = document.getElementById('pad-hint');
     if (padBig && padHint) {
+      const isBracketWait = state.callout.includes('TOURNAMENT BRACKET');
+      const isSpectating = !state.canThrow && state.turnPhase !== 'game_over' && state.turnPhase !== 'resetting';
+      if (pad) pad.style.opacity = isSpectating || isBracketWait ? '0.68' : '1';
       if (state.turnPhase === 'game_over') {
         padBig.textContent = 'BOUT COMPLETE!';
         padHint.textContent = 'Tap to Rematch!';
+      } else if (isBracketWait) {
+        padBig.textContent = '🏆 BRACKET ON TV!';
+        padHint.textContent = state.hub.isHost ? 'Tap here to start bout now!' : 'Watching tournament bracket...';
+      } else if (isSpectating) {
+        padBig.textContent = '🏟️ WATCHING BOUT';
+        padHint.textContent = `${state.activePlayerName || 'Bout'} • Your turn next!`;
       } else if (state.holding) {
         padBig.textContent = '🛡️ GUARD UP!';
         padHint.textContent = 'Blocking incoming hooks!';
@@ -2989,7 +3009,7 @@ function render(): void {
         ${topbarHtml}
         <div class="hud-strip">
           <div class="stat"><div class="k">Rally</div><div id="stat-frame" class="v">x${state.frame}</div></div>
-          <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}/7</div></div>
+          <div class="stat"><div class="k">Points</div><div id="stat-score" class="v">${state.totalScore}/11</div></div>
         </div>
         <div class="nudge-row" style="grid-template-columns:1fr 1fr;">
           <button id="pp-hand-right" class="btn ${isRight ? '' : 'secondary'} small" style="${isRight ? 'background:#0ea5e9;color:#0f172a;font-weight:900;' : ''}">✋ Right</button>
@@ -3085,6 +3105,12 @@ function render(): void {
         haptics.unlock();
         if (state.turnPhase === 'game_over') {
           transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (state.callout.includes('TOURNAMENT BRACKET')) {
+          if (state.hub.isHost) {
+            transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'START_GAME' });
+          }
           return;
         }
         pPad.setPointerCapture(ev.pointerId);
@@ -3224,6 +3250,12 @@ function render(): void {
         haptics.unlock();
         if (state.turnPhase === 'game_over') {
           transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'RESET_GAME' });
+          return;
+        }
+        if (state.callout.includes('TOURNAMENT BRACKET')) {
+          if (state.hub.isHost) {
+            transport.sendCtrl({ type: 'UI_ACTION', v: PROTOCOL_VERSION, action: 'START_GAME' });
+          }
           return;
         }
         bPad.setPointerCapture(ev.pointerId);
