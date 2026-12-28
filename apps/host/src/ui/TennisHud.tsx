@@ -162,20 +162,26 @@ export function TennisHud(props: TennisHudProps) {
               .map((ptr) => {
                 const tc = getThemeColorById(ptr.themeColor);
                 const ch = getCharacterById(ptr.characterId);
+                const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+                const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+                const px = ptr.x * vw - 11.5;
+                const py = ptr.y * vh - 5.6;
                 return (
                   <div
                     key={ptr.playerId}
                     data-tennis-hand={ptr.playerId}
-                    class="fixed pointer-events-none z-40 will-change-transform"
+                    class="fixed left-0 top-0 pointer-events-none z-40 will-change-transform"
                     style={{
-                      left: `${ptr.x * 100}%`,
-                      top: `${ptr.y * 100}%`,
-                      transform: `translate(-24%, -10%) rotate(${ptr.tiltRad}rad)`,
-                      transition: 'left 45ms linear, top 45ms linear, transform 60ms linear',
+                      transform: `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotate(${ptr.tiltRad.toFixed(3)}rad)`,
                     }}
                   >
-                    <div class="relative w-12 h-14 drop-shadow-[0_6px_12px_rgba(15,23,42,0.4)]">
+                    <div class="relative w-12 h-14">
                       <svg viewBox="0 0 64 76" class="w-full h-full">
+                        <path
+                          d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
+                          transform="translate(1.5 3)"
+                          fill="rgba(15,23,42,0.22)"
+                        />
                         <path
                           d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
                           fill="#ffffff"

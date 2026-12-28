@@ -128,26 +128,75 @@ interface HitResult {
   hoveredTarget: string | null;
 }
 
-function hitTestHubPoint(xNorm: number, yNorm: number): HitResult {
-  const px = clamp(xNorm, 0, 1) * window.innerWidth;
-  const py = clamp(yNorm, 0, 1) * window.innerHeight;
+interface CachedHubRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  hoveredGameId: MinigameId | null;
+  hoveredTarget: string | null;
+}
 
-  const targetEls = document.querySelectorAll<HTMLElement>('[data-hub-target]');
-  for (const el of targetEls) {
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom) {
-      return { hoveredGameId: null, hoveredTarget: el.dataset['hubTarget'] ?? null };
+let cachedHubRects: CachedHubRect[] | null = null;
+let cachedViewportW = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+let cachedViewportH = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+
+function invalidateHubHitRects(): void {
+  cachedHubRects = null;
+  if (typeof window !== 'undefined') {
+    cachedViewportW = window.innerWidth || 1280;
+    cachedViewportH = window.innerHeight || 720;
+  }
+}
+
+function hitTestHubPoint(xNorm: number, yNorm: number): HitResult {
+  if (cachedHubRects === null) {
+    cachedViewportW = window.innerWidth || 1280;
+    cachedViewportH = window.innerHeight || 720;
+    const next: CachedHubRect[] = [];
+
+    const targetEls = document.querySelectorAll<HTMLElement>('[data-hub-target]');
+    for (const el of targetEls) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        next.push({
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          hoveredGameId: null,
+          hoveredTarget: el.dataset['hubTarget'] ?? null,
+        });
+      }
     }
+
+    const gameEls = document.querySelectorAll<HTMLElement>('[data-hub-game]');
+    for (const el of gameEls) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const id = el.dataset['hubGame'];
+        if (isValidMinigameId(id)) {
+          next.push({
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            hoveredGameId: id,
+            hoveredTarget: null,
+          });
+        }
+      }
+    }
+
+    cachedHubRects = next;
   }
 
-  const gameEls = document.querySelectorAll<HTMLElement>('[data-hub-game]');
-  for (const el of gameEls) {
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom) {
-      const id = el.dataset['hubGame'];
-      if (isValidMinigameId(id)) {
-        return { hoveredGameId: id, hoveredTarget: null };
-      }
+  const px = clamp(xNorm, 0, 1) * cachedViewportW;
+  const py = clamp(yNorm, 0, 1) * cachedViewportH;
+
+  for (const r of cachedHubRects) {
+    if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) {
+      return { hoveredGameId: r.hoveredGameId, hoveredTarget: r.hoveredTarget };
     }
   }
 
@@ -284,11 +333,56 @@ async function bootstrap(): Promise<void> {
   const winStore: Record<string, Partial<Record<MinigameId, number>>> = {};
   let matchWinAwarded = false;
 
-  // Live pointer state per player
+  // Live pointer state per player (display* values are smoothed directly on GPU transforms)
   const pointerMap = new Map<
     string,
-    { x: number; y: number; tiltRad: number; visible: boolean; hoveredGameId: MinigameId | null; hoveredTarget: string | null }
+    {
+      x: number;
+      y: number;
+      tiltRad: number;
+      displayX: number;
+      displayY: number;
+      displayTiltRad: number;
+      visible: boolean;
+      hoveredGameId: MinigameId | null;
+      hoveredTarget: string | null;
+    }
   >();
+
+  // Cached DOM references for direct GPU-composited hub pointer hand transforms
+  const hubHandElMap = new Map<string, HTMLElement>();
+  const refreshHubHandEls = () => {
+    hubHandElMap.clear();
+    const els = document.querySelectorAll<HTMLElement>('[data-hub-hand]');
+    for (const el of els) {
+      const id = el.dataset['hubHand'];
+      if (id) hubHandElMap.set(id, el);
+    }
+  };
+  const applyHubPointerTransforms = (dt: number, force: boolean) => {
+    if (hubHandElMap.size === 0) return;
+    const alpha = force ? 1 : 1 - Math.exp(-32 * dt);
+    const vw = cachedViewportW;
+    const vh = cachedViewportH;
+    for (const [playerId, el] of hubHandElMap) {
+      const ptr = pointerMap.get(playerId);
+      if (!ptr || !ptr.visible) continue;
+      const dx = ptr.x - ptr.displayX;
+      const dy = ptr.y - ptr.displayY;
+      const dtilt = ptr.tiltRad - ptr.displayTiltRad;
+      const moved =
+        Math.abs(dx) > 0.0004 || Math.abs(dy) > 0.0004 || Math.abs(dtilt) > 0.002;
+      if (!force && !moved) continue;
+      ptr.displayX = Math.abs(dx) <= 0.0004 ? ptr.x : ptr.displayX + dx * alpha;
+      ptr.displayY = Math.abs(dy) <= 0.0004 ? ptr.y : ptr.displayY + dy * alpha;
+      ptr.displayTiltRad =
+        Math.abs(dtilt) <= 0.002 ? ptr.tiltRad : ptr.displayTiltRad + dtilt * alpha;
+      const px = ptr.displayX * vw - 11.5;
+      const py = ptr.displayY * vh - 5.6;
+      el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotate(${ptr.displayTiltRad.toFixed(3)}rad)`;
+    }
+  };
+  window.addEventListener('resize', invalidateHubHitRects);
 
   let hubToastTimer: number | null = null;
   let lastCountdownCeil: number | null = null;
@@ -395,9 +489,9 @@ async function bootstrap(): Promise<void> {
         name: p.name,
         characterId: p.characterId,
         themeColor: p.themeColor,
-        x: ptr.x,
-        y: ptr.y,
-        tiltRad: ptr.tiltRad,
+        x: ptr.displayX,
+        y: ptr.displayY,
+        tiltRad: ptr.displayTiltRad,
         visible: ptr.visible,
         hoveredGameId: ptr.hoveredGameId,
         hoveredTarget: ptr.hoveredTarget,
@@ -672,6 +766,7 @@ async function bootstrap(): Promise<void> {
 
   const enterHub = () => {
     audio.unlock();
+    audio.updateRollSound(0, false, false);
     audio.playUiVote();
     hudState.mode = 'hub';
     hudState.qrModalOpen = false;
@@ -683,14 +778,20 @@ async function bootstrap(): Promise<void> {
     hudState.postGameVotes = {};
     lastCountdownCeil = null;
     recomputePostGameVotes();
+    invalidateHubHitRects();
 
     // Seed friendly staggered pointer positions for connected players
     hudState.connectedPlayers.forEach((p, idx) => {
       if (!pointerMap.has(p.playerId)) {
+        const sx = clamp(0.35 + (idx % 2) * 0.25, 0.1, 0.9);
+        const sy = clamp(0.38 + Math.floor(idx / 2) * 0.18, 0.15, 0.8);
         pointerMap.set(p.playerId, {
-          x: clamp(0.35 + (idx % 2) * 0.25, 0.1, 0.9),
-          y: clamp(0.38 + Math.floor(idx / 2) * 0.18, 0.15, 0.8),
+          x: sx,
+          y: sy,
           tiltRad: 0,
+          displayX: sx,
+          displayY: sy,
+          displayTiltRad: 0,
           visible: true,
           hoveredGameId: null,
           hoveredTarget: null,
@@ -1820,6 +1921,7 @@ async function bootstrap(): Promise<void> {
     const next = clamp(hudState.hubPage + delta, 0, TOTAL_HUB_PAGES - 1);
     if (next !== hudState.hubPage) {
       hudState.hubPage = next;
+      invalidateHubHitRects();
       audio.unlock();
       audio.playUiHover();
       broadcastHubState(true);
@@ -1838,10 +1940,15 @@ async function bootstrap(): Promise<void> {
       // Seed pointer slots for newly joined players
       players.forEach((p, idx) => {
         if (!pointerMap.has(p.playerId)) {
+          const sx = clamp(0.35 + (idx % 2) * 0.25, 0.1, 0.9);
+          const sy = clamp(0.38 + Math.floor(idx / 2) * 0.18, 0.15, 0.8);
           pointerMap.set(p.playerId, {
-            x: clamp(0.35 + (idx % 2) * 0.25, 0.1, 0.9),
-            y: clamp(0.38 + Math.floor(idx / 2) * 0.18, 0.15, 0.8),
+            x: sx,
+            y: sy,
             tiltRad: 0,
+            displayX: sx,
+            displayY: sy,
+            displayTiltRad: 0,
             visible: true,
             hoveredGameId: null,
             hoveredTarget: null,
@@ -2130,6 +2237,9 @@ async function bootstrap(): Promise<void> {
           x: px,
           y: py,
           tiltRad: pose.tiltRad,
+          displayX: px,
+          displayY: py,
+          displayTiltRad: pose.tiltRad,
           visible: pose.visible,
           hoveredGameId: null,
           hoveredTarget: null,
@@ -2165,6 +2275,9 @@ async function bootstrap(): Promise<void> {
           x: px,
           y: py,
           tiltRad: pose.tiltRad,
+          displayX: px,
+          displayY: py,
+          displayTiltRad: pose.tiltRad,
           visible: pose.visible,
           hoveredGameId: null,
           hoveredTarget: null,
@@ -2177,20 +2290,28 @@ async function bootstrap(): Promise<void> {
       }
 
       if (hudState.mode !== 'hub') return;
+      const px = clamp(pose.x, 0.02, 0.98);
+      const py = clamp(pose.y, 0.02, 0.98);
       const prev = pointerMap.get(playerId);
-      const hit = hitTestHubPoint(pose.x, pose.y);
+      const hit = hitTestHubPoint(px, py);
       const changedHover =
         prev?.hoveredGameId !== hit.hoveredGameId || prev?.hoveredTarget !== hit.hoveredTarget;
+      const needsRender = !prev || prev.visible !== pose.visible || changedHover;
       pointerMap.set(playerId, {
-        x: clamp(pose.x, 0.02, 0.98),
-        y: clamp(pose.y, 0.02, 0.98),
+        x: px,
+        y: py,
         tiltRad: pose.tiltRad,
+        displayX: prev ? prev.displayX : px,
+        displayY: prev ? prev.displayY : py,
+        displayTiltRad: prev ? prev.displayTiltRad : pose.tiltRad,
         visible: pose.visible,
         hoveredGameId: hit.hoveredGameId,
         hoveredTarget: hit.hoveredTarget,
       });
-      syncPointersView();
-      hudDirty = true;
+      if (needsRender) {
+        syncPointersView();
+        hudDirty = true;
+      }
 
       if (changedHover && (hit.hoveredGameId || hit.hoveredTarget)) {
         audio.playUiHover();
@@ -2828,6 +2949,7 @@ async function bootstrap(): Promise<void> {
   // Main 60fps Host loop
   let prevTime = performance.now();
   let hudRefreshAccum = 0;
+  let hasRenderedInitialScene = false;
 
   const tick = (now: number) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
@@ -2845,6 +2967,31 @@ async function bootstrap(): Promise<void> {
         broadcastHubState(true);
         hudDirty = true;
       }
+    }
+
+    // Fast path: pause 3D WebGL rendering behind opaque Lobby/Hub UI (render 1 warmup frame for shader/telemetry)
+    if (hudState.mode === 'lobby' || hudState.mode === 'hub') {
+      if (!hasRenderedInitialScene) {
+        hasRenderedInitialScene = true;
+        scene.update(game.getSnapshot(), dt);
+        hudState.telemetry = scene.getRenderTelemetry();
+      }
+      if (hudDirty) {
+        hudDirty = false;
+        if (hudState.mode === 'hub') {
+          syncPointersView();
+        }
+        render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
+        if (hudState.mode === 'hub') {
+          invalidateHubHitRects();
+          refreshHubHandEls();
+          applyHubPointerTransforms(dt, true);
+        }
+      } else if (hudState.mode === 'hub') {
+        applyHubPointerTransforms(dt, false);
+      }
+      requestAnimationFrame(tick);
+      return;
     }
 
     // 2. Step authoritative physics & game rules (render the active/briefing sport's 3D scene!)

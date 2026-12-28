@@ -55,18 +55,11 @@ export function PartyLobby(props: PartyLobbyProps) {
     <div
       class={`fixed inset-0 flex items-center justify-center p-4 sm:p-8 pointer-events-auto ${
         isModalOverlay
-          ? 'bg-slate-950/70 backdrop-blur-md z-50'
+          ? 'bg-slate-950/78 z-50'
           : 'bg-gradient-to-br from-sky-100 via-slate-100 to-cyan-100 z-30'
       }`}
     >
-      {!isModalOverlay && (
-        <div class="pointer-events-none absolute inset-0 overflow-hidden opacity-45">
-          <div class="w-[700px] h-[700px] rounded-full bg-sky-300/50 blur-3xl absolute -top-48 -left-32" />
-          <div class="w-[620px] h-[620px] rounded-full bg-cyan-200/60 blur-3xl absolute -bottom-40 -right-24" />
-        </div>
-      )}
-
-      <div class="relative w-full max-w-4xl rounded-[2rem] bg-white/90 backdrop-blur-xl border-2 border-white shadow-[0_24px_80px_rgba(14,116,144,0.22)] p-6 sm:p-9">
+      <div class="relative w-full max-w-4xl rounded-[2rem] bg-white/95 border-2 border-white shadow-[0_18px_50px_rgba(14,116,144,0.18)] p-6 sm:p-9">
         {!isModalOverlay && (
           <div class="flex items-center justify-between mb-6 pb-4 border-b border-slate-200/80">
             <div class="flex items-center gap-3">

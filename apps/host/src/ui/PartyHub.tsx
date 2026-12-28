@@ -73,8 +73,8 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
               <rect x={cx! - 3} y={cy! - 5} width="6" height="2.2" fill="#ef4444" />
             </g>
           ))}
-          {/* Animated bowling ball curving down lane */}
-          <g class="animate-bounce">
+          {/* Bowling ball curving down lane */}
+          <g>
             <circle cx="120" cy="86" r="18" fill="#0ea5e9" stroke="#bae6fd" stroke-width="2.5" />
             <circle cx="115" cy="79" r="2.2" fill="#0f172a" />
             <circle cx="122" cy="78" r="2.2" fill="#0f172a" />
@@ -86,7 +86,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
       return (
         <svg viewBox="0 0 240 120" class="w-full h-full">
           <ellipse cx="120" cy="96" rx="74" ry="18" fill="#b45309" stroke="#dc2626" stroke-width="5" />
-          <g class="animate-pulse">
+          <g>
             <line x1="78" y1="84" x2="154" y2="24" stroke="#38bdf8" stroke-width="9" stroke-linecap="round" />
             <line x1="162" y1="84" x2="86" y2="24" stroke="#fb7185" stroke-width="9" stroke-linecap="round" />
             <circle cx="120" cy="54" r="10" fill="#fef08a" />
@@ -100,7 +100,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
           <circle cx="120" cy="60" r="32" fill="#e11d48" />
           <circle cx="120" cy="60" r="21" fill="#f8fafc" />
           <circle cx="120" cy="60" r="11" fill="#16a34a" />
-          <circle cx="120" cy="60" r="5" fill="#fbbf24" class="animate-pulse" />
+          <circle cx="120" cy="60" r="5" fill="#fbbf24" />
           <line x1="176" y1="22" x2="124" y2="57" stroke="#f8fafc" stroke-width="4" stroke-linecap="round" />
           <polygon points="172,18 186,16 178,29" fill="#38bdf8" />
         </svg>
@@ -111,7 +111,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
           <polygon points="48,36 192,36 222,102 18,102" fill="#0369a1" stroke="#f8fafc" stroke-width="3" />
           <line x1="120" y1="36" x2="120" y2="102" stroke="#ffffff" stroke-width="2.5" opacity="0.85" />
           <line x1="34" y1="68" x2="206" y2="68" stroke="#e2e8f0" stroke-width="4" stroke-dasharray="4 2" />
-          <circle cx="92" cy="48" r="7" fill="#fef08a" class="animate-bounce" />
+          <circle cx="92" cy="48" r="7" fill="#fef08a" />
           <ellipse cx="164" cy="76" rx="18" ry="14" transform="rotate(-22 164 76)" fill="#ef4444" stroke="#f8fafc" stroke-width="2" />
         </svg>
       );
@@ -122,7 +122,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
           <line x1="32" y1="65" x2="208" y2="65" stroke="#ffffff" stroke-width="4" />
           <line x1="120" y1="22" x2="120" y2="108" stroke="#bae6fd" stroke-width="2" />
           <circle cx="88" cy="46" r="8" fill="#a3e635" stroke="#ffffff" stroke-width="2" />
-          <circle cx="152" cy="84" r="9" fill="#bef264" stroke="#ffffff" stroke-width="2" class="animate-bounce" />
+          <circle cx="152" cy="84" r="9" fill="#bef264" stroke="#ffffff" stroke-width="2" />
         </svg>
       );
     case 'airhockey':
@@ -133,7 +133,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
           <circle cx="120" cy="60" r="16" fill="none" stroke="#f472b6" stroke-width="3" />
           <circle cx="82" cy="60" r="11" fill="#38bdf8" stroke="#f8fafc" stroke-width="2.5" />
           <circle cx="158" cy="60" r="11" fill="#fb7185" stroke="#f8fafc" stroke-width="2.5" />
-          <circle cx="120" cy="46" r="7" fill="#fde047" class="animate-ping" />
+          <circle cx="120" cy="46" r="7" fill="#fde047" />
         </svg>
       );
     case 'clayshooting':
@@ -141,7 +141,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
         <svg viewBox="0 0 240 120" class="w-full h-full">
           <rect x="0" y="0" width="240" height="82" fill="#38bdf8" />
           <rect x="0" y="82" width="240" height="38" fill="#4d7c0f" />
-          <ellipse cx="90" cy="40" rx="22" ry="7" fill="#fb923c" stroke="#fef08a" stroke-width="2.5" class="animate-bounce" />
+          <ellipse cx="90" cy="40" rx="22" ry="7" fill="#fb923c" stroke="#fef08a" stroke-width="2.5" />
           <ellipse cx="164" cy="30" rx="18" ry="6" fill="#facc15" stroke="#ffffff" stroke-width="2" />
           <circle cx="120" cy="46" r="16" fill="none" stroke="#ffffff" stroke-width="2.5" />
           <line x1="100" y1="46" x2="140" y2="46" stroke="#ffffff" stroke-width="2" />
@@ -153,7 +153,7 @@ function ChannelPreviewArt({ id }: { id: MinigameId }) {
       const spec = getMinigameById(id);
       return (
         <div class="w-full h-full flex items-center justify-center">
-          <div class="text-6xl drop-shadow-[0_8px_16px_rgba(0,0,0,0.28)] select-none">
+          <div class="text-6xl select-none">
             {spec.emoji}
           </div>
         </div>
@@ -209,15 +209,6 @@ export function PartyHub(props: PartyHubProps) {
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-gradient-to-b from-[#e8f4fc] via-[#f1f5f9] to-[#dbeafe] text-slate-900 pointer-events-auto overflow-hidden select-none z-20">
-      {/* Subtle horizontal sheen stripes */}
-      <div
-        class="pointer-events-none absolute inset-0 opacity-35"
-        style={{
-          backgroundImage:
-            'repeating-linear-gradient(0deg, rgba(255,255,255,0.55) 0px, rgba(255,255,255,0.55) 2px, transparent 2px, transparent 6px)',
-        }}
-      />
-
       {/* Top Bar */}
       <div class="relative z-10 flex items-center justify-between px-5 sm:px-8 pt-3.5 pb-1.5">
         <div class="flex items-center gap-3">
@@ -295,7 +286,7 @@ export function PartyHub(props: PartyHubProps) {
           onClick={onPrevPage}
           disabled={page <= 0}
           aria-label="Previous page"
-          class={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 text-2xl font-black transition-all shrink-0 cursor-pointer ${
+          class={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 text-2xl font-black transition-transform shrink-0 cursor-pointer ${
             page <= 0
               ? 'opacity-30 bg-white/50 border-slate-300 text-slate-400 cursor-not-allowed'
               : hoveredPrev
@@ -317,7 +308,7 @@ export function PartyHub(props: PartyHubProps) {
                 key={spec.id}
                 data-hub-game={spec.id}
                 onClick={() => onSelectChannel(spec)}
-                class={`group relative rounded-[1.5rem] overflow-hidden border-[3px] flex flex-col justify-between text-left transition-all duration-150 cursor-pointer ${
+                class={`group relative rounded-[1.5rem] overflow-hidden border-[3px] flex flex-col justify-between text-left transition-[transform,border-color] duration-150 cursor-pointer ${
                   isLaunching
                     ? 'scale-[1.04] border-amber-400 shadow-[0_0_32px_rgba(251,191,36,0.75)]'
                     : hoverers.length > 0
@@ -402,7 +393,7 @@ export function PartyHub(props: PartyHubProps) {
           onClick={onNextPage}
           disabled={page >= totalPages - 1}
           aria-label="Next page"
-          class={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 text-2xl font-black transition-all shrink-0 cursor-pointer ${
+          class={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 text-2xl font-black transition-transform shrink-0 cursor-pointer ${
             page >= totalPages - 1
               ? 'opacity-30 bg-white/50 border-slate-300 text-slate-400 cursor-not-allowed'
               : hoveredNext
@@ -431,7 +422,7 @@ export function PartyHub(props: PartyHubProps) {
 
       {/* Bottom Curved Party Leaderboard Dock (Top 4 Players + Per-Minigame Wins + Crown) */}
       <div class="relative z-10 mx-auto w-full max-w-6xl px-4 pb-3">
-        <div class="rounded-t-[2rem] rounded-b-2xl bg-white/92 backdrop-blur-xl border-2 border-white shadow-[0_-6px_30px_rgba(14,116,144,0.14)] px-4 sm:px-6 py-2.5">
+        <div class="rounded-t-[2rem] rounded-b-2xl bg-white/95 border-2 border-white shadow-[0_-6px_24px_rgba(14,116,144,0.12)] px-4 sm:px-6 py-2.5">
           <div class="grid grid-cols-4 gap-2.5 sm:gap-3.5">
             {[0, 1, 2, 3].map((slotIdx) => {
               const rec = leaderboard[slotIdx];
@@ -457,7 +448,7 @@ export function PartyHub(props: PartyHubProps) {
               return (
                 <div
                   key={rec.playerId}
-                  class={`relative rounded-2xl px-3 py-2 border-2 flex items-center gap-2.5 transition-all min-h-[70px] ${
+                  class={`relative rounded-2xl px-3 py-2 border-2 flex items-center gap-2.5 transition-[transform,border-color] min-h-[70px] ${
                     isCrownLeader
                       ? 'bg-gradient-to-r from-amber-50 via-yellow-50 to-white border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.35)]'
                       : 'bg-slate-50/90 border-slate-200'
@@ -532,21 +523,27 @@ export function PartyHub(props: PartyHubProps) {
           if (!ptr.visible) return null;
           const themeSpec = getThemeColorById(ptr.themeColor);
           const charSpec = getCharacterById(ptr.characterId);
+          const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+          const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+          const px = ptr.x * vw - 11.5;
+          const py = ptr.y * vh - 5.6;
           return (
             <div
               key={ptr.playerId}
               data-hub-hand={ptr.playerId}
-              class="absolute will-change-transform"
+              class="absolute left-0 top-0 will-change-transform"
               style={{
-                left: `${ptr.x * 100}%`,
-                top: `${ptr.y * 100}%`,
-                transform: `translate(-24%, -10%) rotate(${ptr.tiltRad}rad)`,
-                transition: 'left 45ms linear, top 45ms linear, transform 60ms linear',
+                transform: `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotate(${ptr.tiltRad.toFixed(3)}rad)`,
               }}
             >
-              <div class="relative w-12 h-14 drop-shadow-[0_6px_12px_rgba(15,23,42,0.4)]">
+              <div class="relative w-12 h-14">
                 {/* Crisp white gloved pointing hand with player color outline */}
                 <svg viewBox="0 0 64 76" class="w-full h-full">
+                  <path
+                    d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
+                    transform="translate(1.5 3)"
+                    fill="rgba(15,23,42,0.22)"
+                  />
                   <path
                     d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
                     fill="#ffffff"

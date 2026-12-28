@@ -32,6 +32,8 @@ export interface ControllerTransportCallbacks {
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
 /**
@@ -308,7 +310,7 @@ export class ControllerTransport {
 
     this.fallbackTimer = window.setTimeout(() => {
       if (this.mode !== 'webrtc') {
-        this.activateWsFallback();
+        this.activateWsFallback(false);
       }
     }, WEBRTC_FALLBACK_TIMEOUT_MS);
 
@@ -405,12 +407,22 @@ export class ControllerTransport {
     }
   }
 
-  private activateWsFallback(): void {
+  private activateWsFallback(closeRtc = true): void {
     if (this.fallbackTimer !== null) {
       clearTimeout(this.fallbackTimer);
       this.fallbackTimer = null;
     }
-    this.closePeerConnection();
+    if (closeRtc) {
+      this.closePeerConnection();
+    } else if (this.pc) {
+      const pendingPc = this.pc;
+      this.fallbackTimer = window.setTimeout(() => {
+        this.fallbackTimer = null;
+        if (this.pc === pendingPc && this.mode !== 'webrtc') {
+          this.closePeerConnection();
+        }
+      }, 15000);
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.setMode('ws-fallback');
     }

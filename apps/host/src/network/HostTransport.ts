@@ -37,7 +37,11 @@ export interface HostTransportCallbacks {
   onStatusChange: (status: 'connecting' | 'online' | 'offline') => void;
 }
 
-const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
 
 /**
  * Host-side hybrid transport managing room creation, multiple controller peers,
@@ -175,7 +179,7 @@ export class HostTransport implements RoomTransport {
           existing.seqGuard = new SequenceGuard();
           existing.fallbackTimer = window.setTimeout(() => {
             if (existing.summary.connected && existing.summary.transport !== 'webrtc') {
-              this.activatePeerWsFallback(existing);
+              this.activatePeerWsFallback(existing, false);
             }
           }, WEBRTC_FALLBACK_TIMEOUT_MS);
           this.emitPlayers();
@@ -193,7 +197,7 @@ export class HostTransport implements RoomTransport {
           seqGuard: new SequenceGuard(),
           fallbackTimer: window.setTimeout(() => {
             if (peer.summary.connected && peer.summary.transport !== 'webrtc') {
-              this.activatePeerWsFallback(peer);
+              this.activatePeerWsFallback(peer, false);
             }
           }, WEBRTC_FALLBACK_TIMEOUT_MS),
         };
@@ -383,12 +387,23 @@ export class HostTransport implements RoomTransport {
     }
   }
 
-  private activatePeerWsFallback(peer: ConnectedPeer): void {
+  private activatePeerWsFallback(peer: ConnectedPeer, closeRtc = true): void {
     if (peer.fallbackTimer !== null) {
       clearTimeout(peer.fallbackTimer);
       peer.fallbackTimer = null;
     }
-    this.closePeerRtc(peer);
+    if (closeRtc) {
+      this.closePeerRtc(peer);
+    } else if (peer.pc) {
+      // Keep RTCPeerConnection alive so late ICE completion upgrades to P2P; clean up after 15s if still pending.
+      const pendingPc = peer.pc;
+      peer.fallbackTimer = window.setTimeout(() => {
+        peer.fallbackTimer = null;
+        if (peer.pc === pendingPc && peer.summary.transport !== 'webrtc') {
+          this.closePeerRtc(peer);
+        }
+      }, 15000);
+    }
     this.setPeerTransport(peer, 'ws-fallback');
   }
 
