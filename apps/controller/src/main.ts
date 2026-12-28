@@ -3813,7 +3813,8 @@ function render(): void {
           } else {
             const aimAngleRad = clamp(-(dx / 240) * 0.38, -0.38, 0.38);
             const speedPx = dy / dtSec;
-            const power = clamp(0.4 + (speedPx / 1200) * 0.52, 0.4, 1.0);
+            const rawTouch = speedPx / 1100;
+            const power = clamp(0.34 + 0.72 * (rawTouch / (rawTouch + 0.62)), 0.38, 1.0);
             haptics.trigger('release');
             transport.sendCtrl({
               type: 'BASKETBALL_SHOT',

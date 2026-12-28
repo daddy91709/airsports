@@ -174,4 +174,31 @@ describe('Basketball 3-point shootout, Money Rack, Grab & 3D Rim/Backboard Physi
     expect(bb.getSnapshot().lastCallout).toBe('BANK SHOT! +1');
     bb.dispose();
   });
+
+  it('provides a forgiving power sweet spot (0.68–0.80) while preserving airballs at extremes', async () => {
+    const shootCorner = async (power: number) => {
+      const bb = new BasketballSportModule();
+      await bb.init({ players: [{ playerId: 'p1', name: 'Luca' }] });
+      bb.applyInput({ type: 'SELECT_MONEY_RACK', rackIndex: 4 });
+      bb.drainEvents();
+      bb.applyInput({
+        type: 'BASKETBALL_SHOT',
+        shot: { aimAngleRad: 0, power, arc: 0.7, source: 'keyboard', clientTimestampMs: 0 },
+      });
+      for (let s = 0; s < 240; s++) {
+        bb.step(1 / 60);
+        if (bb.getSnapshot().phase === 'ready') break;
+      }
+      const callout = bb.getSnapshot().lastCallout;
+      bb.dispose();
+      return callout;
+    };
+
+    for (const p of [0.68, 0.72, 0.76, 0.8]) {
+      const callout = await shootCorner(p);
+      expect(callout === 'SWISH! +1' || callout === 'RIM IN! +1').toBe(true);
+    }
+    expect(await shootCorner(0.44)).toBe('AIRBALL!');
+    expect(await shootCorner(0.98)).toBe('AIRBALL!');
+  });
 });

@@ -48,6 +48,7 @@ export class HoldToShootEngine {
   private peakGyro = 0;
   private peakAccel = 0;
   private peakTimestampMs = -1000;
+  private lastSampleMs = -1000;
 
   constructor(config?: HoldToShootEngineConfig) {
     this.platform = config?.platform ?? 'generic';
@@ -119,6 +120,7 @@ export class HoldToShootEngine {
       this.peakGyro = 0;
       this.peakAccel = 0;
       this.peakTimestampMs = -1000;
+      this.lastSampleMs = sample.timestampMs;
       this.swingYawBias = 0;
       this.aimAngleRad = this.baseHeadingAimRad;
     } else if (sample.holdButton) {
@@ -132,22 +134,24 @@ export class HoldToShootEngine {
       this.swingYawBias = clamp(this.swingYawBias - yawRateDeg * 0.00018, -0.22, 0.22);
       this.aimAngleRad = clamp(this.baseHeadingAimRad + this.swingYawBias, -MAX_AIM_RAD, MAX_AIM_RAD);
 
+      // Exponentially decay peak envelope (tau = 0.20s) so early windup spikes don't cause overthrows
+      const dtSec =
+        this.lastSampleMs > 0
+          ? clamp((sample.timestampMs - this.lastSampleMs) / 1000, 0.001, 0.1)
+          : 0.016;
+      const decay = Math.exp(-dtSec / 0.2);
+      this.peakGyro = Math.max(this.peakGyro * decay, gyroMag);
+      this.peakAccel = Math.max(this.peakAccel * decay, dynAccel);
       if (gyroMag >= 55 || dynAccel >= 1.8) {
-        if (gyroMag >= this.peakGyro) this.peakGyro = gyroMag;
-        if (dynAccel >= this.peakAccel) this.peakAccel = dynAccel;
         this.peakTimestampMs = sample.timestampMs;
-      } else if (sample.timestampMs - this.peakTimestampMs > 320) {
-        this.peakGyro *= 0.85;
-        this.peakAccel *= 0.85;
       }
+      this.lastSampleMs = sample.timestampMs;
     } else if (holdReleased) {
       const fresh = sample.timestampMs - this.peakTimestampMs <= 280;
       if (fresh && (this.peakGyro >= 55 || this.peakAccel >= 1.8)) {
-        const power = clamp(
-          0.38 + (this.peakGyro / 260) * 0.42 + (this.peakAccel / 15) * 0.24,
-          0.35,
-          1.0,
-        );
+        // Soft-knee hyperbolic compression calibrated to real phone flicks (200-360 deg/s -> ~0.68-0.79 sweet spot)
+        const rawIntensity = 0.62 * (this.peakGyro / 420) + 0.38 * (this.peakAccel / 18);
+        const power = clamp(0.34 + 0.72 * (rawIntensity / (rawIntensity + 0.48)), 0.36, 1.0);
         shot = {
           aimAngleRad: Number(this.aimAngleRad.toFixed(4)),
           power: Number(power.toFixed(3)),
@@ -164,6 +168,7 @@ export class HoldToShootEngine {
       this.peakGyro = 0;
       this.peakAccel = 0;
       this.peakTimestampMs = -1000;
+      this.lastSampleMs = -1000;
       this.swingYawBias = 0;
     } else {
       this.swingYawBias = 0;
@@ -172,10 +177,15 @@ export class HoldToShootEngine {
 
     this.prevHold = sample.holdButton;
 
+    const previewRaw = 0.62 * (this.peakGyro / 420) + 0.38 * (this.peakAccel / 18);
+    const powerPreview = sample.holdButton
+      ? clamp(previewRaw / (previewRaw + 0.48), 0.12, 1)
+      : 0;
+
     return {
       phase: this.phase,
       aimAngleRad: this.aimAngleRad,
-      powerPreview: sample.holdButton ? clamp(Math.max(this.peakGyro / 240, this.peakAccel / 12), 0.12, 1) : 0,
+      powerPreview,
       shot,
       fumbled,
       grabbed,

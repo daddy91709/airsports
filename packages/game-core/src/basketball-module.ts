@@ -18,7 +18,7 @@ export const BASKETBALL_CONSTANTS = {
   GRAB_DURATION_S: 0.28,
   FLIGHT_DURATION_S: 0.86,
   RESULT_PAUSE_S: 0.72,
-  RIM_RADIUS: 0.25,
+  RIM_RADIUS: 0.265,
   RIM_TUBE_RADIUS: 0.022,
   BACKBOARD_PLANE_Z: -4.56,
   GRAVITY: 9.81,
@@ -381,16 +381,16 @@ export class BasketballSportModule
       const dirX = fx * cosA - fz * sinA;
       const dirZ = fx * sinA + fz * cosA;
 
-      const tIdeal = 1.02;
-      const vHorizIdeal = dist / tIdeal;
+      const tIdeal = 1.18;
+      const vHorizIdeal = (dist + 0.02) / tIdeal;
       const vyIdeal =
         (BASKETBALL_CONSTANTS.HOOP_Y -
           BASKETBALL_CONSTANTS.RELEASE_Y +
           0.5 * BASKETBALL_CONSTANTS.GRAVITY * tIdeal * tIdeal) /
         tIdeal;
       const dp = input.shot.power - BASKETBALL_CONSTANTS.IDEAL_POWER;
-      const hScale = 1 + dp * 0.82;
-      const vScale = 1 + dp * 0.4;
+      const hScale = 1 + dp * 0.28;
+      const vScale = 1 + dp * 0.14;
 
       this.ballVel = {
         x: dirX * vHorizIdeal * hScale,
@@ -483,14 +483,14 @@ export class BasketballSportModule
             this.ballPos.z = cz + unz * minRimDist;
             const vn = this.ballVel.x * unx + this.ballVel.y * uny + this.ballVel.z * unz;
             if (vn < 0) {
-              const e = 0.62;
+              const e = 0.55;
               // Decompose velocity into normal + tangential for realistic rim spin/bounce damping
               const tx = this.ballVel.x - vn * unx;
               const ty = this.ballVel.y - vn * uny;
               const tz = this.ballVel.z - vn * unz;
-              this.ballVel.x = tx * 0.88 - vn * e * unx;
-              this.ballVel.y = ty * 0.88 - vn * e * uny;
-              this.ballVel.z = tz * 0.88 - vn * e * unz;
+              this.ballVel.x = tx * 0.86 - vn * e * unx;
+              this.ballVel.y = ty * 0.86 - vn * e * uny;
+              this.ballVel.z = tz * 0.86 - vn * e * unz;
             }
             this.hitRim = true;
             if (this.rimSoundCooldown <= 0 && playerId) {
@@ -504,7 +504,7 @@ export class BasketballSportModule
       // 3. Scoring cylinder check (ball falling cleanly downward through hoop plane!)
       if (!this.scored && prevY >= hoopY && this.ballPos.y < hoopY && this.ballVel.y < 0) {
         const rDist = Math.hypot(this.ballPos.x - hoopX, this.ballPos.z - hoopZ);
-        if (rDist <= rRim - 0.02) {
+        if (rDist <= rRim - 0.015) {
           this.scored = true;
           this.ballVel.x *= 0.22;
           this.ballVel.z *= 0.22;

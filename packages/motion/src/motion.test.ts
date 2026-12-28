@@ -657,6 +657,85 @@ describe('HoldToShootEngine', () => {
     expect(stale.dropped).toBe(true);
     expect(stale.fumbled).toBe(true);
   });
+
+  it('compresses natural wrist flicks into the sweet spot and decays early windup spikes', () => {
+    const runFlick = (gyroBeta: number, accelY: number) => {
+      const e = new HoldToShootEngine({ platform: 'android', rotationRateOrder: 'chromium-xyz' });
+      e.processRawSample({
+        timestampMs: 0,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+        holdButton: true,
+      });
+      e.processRawSample({
+        timestampMs: 40,
+        accelIncludingGravity: { x: 0, y: 9.81 + accelY, z: 0 },
+        rotationRateDegPerSec: { alpha: gyroBeta, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 100, beta: 35, gamma: 0 },
+        holdButton: true,
+      });
+      return e.processRawSample({
+        timestampMs: 60,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 100, beta: 40, gamma: 0 },
+        holdButton: false,
+      }).shot!;
+    };
+
+    // Natural medium wrist flick -> comfortable sweet spot
+    const medium = runFlick(260, 10);
+    expect(medium.power).toBeGreaterThanOrEqual(0.68);
+    expect(medium.power).toBeLessThanOrEqual(0.79);
+
+    // Hard flick -> stronger than medium, without prematurely clamping at 1.0
+    const hard = runFlick(620, 23);
+    expect(hard.power).toBeGreaterThan(0.84);
+    expect(hard.power).toBeLessThan(1.0);
+
+    // Early windup jerk decays over 360ms before gentle release flick
+    const decayed = new HoldToShootEngine({ platform: 'android', rotationRateOrder: 'chromium-xyz' });
+    decayed.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 20, gamma: 0 },
+      holdButton: true,
+    });
+    decayed.processRawSample({
+      timestampMs: 60,
+      accelIncludingGravity: { x: 0, y: 28, z: 0 },
+      rotationRateDegPerSec: { alpha: 550, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 0, gamma: 0 },
+      holdButton: true,
+    });
+    for (let t = 80; t <= 400; t += 20) {
+      decayed.processRawSample({
+        timestampMs: t,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 100, beta: 10, gamma: 0 },
+        holdButton: true,
+      });
+    }
+    decayed.processRawSample({
+      timestampMs: 420,
+      accelIncludingGravity: { x: 0, y: 17.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 210, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 38, gamma: 0 },
+      holdButton: true,
+    });
+    const rel = decayed.processRawSample({
+      timestampMs: 440,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 100, beta: 42, gamma: 0 },
+      holdButton: false,
+    });
+    expect(rel.shot).not.toBeNull();
+    expect(rel.shot!.power).toBeLessThan(0.78);
+  });
 });
 
 describe('ChambaraDuelEngine', () => {
