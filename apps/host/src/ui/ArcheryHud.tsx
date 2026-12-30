@@ -45,15 +45,41 @@ export function ArcheryHud(props: ArcheryHudProps) {
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            <span
-              class={`px-3 py-1 rounded-full border text-xs font-black tracking-wide ${
-                Math.abs(snapshot.windX) < 0.2
-                  ? 'bg-slate-950/75 border-slate-500/40 text-slate-200'
-                  : 'bg-amber-950/85 border-amber-400/60 text-amber-200'
-              }`}
-            >
-              💨 {Math.abs(snapshot.windX).toFixed(1)} m/s {snapshot.windLabel}
-            </span>
+            {(() => {
+              const spd = snapshot.windSpeed ?? Math.hypot(snapshot.windX, snapshot.windY ?? 0);
+              const wy = snapshot.windY ?? 0;
+              const angleDeg = spd < 0.2 ? 0 : (Math.atan2(-wy, snapshot.windX) * 180) / Math.PI;
+              const calm = spd < 0.35;
+              return (
+                <div
+                  class={`flex items-center gap-2 pl-2 pr-3 py-1 rounded-full border text-xs font-black tracking-wide ${
+                    calm
+                      ? 'bg-slate-950/88 border-slate-500/40 text-slate-200'
+                      : 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                  }`}
+                >
+                  <svg viewBox="0 0 32 32" class="w-7 h-7 shrink-0">
+                    <circle cx="16" cy="16" r="14" fill="rgba(15,23,42,0.85)" stroke={calm ? '#64748b' : '#facc15'} stroke-width="2" />
+                    <line x1="16" y1="3" x2="16" y2="6" stroke="#94a3b8" stroke-width="1.4" />
+                    <line x1="16" y1="26" x2="16" y2="29" stroke="#94a3b8" stroke-width="1.4" />
+                    <line x1="3" y1="16" x2="6" y2="16" stroke="#94a3b8" stroke-width="1.4" />
+                    <line x1="26" y1="16" x2="29" y2="16" stroke="#94a3b8" stroke-width="1.4" />
+                    {calm ? (
+                      <circle cx="16" cy="16" r="3.5" fill="#94a3b8" />
+                    ) : (
+                      <g transform={`translate(16,16) rotate(${angleDeg})`}>
+                        <line x1="-8" y1="0" x2="5" y2="0" stroke="#fde047" stroke-width="2.8" stroke-linecap="round" />
+                        <polygon points="10,0 2,-5 3.5,0 2,5" fill="#facc15" />
+                      </g>
+                    )}
+                  </svg>
+                  <div class="leading-tight">
+                    <div class="text-[11px] font-black font-mono text-white">{spd.toFixed(1)} m/s</div>
+                    <div class="text-[9px] font-black uppercase tracking-wider opacity-90">{snapshot.windLabel.replace(/\s*[→↗↑↖←↙↓↘]/g, '')}</div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div class="flex items-center gap-2 pointer-events-auto">

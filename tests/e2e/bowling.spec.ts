@@ -1286,10 +1286,16 @@ test('Archery: Royal Orchard Festival, wind & 10-ring scoring, briefing, < 35 DC
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-archery-aiming.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-archery.png') });
 
-  // Fire Bullseye X from controller!
-  await ctrl1Page.evaluate(() => {
-    (window as unknown as Record<string, { simulateArrowShot: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateArrowShot({ aimX: 0, aimY: 0, drawPower: 0.85 });
+  // Fire Bullseye X from controller compensating for the live 2D diagonal wind gust!
+  const aimComp = await hostPage.evaluate(() => {
+    const as = (window as unknown as Record<string, { getArcherySnapshot: () => { distanceM: number; windX: number; windY: number } }>)['__AIRSPORTS_DEBUG__']!.getArcherySnapshot();
+    const df = as.distanceM / 20;
+    const scale = df * df * 0.095;
+    return { aimX: -as.windX * scale, aimY: -as.windY * scale };
   });
+  await ctrl1Page.evaluate((comp) => {
+    (window as unknown as Record<string, { simulateArrowShot: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateArrowShot({ aimX: comp.aimX, aimY: comp.aimY, drawPower: 0.85 });
+  }, aimComp);
   await hostPage.waitForFunction(() => {
     const as = (window as unknown as Record<string, { getArcherySnapshot: () => { stuckArrows: unknown[]; players: Array<{ totalScore: number; xCount: number }> } }>)['__AIRSPORTS_DEBUG__']!.getArcherySnapshot();
     return as.stuckArrows.length === 1 && as.players[0]!.totalScore === 10 && as.players[0]!.xCount === 1;

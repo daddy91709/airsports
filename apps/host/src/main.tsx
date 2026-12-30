@@ -3667,7 +3667,7 @@ async function bootstrap(): Promise<void> {
       }
       archeryScene.update(aSnap, dt);
       broadcastActiveTurnState();
-      const liveSig = `archery|${hudState.mode}|${aSnap.phase}|${aSnap.round}|${aSnap.arrowInTurn}|${aSnap.activePlayerIndex}|${Math.round(aSnap.drawPreview * 100)}|${aSnap.windLabel}|${aSnap.lastCallout ?? ''}|${aSnap.players.map((p) => p.totalScore).join(',')}`;
+      const liveSig = `archery|${hudState.mode}|${aSnap.phase}|${aSnap.round}|${aSnap.arrowInTurn}|${aSnap.activePlayerIndex}|${Math.round(aSnap.drawPreview * 100)}|${aSnap.windX.toFixed(1)}:${aSnap.windY.toFixed(1)}:${aSnap.windLabel}|${aSnap.lastCallout ?? ''}|${aSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, archeryScene.getTelemetry(), liveSig);
       requestAnimationFrame(tick);
       return;

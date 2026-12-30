@@ -40,6 +40,7 @@ const ORCHARD_NPCS: readonly OrchardNpcSpec[] = [
 
 const TOTAL_CHARS = 1 + ORCHARD_NPCS.length; // 8 total
 const PARTICLE_COUNT = 80;
+const WIND_STREAK_COUNT = 18;
 
 /**
  * Stylized 3D Archery scene set at "Royal Orchard Festival Grounds".
@@ -76,6 +77,10 @@ export class ArcheryScene {
   private particlePositions: Float32Array;
   private particles: Array<{ x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }> = [];
   private particlesActive = false;
+
+  private windStreaks: THREE.LineSegments;
+  private windStreakPos: Float32Array;
+  private windStreakAnchors: Array<{ x: number; y: number; z: number; len: number; speedMul: number }> = [];
 
   private clock = 0;
   private cheerTimer = 0;
@@ -235,6 +240,26 @@ export class ArcheryScene {
     );
     this.particlesPoints.visible = false;
     this.scene.add(this.particlesPoints);
+
+    // 7. Diagonal 3D wind wisps (+1 draw call)
+    this.windStreakPos = new Float32Array(WIND_STREAK_COUNT * 2 * 3);
+    for (let i = 0; i < WIND_STREAK_COUNT; i++) {
+      this.windStreakAnchors.push({
+        x: (Math.random() - 0.5) * 6.5,
+        y: 0.55 + Math.random() * 2.8,
+        z: -2.0 - Math.random() * 14.0,
+        len: 0.35 + Math.random() * 0.45,
+        speedMul: 0.75 + Math.random() * 0.55,
+      });
+    }
+    const wGeo = new THREE.BufferGeometry();
+    wGeo.setAttribute('position', new THREE.BufferAttribute(this.windStreakPos, 3));
+    this.windStreaks = new THREE.LineSegments(
+      wGeo,
+      new THREE.LineBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.42 }),
+    );
+    this.windStreaks.frustumCulled = false;
+    this.scene.add(this.windStreaks);
   }
 
   public setLeaderPlayerId(id: string | null): void {
@@ -294,13 +319,43 @@ export class ArcheryScene {
     const targetZ = -snap.distanceM;
     this.targetMesh.position.set(0, 0, targetZ);
 
-    // Wind flags flutter smoothly in windX direction & speed!
-    const windMag = Math.abs(snap.windX);
+    // Wind flags flutter & tilt diagonally along (windX, windY)!
+    const windSpeed = Math.hypot(snap.windX, snap.windY);
     const windDir = snap.windX >= 0 ? 0 : Math.PI;
+    const tiltZ = Math.atan2(snap.windY, Math.max(0.45, Math.abs(snap.windX))) * 0.65;
     this.envBuild.bannerGroup.children.forEach((flag, idx) => {
-      flag.rotation.y = windDir + Math.sin(this.clock * (2.5 + windMag * 2.2) + idx) * (0.14 + windMag * 0.05);
-      flag.scale.x = 0.65 + Math.min(0.85, windMag * 0.22);
+      flag.rotation.y = windDir + Math.sin(this.clock * (2.5 + windSpeed * 1.9) + idx) * (0.14 + windSpeed * 0.045);
+      flag.rotation.z = tiltZ * (snap.windX >= 0 ? 1 : -1);
+      flag.scale.x = 0.65 + Math.min(0.95, windSpeed * 0.22);
     });
+
+    // Update drifting diagonal 3D wind wisps
+    if (windSpeed > 0.25) {
+      this.windStreaks.visible = true;
+      const nx = snap.windX / windSpeed;
+      const ny = snap.windY / windSpeed;
+      for (let i = 0; i < WIND_STREAK_COUNT; i++) {
+        const s = this.windStreakAnchors[i]!;
+        const drift = dt * (0.9 + windSpeed * 0.85) * s.speedMul;
+        s.x += nx * drift;
+        s.y += ny * drift;
+        if (s.x > 3.5) s.x -= 7.0;
+        if (s.x < -3.5) s.x += 7.0;
+        if (s.y > 3.6) s.y -= 3.1;
+        if (s.y < 0.45) s.y += 3.1;
+        const streakLen = s.len * (0.55 + Math.min(1.6, windSpeed * 0.28));
+        const base = i * 6;
+        this.windStreakPos[base] = s.x;
+        this.windStreakPos[base + 1] = s.y;
+        this.windStreakPos[base + 2] = s.z;
+        this.windStreakPos[base + 3] = s.x + nx * streakLen;
+        this.windStreakPos[base + 4] = s.y + ny * streakLen;
+        this.windStreakPos[base + 5] = s.z;
+      }
+      this.windStreaks.geometry.attributes['position']!.needsUpdate = true;
+    } else {
+      this.windStreaks.visible = false;
+    }
 
     // Crosshair reticle projected onto target face
     this.aimReticle.visible = snap.phase === 'aiming';
@@ -500,5 +555,7 @@ export class ArcheryScene {
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
+    this.windStreaks.geometry.dispose();
+    (this.windStreaks.material as THREE.Material).dispose();
   }
 }

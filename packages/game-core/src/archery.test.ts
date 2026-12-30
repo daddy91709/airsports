@@ -18,10 +18,11 @@ describe('Archery scoring & Royal Orchard module', () => {
     expect(scoreArcheryHit(0.65, 0).ringColor).toBe('miss');
   });
 
-  it('applies crosswind drift and low-draw gravity drop predictably', () => {
+  it('applies 2D diagonal crosswind drift and low-draw gravity drop predictably', () => {
     const calm = computeArrowLanding(
       { aimX: 0, aimY: 0, drawPower: 0.85, stability: 1, source: 'keyboard', clientTimestampMs: 0 },
       20,
+      0,
       0,
     );
     expect(calm.x).toBeCloseTo(0, 3);
@@ -31,18 +32,30 @@ describe('Archery scoring & Royal Orchard module', () => {
       { aimX: 0, aimY: 0, drawPower: 0.85, stability: 1, source: 'keyboard', clientTimestampMs: 0 },
       20,
       4.0,
+      0,
     );
     expect(windy.x).toBeGreaterThan(0.25);
+    expect(windy.y).toBeCloseTo(0, 3);
+
+    const diag = computeArrowLanding(
+      { aimX: 0, aimY: 0, drawPower: 0.85, stability: 1, source: 'keyboard', clientTimestampMs: 0 },
+      20,
+      -3.0,
+      2.5,
+    );
+    expect(diag.x).toBeLessThan(-0.2);
+    expect(diag.y).toBeGreaterThan(0.2);
 
     const underDraw = computeArrowLanding(
       { aimX: 0, aimY: 0, drawPower: 0.35, stability: 1, source: 'keyboard', clientTimestampMs: 0 },
       20,
       0,
+      0,
     );
     expect(underDraw.y).toBeLessThan(-0.15);
   });
 
-  it('fires 3 arrows per turn, tracks PERFECT 30!, and rotates to player 2', async () => {
+  it('generates randomized changing diagonal gusts per arrow and tracks PERFECT 30! when compensated', async () => {
     const arch = new ArcherySportModule();
     await arch.init({
       players: [
@@ -51,14 +64,18 @@ describe('Archery scoring & Royal Orchard module', () => {
       ],
     });
     expect(arch.getSnapshot().distanceM).toBe(12);
-    expect(arch.getSnapshot().windX).toBe(0);
 
+    const seenWinds: string[] = [];
     for (let a = 0; a < 3; a++) {
+      const s0 = arch.getSnapshot();
+      seenWinds.push(`${s0.windX},${s0.windY}`);
+      const distFactor = s0.distanceM / 20;
+      const driftScale = distFactor * distFactor * 0.095;
       arch.applyInput({
         type: 'ARCHERY_RELEASE',
         release: {
-          aimX: 0,
-          aimY: 0,
+          aimX: -s0.windX * driftScale,
+          aimY: -s0.windY * driftScale,
           drawPower: 0.85,
           stability: 1,
           source: 'keyboard',
@@ -68,10 +85,15 @@ describe('Archery scoring & Royal Orchard module', () => {
       for (let s = 0; s < 120; s++) arch.step(1 / 60);
     }
 
+    // Wind shifts between consecutive arrows within the turn
+    expect(new Set(seenWinds).size).toBeGreaterThanOrEqual(2);
     const snap = arch.getSnapshot();
     expect(snap.activePlayerIndex).toBe(1);
     expect(snap.players[0]!.totalScore).toBe(30);
     expect(snap.players[0]!.xCount).toBe(3);
+
+    // Next player in the same round faces the exact same fair gust sequence starting from arrow 1
+    expect(`${snap.windX},${snap.windY}`).toBe(seenWinds[0]);
     arch.dispose();
   });
 });

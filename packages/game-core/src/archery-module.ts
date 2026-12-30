@@ -24,16 +24,112 @@ export interface ArcheryRoundCondition {
   round: number;
   distanceM: number;
   windX: number; // m/s (+ right, - left)
+  windY: number; // m/s (+ updraft, - downdraft)
+  windSpeed: number; // m/s magnitude
   windLabel: string;
 }
 
-/** Deterministic per-round distance & wind so every player faces identical conditions. */
+const ARCHERY_ROUND_DISTANCES = [12, 16, 20, 24] as const;
+
+const EIGHT_WAY_ARROWS = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'] as const;
+
+function formatWindLabel(windX: number, windY: number): string {
+  const speed = Math.hypot(windX, windY);
+  if (speed < 0.35) return 'CALM';
+  const angle = Math.atan2(windY, windX); // 0=+X right, +PI/2=+Y up
+  const sector = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
+  const arrow = EIGHT_WAY_ARROWS[sector]!;
+  const tier =
+    speed >= 4.4 ? 'GALE' : speed >= 3.2 ? 'STRONG' : speed >= 2.0 ? 'GUST' : 'BREEZE';
+  return `${tier} ${arrow}`;
+}
+
+function makeWindCondition(round: number, distanceM: number, windX: number, windY: number): ArcheryRoundCondition {
+  const wx = Number(clamp(windX, -5.0, 5.0).toFixed(1));
+  const wy = Number(clamp(windY, -5.0, 5.0).toFixed(1));
+  return {
+    round,
+    distanceM,
+    windX: wx,
+    windY: wy,
+    windSpeed: Number(Math.hypot(wx, wy).toFixed(1)),
+    windLabel: formatWindLabel(wx, wy),
+  };
+}
+
+/** Fallback round metadata (actual matches generate fresh randomized per-arrow diagonal gusts). */
 export const ARCHERY_ROUND_CONDITIONS: readonly ArcheryRoundCondition[] = [
-  { round: 1, distanceM: 12, windX: 0.0, windLabel: 'CALM' },
-  { round: 2, distanceM: 16, windX: 1.6, windLabel: 'BREEZE →' },
-  { round: 3, distanceM: 20, windX: -2.9, windLabel: '← GUST' },
-  { round: 4, distanceM: 24, windX: 4.1, windLabel: 'STRONG →' },
+  makeWindCondition(1, 12, 0.0, 0.0),
+  makeWindCondition(2, 16, 1.6, 0.9),
+  makeWindCondition(3, 20, -2.5, -1.6),
+  makeWindCondition(4, 24, 3.3, 2.2),
 ] as const;
+
+/**
+ * Generates a fresh 4-round x 3-arrow randomized diagonal wind schedule per match.
+ * Every player in the same match faces identical conditions on `(round, arrowInTurn)` for fairness.
+ * Consecutive arrows shift direction by at least >= 50° and ~70% are diagonal updrafts/downdrafts.
+ */
+function generateMatchWinds(): ArcheryRoundCondition[][] {
+  const ranges: ReadonlyArray<readonly [number, number]> = [
+    [0.9, 2.2],
+    [1.8, 3.5],
+    [2.8, 4.8],
+    [3.6, 5.4],
+  ];
+  const diagSectors: ReadonlyArray<readonly [number, number]> = [
+    [25, 65],
+    [115, 155],
+    [-65, -25],
+    [-155, -115],
+  ];
+
+  const schedule: ArcheryRoundCondition[][] = [];
+  let prevAngle: number | null = null;
+
+  for (let r = 0; r < ARCHERY_CONSTANTS.MAX_ROUNDS; r++) {
+    const distanceM = ARCHERY_ROUND_DISTANCES[r] ?? 24;
+    const [minSpd, maxSpd] = ranges[r] ?? [3.0, 5.0];
+    const arrows: ArcheryRoundCondition[] = [];
+
+    for (let a = 0; a < ARCHERY_CONSTANTS.ARROWS_PER_TURN; a++) {
+      let angleRad = 0;
+      for (let attempt = 0; attempt < 16; attempt++) {
+        let deg: number;
+        if (Math.random() < 0.72) {
+          const [lo, hi] = diagSectors[Math.floor(Math.random() * diagSectors.length)]!;
+          deg = lo + Math.random() * (hi - lo);
+        } else {
+          deg = Math.random() * 360 - 180;
+        }
+        const cand = (deg * Math.PI) / 180;
+        if (prevAngle === null) {
+          angleRad = cand;
+          break;
+        }
+        let delta = Math.abs(cand - prevAngle);
+        while (delta > Math.PI) delta = Math.abs(delta - Math.PI * 2);
+        if (delta >= (50 * Math.PI) / 180) {
+          angleRad = cand;
+          break;
+        }
+        angleRad = cand;
+      }
+      prevAngle = angleRad;
+      const spd = minSpd + Math.random() * (maxSpd - minSpd);
+      arrows.push(
+        makeWindCondition(
+          r + 1,
+          distanceM,
+          Math.cos(angleRad) * spd,
+          Math.sin(angleRad) * spd,
+        ),
+      );
+    }
+    schedule.push(arrows);
+  }
+  return schedule;
+}
 
 export interface ArcheryArrowHit {
   x: number; // target face local X (m)
@@ -74,21 +170,24 @@ export function scoreArcheryHit(x: number, y: number): ArcheryArrowHit {
   };
 }
 
-/** Computes realistic arrow impact accounting for wind drift & bow draw drop. */
+/** Computes realistic arrow impact accounting for 2D diagonal wind drift & bow draw drop. */
 export function computeArrowLanding(
   release: ArcheryReleasePayload,
   distanceM: number,
   windX: number,
+  windY = 0,
 ): { x: number; y: number } {
   // Ideal drawPower is ~0.85; lower draw produces graceful gravity drop
   const powerDelta = 0.85 - release.drawPower;
   const dropY = powerDelta * (distanceM / 18) * 0.42;
-  // Wind drift scales with distance squared
+  // 2D wind drift scales with distance squared
   const distFactor = distanceM / 20;
-  const windDriftX = windX * distFactor * distFactor * 0.085;
+  const driftScale = distFactor * distFactor * 0.095;
+  const windDriftX = windX * driftScale;
+  const windDriftY = windY * driftScale;
   return {
     x: clamp(release.aimX + windDriftX, -1.1, 1.1),
-    y: clamp(release.aimY - dropY, -1.1, 1.1),
+    y: clamp(release.aimY + windDriftY - dropY, -1.1, 1.1),
   };
 }
 
@@ -131,6 +230,8 @@ export interface ArcherySnapshot {
   maxRounds: number;
   distanceM: number;
   windX: number;
+  windY: number;
+  windSpeed: number;
   windLabel: string;
   arrowInTurn: number; // 1..3
   activePlayerIndex: number;
@@ -194,9 +295,12 @@ export class ArcherySportModule
   private flyingStart: { x: number; y: number; z: number } = { x: 0, y: ARCHERY_CONSTANTS.RELEASE_Y, z: ARCHERY_CONSTANTS.SHOOTER_Z };
   private flyingEnd: { x: number; y: number; z: number } = { x: 0, y: ARCHERY_CONSTANTS.TARGET_CENTER_Y, z: -12 };
   private flyingPos: { x: number; y: number; z: number } = { x: 0, y: ARCHERY_CONSTANTS.RELEASE_Y, z: ARCHERY_CONSTANTS.SHOOTER_Z };
+  private flyingDriftX = 0;
+  private flyingDriftY = 0;
   private flyingPitch = 0;
   private flyingYaw = 0;
   private flyingColor: ThemeColorId = 'sky';
+  private matchWinds: ArcheryRoundCondition[][] = generateMatchWinds();
   private events: ArcheryEvent[] = [];
 
   public async init(config?: ArcheryConfig): Promise<void> {
@@ -229,6 +333,7 @@ export class ArcherySportModule
     this.pendingHit = null;
     this.lastHit = null;
     this.lastCallout = null;
+    this.matchWinds = generateMatchWinds();
     this.events = [];
   }
 
@@ -244,9 +349,14 @@ export class ArcherySportModule
   }
 
   private getRoundCond(): ArcheryRoundCondition {
-    return ARCHERY_ROUND_CONDITIONS[
-      Math.min(ARCHERY_ROUND_CONDITIONS.length - 1, Math.max(0, this.round - 1))
-    ]!;
+    const roundRow = this.matchWinds[Math.min(this.matchWinds.length - 1, Math.max(0, this.round - 1))];
+    const arrowCond = roundRow?.[Math.min(roundRow.length - 1, Math.max(0, this.arrowInTurn - 1))];
+    return (
+      arrowCond ??
+      ARCHERY_ROUND_CONDITIONS[
+        Math.min(ARCHERY_ROUND_CONDITIONS.length - 1, Math.max(0, this.round - 1))
+      ]!
+    );
   }
 
   public applyInput(input: ArcheryInput): void {
@@ -269,9 +379,14 @@ export class ArcherySportModule
       if (!active) return;
 
       const cond = this.getRoundCond();
-      const landing = computeArrowLanding(input.release, cond.distanceM, cond.windX);
+      const landing = computeArrowLanding(input.release, cond.distanceM, cond.windX, cond.windY);
       const hit = scoreArcheryHit(landing.x, landing.y);
       this.pendingHit = hit;
+
+      const distFactor = cond.distanceM / 20;
+      const driftScale = distFactor * distFactor * 0.095;
+      this.flyingDriftX = cond.windX * driftScale;
+      this.flyingDriftY = cond.windY * driftScale;
 
       this.flyingStart = {
         x: 0.06,
@@ -312,10 +427,14 @@ export class ArcherySportModule
       const t = clamp(this.phaseTimer / this.flightDuration, 0, 1);
       const cond = this.getRoundCond();
       const arcH = 0.24 + (cond.distanceM / 24) * 0.42;
-      const nextX = this.flyingStart.x + (this.flyingEnd.x - this.flyingStart.x) * t;
+      const nextX =
+        this.flyingStart.x +
+        (this.flyingEnd.x - this.flyingDriftX - this.flyingStart.x) * t +
+        this.flyingDriftX * t * t;
       const nextY =
         this.flyingStart.y +
-        (this.flyingEnd.y - this.flyingStart.y) * t +
+        (this.flyingEnd.y - this.flyingDriftY - this.flyingStart.y) * t +
+        this.flyingDriftY * t * t +
         Math.sin(t * Math.PI) * arcH;
       const nextZ = this.flyingStart.z + (this.flyingEnd.z - this.flyingStart.z) * t;
 
@@ -435,6 +554,8 @@ export class ArcherySportModule
       maxRounds: ARCHERY_CONSTANTS.MAX_ROUNDS,
       distanceM: cond.distanceM,
       windX: cond.windX,
+      windY: cond.windY,
+      windSpeed: cond.windSpeed,
       windLabel: cond.windLabel,
       arrowInTurn: this.arrowInTurn,
       activePlayerIndex: this.activePlayerIndex,
