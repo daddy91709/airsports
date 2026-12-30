@@ -8,6 +8,79 @@ import { type DogfightEnvBuild, buildDogfightEnvironment } from './dogfightEnvir
 
 const BALLOON_COLORS = ['#f43f5e', '#facc15', '#34d399'];
 
+function createPropellerGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const pushTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  };
+  const pushQuad = (
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    d: [number, number, number],
+  ) => {
+    pushTri(a, b, c);
+    pushTri(a, c, d);
+  };
+  const loft = (rings: Array<Array<[number, number, number]>>) => {
+    const n = rings[0]!.length;
+    for (let r = 0; r < rings.length - 1; r++) {
+      const a = rings[r]!;
+      const b = rings[r + 1]!;
+      for (let i = 0; i < n; i++) {
+        const ni = (i + 1) % n;
+        pushQuad(a[i]!, a[ni]!, b[ni]!, b[i]!);
+      }
+    }
+    // Caps
+    const first = rings[0]!;
+    for (let i = 1; i < n - 1; i++) pushTri(first[0]!, first[i + 1]!, first[i]!);
+    const last = rings[rings.length - 1]!;
+    for (let i = 1; i < n - 1; i++) pushTri(last[0]!, last[i]!, last[i + 1]!);
+  };
+
+  // Two sleek tapered blades along X with subtle pitch angle
+  const stations: Array<[number, number, number, number]> = [
+    [0.06, 0.065, 0.036, 0.28],
+    [0.26, 0.105, 0.030, 0.26],
+    [0.56, 0.118, 0.024, 0.20],
+    [0.78, 0.088, 0.018, 0.14],
+    [0.88, 0.038, 0.012, 0.10],
+  ];
+  for (const sgn of [-1, 1]) {
+    const rings: Array<Array<[number, number, number]>> = [];
+    for (const [x, hw, ht, twist] of stations) {
+      const ct = Math.cos(twist * sgn);
+      const st = Math.sin(twist * sgn);
+      const rot = (dy: number, dz: number): [number, number, number] => [
+        sgn * x,
+        dy * ct - dz * st,
+        dy * st + dz * ct,
+      ];
+      rings.push([rot(-hw, -ht), rot(hw, -ht), rot(hw, ht), rot(-hw, ht)]);
+    }
+    loft(sgn > 0 ? rings : rings.reverse());
+  }
+
+  // Octagonal center boss
+  const bossSegs = 8;
+  const br = 0.095;
+  const bz = 0.05;
+  const r0: Array<[number, number, number]> = [];
+  const r1: Array<[number, number, number]> = [];
+  for (let i = 0; i < bossSegs; i++) {
+    const ang = (i / bossSegs) * Math.PI * 2;
+    r0.push([Math.cos(ang) * br, Math.sin(ang) * br, -bz]);
+    r1.push([Math.cos(ang) * br, Math.sin(ang) * br, bz]);
+  }
+  loft([r0, r1]);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface PlaneVisual {
   root: THREE.Group;
   body: THREE.Mesh;
@@ -37,7 +110,7 @@ export class DogfightScene {
   private readonly pilotMat: THREE.MeshStandardMaterial;
   private readonly balloonGeo: THREE.SphereGeometry;
   private readonly shieldGeo: THREE.SphereGeometry;
-  private readonly propGeo: THREE.BoxGeometry;
+  private readonly propGeo: THREE.BufferGeometry;
 
   private clock = 0;
   private camInitialized = false;
@@ -75,7 +148,7 @@ export class DogfightScene {
     this.pilotMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 });
     this.balloonGeo = new THREE.SphereGeometry(0.40, 12, 10);
     this.shieldGeo = new THREE.SphereGeometry(3.8, 14, 10);
-    this.propGeo = new THREE.BoxGeometry(1.65, 0.16, 0.08);
+    this.propGeo = createPropellerGeometry();
     const fbPlaneGeo = new THREE.BoxGeometry(3.1, 0.75, 2.8);
 
     const mkPlane = (): PlaneVisual => {
@@ -93,7 +166,7 @@ export class DogfightScene {
         this.propGeo,
         new THREE.MeshBasicMaterial({ color: '#1e293b' }),
       );
-      prop.position.set(0, 0, -1.72);
+      prop.position.set(0, 0, -1.70);
       root.add(prop);
 
       const pilot = new THREE.Mesh(charCache.getGeometries().pizza, this.pilotMat);
