@@ -251,6 +251,73 @@ export function ChannelPreviewArt({ id }: { id: MinigameId }) {
           <ellipse cx="146" cy="96" rx="16" ry="8" fill="#fb7185" stroke="#f8fafc" stroke-width="2.5" />
         </svg>
       );
+    case 'cornhole':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          <rect x="0" y="0" width="240" height="58" fill="#1e3a5f" />
+          <rect x="0" y="58" width="240" height="62" fill="#15803d" />
+          {/* Warm string lights */}
+          <path d="M0 24 Q60 36 120 22 T240 26" fill="none" stroke="#cbd5e1" stroke-width="1.6" />
+          <circle cx="42" cy="29" r="4.5" fill="#fde047" />
+          <circle cx="96" cy="26" r="4.5" fill="#fbbf24" />
+          <circle cx="152" cy="22" r="4.5" fill="#fde047" />
+          <circle cx="206" cy="26" r="4.5" fill="#fbbf24" />
+          {/* Sloped wooden board */}
+          <polygon points="88,42 152,42 178,108 62,108" fill="#d97706" stroke="#fef3c7" stroke-width="3" />
+          <ellipse cx="120" cy="60" rx="16" ry="9" fill="#0f172a" stroke="#fef3c7" stroke-width="2.5" />
+          {/* Resting + flying beanbags */}
+          <rect x="86" y="82" width="22" height="14" rx="5" fill="#fb7185" stroke="#ffffff" stroke-width="2" />
+          <path d="M40 94 Q78 24 120 56" fill="none" stroke="#e0f2fe" stroke-width="2.5" stroke-dasharray="5 4" />
+          <rect x="64" y="42" width="22" height="14" rx="5" transform="rotate(-22 75 49)" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
+        </svg>
+      );
+    case 'dogfight':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          <rect x="0" y="0" width="240" height="72" fill="#0ea5e9" />
+          <rect x="0" y="72" width="240" height="48" fill="#0369a1" />
+          {/* Tropical island & volcano */}
+          <ellipse cx="126" cy="86" rx="76" ry="18" fill="#fde68a" />
+          <polygon points="86,82 126,46 168,82" fill="#16a34a" />
+          <polygon points="116,55 126,46 138,55" fill="#78350f" />
+          {/* Clouds */}
+          <ellipse cx="42" cy="26" rx="22" ry="9" fill="#ffffff" opacity="0.88" />
+          <ellipse cx="204" cy="28" rx="18" ry="8" fill="#ffffff" opacity="0.88" />
+          {/* Biplane */}
+          <rect x="92" y="46" width="44" height="12" rx="6" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
+          <rect x="104" y="34" width="22" height="6" rx="2" fill="#f8fafc" />
+          <rect x="102" y="57" width="24" height="5" rx="2" fill="#e2e8f0" />
+          <polygon points="88,46 98,38 98,54" fill="#f43f5e" />
+          {/* Trailing balloons */}
+          <line x1="92" y1="52" x2="62" y2="42" stroke="#f8fafc" stroke-width="1.5" />
+          <line x1="92" y1="52" x2="48" y2="56" stroke="#f8fafc" stroke-width="1.5" />
+          <circle cx="58" cy="40" r="8" fill="#f43f5e" stroke="#ffffff" stroke-width="1.8" />
+          <circle cx="42" cy="57" r="8" fill="#facc15" stroke="#ffffff" stroke-width="1.8" />
+          <circle cx="70" cy="60" r="7" fill="#34d399" stroke="#ffffff" stroke-width="1.8" />
+          {/* Target ring */}
+          <circle cx="176" cy="48" r="14" fill="none" stroke="#fef08a" stroke-width="2.5" stroke-dasharray="6 4" />
+        </svg>
+      );
+    case 'chefflip':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          <rect x="0" y="0" width="240" height="84" fill="#fef3c7" />
+          <rect x="0" y="84" width="240" height="36" fill="#475569" />
+          {/* Stove flame glow */}
+          <ellipse cx="110" cy="86" rx="34" ry="7" fill="#f97316" />
+          {/* Frying pan */}
+          <rect x="64" y="68" width="88" height="16" rx="6" fill="#334155" stroke="#cbd5e1" stroke-width="2.5" />
+          <rect x="148" y="66" width="52" height="9" rx="4" transform="rotate(-12 174 70)" fill="#92400e" />
+          {/* Flipping golden pancake & motion arcs */}
+          <ellipse cx="108" cy="34" rx="28" ry="10" transform="rotate(-18 108 34)" fill="#f59e0b" stroke="#fde68a" stroke-width="3" />
+          <path d="M76 58 Q74 36 86 24" fill="none" stroke="#ea580c" stroke-width="2.5" stroke-dasharray="4 3" />
+          <path d="M138 22 Q148 40 140 58" fill="none" stroke="#ea580c" stroke-width="2.5" stroke-dasharray="4 3" />
+          {/* Sparkles */}
+          <circle cx="64" cy="28" r="4" fill="#facc15" />
+          <circle cx="156" cy="24" r="3.5" fill="#fb7185" />
+          <circle cx="176" cy="40" r="3" fill="#facc15" />
+        </svg>
+      );
   }
 }
 
@@ -480,6 +547,29 @@ export function SportMiniIcon({ id, className = 'w-3 h-3' }: { id: MinigameId; c
         <svg viewBox="0 0 20 20" class={className}>
           <ellipse cx="10" cy="11" rx="8" ry="5" fill="#9333ea" />
           <ellipse cx="10" cy="9.5" rx="5.5" ry="3" fill="#c084fc" />
+        </svg>
+      );
+    case 'cornhole':
+      return (
+        <svg viewBox="0 0 20 20" class={className}>
+          <polygon points="5,3 15,3 18,17 2,17" fill="#d97706" />
+          <circle cx="10" cy="7.5" r="2.6" fill="#0f172a" />
+          <rect x="6" y="12" width="5.5" height="3.5" rx="1.2" fill="#38bdf8" />
+        </svg>
+      );
+    case 'dogfight':
+      return (
+        <svg viewBox="0 0 20 20" class={className}>
+          <path d="M2 12 L18 7 L14 14 L8 13 L5 17 L5 13 Z" fill="#0284c7" />
+          <circle cx="4" cy="6" r="2.4" fill="#f43f5e" />
+        </svg>
+      );
+    case 'chefflip':
+      return (
+        <svg viewBox="0 0 20 20" class={className}>
+          <rect x="2" y="11" width="11" height="4" rx="2" fill="#334155" />
+          <line x1="12" y1="12.5" x2="18.5" y2="10.5" stroke="#92400e" stroke-width="2.4" stroke-linecap="round" />
+          <ellipse cx="7.5" cy="6.5" rx="5" ry="2.2" transform="rotate(-16 7.5 6.5)" fill="#f59e0b" />
         </svg>
       );
   }

@@ -9,9 +9,12 @@ import {
   BowlingSportModule,
   BoxingSportModule,
   ChambaraSportModule,
+  ChefFlipSportModule,
   ClayShootingSportModule,
+  CornholeSportModule,
   CurlingSportModule,
   DartsSportModule,
+  DogfightSportModule,
   FrisbeeSportModule,
   GolfSportModule,
   PingPongSportModule,
@@ -31,9 +34,12 @@ import {
   type BowlingSnapshot,
   type BoxingSnapshot,
   type ChambaraSnapshot,
+  type ChefFlipSnapshot,
   type ClayShootingSnapshot,
+  type CornholeSnapshot,
   type CurlingSnapshot,
   type DartsSnapshot,
+  type DogfightSnapshot,
   type FrisbeeSnapshot,
   type GolfSnapshot,
   type PingPongSnapshot,
@@ -50,7 +56,9 @@ import {
   type BowlReleasePayload,
   type ChambaraActionPayload,
   type CharacterId,
+  type ChefFlipActionPayload,
   type ClayShotPayload,
+  type CornholeTossPayload,
   type DartReleasePayload,
   type GolfPuttPayload,
   type HostMode,
@@ -222,6 +230,9 @@ async function bootstrap(): Promise<void> {
   const airhockeyGame = new AirHockeySportModule();
   const tennisGame = new TennisSportModule();
   const clayGame = new ClayShootingSportModule();
+  const cornholeGame = new CornholeSportModule();
+  const dogfightGame = new DogfightSportModule();
+  const chefflipGame = new ChefFlipSportModule();
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await archeryGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await basketballGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
@@ -235,6 +246,9 @@ async function bootstrap(): Promise<void> {
   await airhockeyGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await tennisGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await clayGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await cornholeGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await dogfightGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await chefflipGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const isLowPowerTv = detectLowPowerTvDevice();
@@ -313,7 +327,13 @@ async function bootstrap(): Promise<void> {
                               ? 'tennis'
                               : initialSportParam === 'clayshooting'
                                 ? 'clayshooting'
-                                : 'bowling';
+                                : initialSportParam === 'cornhole'
+                                  ? 'cornhole'
+                                  : initialSportParam === 'dogfight'
+                                    ? 'dogfight'
+                                    : initialSportParam === 'chefflip'
+                                      ? 'chefflip'
+                                      : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -399,6 +419,9 @@ async function bootstrap(): Promise<void> {
     airhockeySnapshot: airhockeyGame.getSnapshot(),
     tennisSnapshot: tennisGame.getSnapshot(),
     clayshootingSnapshot: clayGame.getSnapshot(),
+    cornholeSnapshot: cornholeGame.getSnapshot(),
+    dogfightSnapshot: dogfightGame.getSnapshot(),
+    chefflipSnapshot: chefflipGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -819,6 +842,15 @@ async function bootstrap(): Promise<void> {
     } else if (gameId === 'clayshooting') {
       clayGame.reset({ players: roster });
       hudState.clayshootingSnapshot = clayGame.getSnapshot();
+    } else if (gameId === 'cornhole') {
+      cornholeGame.reset({ players: roster });
+      hudState.cornholeSnapshot = cornholeGame.getSnapshot();
+    } else if (gameId === 'dogfight') {
+      dogfightGame.reset({ players: roster });
+      hudState.dogfightSnapshot = dogfightGame.getSnapshot();
+    } else if (gameId === 'chefflip') {
+      chefflipGame.reset({ players: roster });
+      hudState.chefflipSnapshot = chefflipGame.getSnapshot();
     } else if (bowlingReady) {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -966,6 +998,12 @@ async function bootstrap(): Promise<void> {
         return tennisGame.getSnapshot().phase === 'game_over';
       case 'clayshooting':
         return clayGame.getSnapshot().phase === 'game_over';
+      case 'cornhole':
+        return cornholeGame.getSnapshot().phase === 'game_over';
+      case 'dogfight':
+        return dogfightGame.getSnapshot().phase === 'game_over';
+      case 'chefflip':
+        return chefflipGame.getSnapshot().phase === 'game_over';
       default:
         return bowlingReady && game.getSnapshot().phase === 'game_over';
     }
@@ -1076,6 +1114,20 @@ async function bootstrap(): Promise<void> {
     if (hudState.activeGameId === 'clayshooting') {
       return playerId === clayGame.getSnapshot().activePlayerId;
     }
+    if (hudState.activeGameId === 'cornhole') {
+      return playerId === cornholeGame.getSnapshot().activePlayerId;
+    }
+    if (hudState.activeGameId === 'dogfight') {
+      const df = dogfightGame.getSnapshot();
+      return (
+        df.fighters.some((f) => f.playerId === playerId) ||
+        (!df.tournament && df.fighters[0].playerId === 'p1' && df.fighters[1].isAi)
+      );
+    }
+    if (hudState.activeGameId === 'chefflip') {
+      const cf = chefflipGame.getSnapshot();
+      return cf.chefs.some((c) => !c.isAi && c.playerId === playerId);
+    }
     return bowlingReady && playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -1099,7 +1151,9 @@ async function bootstrap(): Promise<void> {
                     ? frisbeeGame.getSnapshot().activePlayerId
                     : hudState.activeGameId === 'shuffleboard'
                       ? shuffleboardGame.getSnapshot().activePlayerId
-                      : bowlingReady
+                      : hudState.activeGameId === 'cornhole'
+                        ? cornholeGame.getSnapshot().activePlayerId
+                        : bowlingReady
                         ? game.getSnapshot().activePlayerId
                         : '';
     if (hudState.connectedPlayers.some((p) => p.playerId === activeId && p.connected)) {
@@ -1107,6 +1161,85 @@ async function bootstrap(): Promise<void> {
     } else {
       transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     }
+  };
+
+  const pushCornholeTurnStateToPeer = (playerId: string, chSnap: CornholeSnapshot) => {
+    const active = chSnap.players[chSnap.activePlayerIndex];
+    if (!active) return;
+    const isMyTurn = playerId === active.playerId;
+    const myScore = chSnap.players.find((p) => p.playerId === playerId);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'cornhole',
+      activePlayerId: active.playerId,
+      activePlayerName: active.name,
+      frame: chSnap.round,
+      roll: active.bagsRemaining,
+      canThrow: hudState.mode === 'game' && chSnap.phase === 'aiming' && isMyTurn,
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : chSnap.phase === 'game_over'
+            ? 'game_over'
+            : chSnap.phase === 'flying'
+              ? 'rolling'
+              : 'aiming',
+      totalScore: myScore?.totalScore ?? 0,
+      lastCallout: chSnap.lastCallout ?? undefined,
+    });
+  };
+
+  const pushDogfightTurnStateToPeer = (playerId: string, dfSnap: DogfightSnapshot) => {
+    const me = dfSnap.fighters.find((f) => f.playerId === playerId) ?? dfSnap.fighters[0];
+    const isBracket = dfSnap.phase === 'bracket_intro' || dfSnap.phase === 'bracket_between';
+    const isFighter =
+      dfSnap.fighters.some((f) => f.playerId === playerId) ||
+      (!dfSnap.tournament && dfSnap.fighters[0].playerId === 'p1' && dfSnap.fighters[1].isAi);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'dogfight',
+      activePlayerId: isFighter ? playerId : dfSnap.fighters[0].playerId,
+      activePlayerName: isFighter
+        ? me.name
+        : `${dfSnap.fighters[0].name} vs ${dfSnap.fighters[1].name}`,
+      frame: 1,
+      roll: me.balloons,
+      canThrow: hudState.mode === 'game' && dfSnap.phase === 'fighting' && isFighter,
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : dfSnap.phase === 'game_over'
+            ? 'game_over'
+            : isBracket
+              ? 'resetting'
+              : 'aiming',
+      totalScore: me.balloons,
+      lastCallout: dfSnap.lastCallout ?? undefined,
+    });
+  };
+
+  const pushChefFlipTurnStateToPeer = (playerId: string, cfSnap: ChefFlipSnapshot) => {
+    const me = cfSnap.chefs.find((c) => !c.isAi && c.playerId === playerId);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'chefflip',
+      activePlayerId: playerId,
+      activePlayerName: me?.name ?? 'Chef',
+      frame: me?.dishesServed ?? 0,
+      roll: me?.combo ?? 0,
+      canThrow: hudState.mode === 'game' && cfSnap.phase === 'playing' && Boolean(me),
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : cfSnap.phase === 'game_over'
+            ? 'game_over'
+            : 'aiming',
+      totalScore: me?.score ?? 0,
+      lastCallout: cfSnap.lastCallout ?? undefined,
+    });
   };
 
   const pushClayShootingTurnStateToPeer = (playerId: string, csSnap: ClayShootingSnapshot) => {
@@ -1594,6 +1727,18 @@ async function bootstrap(): Promise<void> {
       pushClayShootingTurnStateToPeer(playerId, clayGame.getSnapshot());
       return;
     }
+    if (hudState.activeGameId === 'cornhole') {
+      pushCornholeTurnStateToPeer(playerId, cornholeGame.getSnapshot());
+      return;
+    }
+    if (hudState.activeGameId === 'dogfight') {
+      pushDogfightTurnStateToPeer(playerId, dogfightGame.getSnapshot());
+      return;
+    }
+    if (hudState.activeGameId === 'chefflip') {
+      pushChefFlipTurnStateToPeer(playerId, chefflipGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -1782,9 +1927,79 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'cornhole') {
+      const ch = cornholeGame.getSnapshot();
+      const key = `cornhole:${hudState.mode}:${ch.phase}:${ch.round}:${ch.activePlayerId}:${ch.lastCallout ?? ''}:${ch.players.map((p) => `${p.totalScore}:${p.bagsRemaining}`).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushCornholeTurnStateToPeer(peer.playerId, ch);
+      }
+      return;
+    }
+    if (hudState.activeGameId === 'dogfight') {
+      const df = dogfightGame.getSnapshot();
+      const key = `dogfight:${hudState.mode}:${df.phase}:${df.fighters[0].playerId}:${df.fighters[1].playerId}:${df.fighters[0].balloons}:${df.fighters[1].balloons}:${df.lastCallout ?? ''}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushDogfightTurnStateToPeer(peer.playerId, df);
+      }
+      return;
+    }
+    if (hudState.activeGameId === 'chefflip') {
+      const cf = chefflipGame.getSnapshot();
+      const key = `chefflip:${hudState.mode}:${cf.phase}:${cf.chefs.map((c) => `${c.score}:${c.combo}:${c.dishesServed}`).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushChefFlipTurnStateToPeer(peer.playerId, cf);
+      }
+      return;
+    }
     if (bowlingReady) {
       broadcastTurnState(game.getSnapshot());
     }
+  };
+
+  const awardCornholeWins = (ch: CornholeSnapshot) => {
+    if (matchWinAwarded || !ch.winnerPlayerId) return;
+    matchWinAwarded = true;
+    if (hudState.connectedPlayers.some((p) => p.playerId === ch.winnerPlayerId)) {
+      winStore[ch.winnerPlayerId] ??= {};
+      winStore[ch.winnerPlayerId]!['cornhole'] = (winStore[ch.winnerPlayerId]!['cornhole'] ?? 0) + 1;
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
+  };
+
+  const awardDogfightWins = (df: DogfightSnapshot) => {
+    if (matchWinAwarded || !df.winnerPlayerId) return;
+    matchWinAwarded = true;
+    const isHuman =
+      df.fighters.some((f) => f.playerId === df.winnerPlayerId && !f.isAi) ||
+      hudState.connectedPlayers.some((p) => p.playerId === df.winnerPlayerId);
+    if (isHuman && df.winnerPlayerId !== 'ai-pilot') {
+      winStore[df.winnerPlayerId] ??= {};
+      winStore[df.winnerPlayerId]!['dogfight'] = (winStore[df.winnerPlayerId]!['dogfight'] ?? 0) + 1;
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
+  };
+
+  const awardChefFlipWins = (cf: ChefFlipSnapshot) => {
+    if (matchWinAwarded || !cf.winnerPlayerId) return;
+    matchWinAwarded = true;
+    const winner = cf.chefs.find((c) => c.playerId === cf.winnerPlayerId);
+    if (winner && !winner.isAi) {
+      winStore[winner.playerId] ??= {};
+      winStore[winner.playerId]!['chefflip'] = (winStore[winner.playerId]!['chefflip'] ?? 0) + 1;
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
   };
 
   const awardClayShootingWins = (cs: ClayShootingSnapshot) => {
@@ -2302,6 +2517,56 @@ async function bootstrap(): Promise<void> {
         }
         hudState.clayshootingSnapshot = clayGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'cornhole') {
+        const ch = cornholeGame.getSnapshot();
+        if (ch.round === 1 && ch.bags.length === 0) {
+          cornholeGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            cornholeGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.cornholeSnapshot = cornholeGame.getSnapshot();
+      }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'dogfight') {
+        const df = dogfightGame.getSnapshot();
+        const humanCount = df.fighters.filter((f) => !f.isAi).length;
+        const canReset =
+          (df.phase === 'bracket_intro' && !df.tournament) ||
+          (df.timeLeft >= 89 && df.fighters.every((f) => f.shotsHit === 0) && players.length !== humanCount);
+        if (canReset) {
+          dogfightGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            dogfightGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.dogfightSnapshot = dogfightGame.getSnapshot();
+      }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'chefflip') {
+        const cf = chefflipGame.getSnapshot();
+        const humanCount = cf.chefs.filter((c) => !c.isAi).length;
+        if (cf.timeLeft >= 59 && cf.chefs.every((c) => c.score === 0) && players.length !== humanCount) {
+          chefflipGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            chefflipGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.chefflipSnapshot = chefflipGame.getSnapshot();
+      }
       if (bowlingReady) {
         if (game.getSnapshot().throwLog.length === 0) {
           game.reset({ players: buildRosterFromConnected(players) });
@@ -2575,6 +2840,34 @@ async function bootstrap(): Promise<void> {
         });
         return;
       }
+      if (hudState.activeGameId === 'cornhole') {
+        cornholeGame.applyInput({
+          type: 'AIM_UPDATE',
+          aimAngleRad: pose.aimYaw,
+          lateralOffset: pose.lateralOffset * 0.35,
+          powerPreview: pose.swingProgress,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'dogfight') {
+        dogfightGame.applyInput({
+          type: 'FLIGHT_INPUT',
+          playerId,
+          roll: pose.lateralOffset,
+          pitch: pose.aimY ?? 0,
+          firing: pose.spinHint > 0.5,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'chefflip') {
+        chefflipGame.applyInput({
+          type: 'PAN_TILT',
+          playerId,
+          tiltX: pose.lateralOffset,
+          tiltY: pose.aimY ?? 0,
+        });
+        return;
+      }
       if (!bowlingReady) return;
       game.applyInput({
         type: 'AIM_UPDATE',
@@ -2830,6 +3123,21 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         clayGame.applyInput({ type: 'CLAY_SHOT', shot: msg.shot });
         hudDirty = true;
+      } else if (msg.type === 'CORNHOLE_TOSS') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'cornhole' || !isActiveController(playerId)) return;
+        audio.unlock();
+        cornholeGame.applyInput({ type: 'CORNHOLE_TOSS', toss: msg.toss });
+        hudDirty = true;
+      } else if (msg.type === 'DOGFIGHT_FIRE') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'dogfight' || !isActiveController(playerId)) return;
+        audio.unlock();
+        dogfightGame.applyInput({ type: 'SET_FIRE', playerId, firing: msg.firing });
+        hudDirty = true;
+      } else if (msg.type === 'CHEFFLIP_FLIP') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'chefflip' || !isActiveController(playerId)) return;
+        audio.unlock();
+        chefflipGame.applyInput({ type: 'PAN_FLIP', playerId, flip: msg.flip });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !bowlingReady || !isActiveController(playerId)) return;
         audio.unlock();
@@ -2899,6 +3207,12 @@ async function bootstrap(): Promise<void> {
             tennisGame.applyInput({ type: 'PLAYER_MOVE', playerId, moveX: 0 });
           } else if (hudState.activeGameId === 'clayshooting') {
             clayGame.applyInput({ type: 'AIM_UPDATE', aimX: 0, aimY: 0 });
+          } else if (hudState.activeGameId === 'cornhole') {
+            cornholeGame.applyInput({ type: 'AIM_UPDATE', aimAngleRad: 0, lateralOffset: 0, powerPreview: 0 });
+          } else if (hudState.activeGameId === 'dogfight') {
+            dogfightGame.applyInput({ type: 'FLIGHT_INPUT', playerId, roll: 0, pitch: 0 });
+          } else if (hudState.activeGameId === 'chefflip') {
+            chefflipGame.applyInput({ type: 'PAN_TILT', playerId, tiltX: 0, tiltY: 0 });
           } else if (bowlingReady) {
             const snap = game.getSnapshot();
             game.applyInput({
@@ -2938,6 +3252,12 @@ async function bootstrap(): Promise<void> {
             const ahPhase = airhockeyGame.getSnapshot().phase;
             if (ahPhase === 'bracket_intro' || ahPhase === 'bracket_between') {
               airhockeyGame.applyInput({ type: 'ADVANCE_BRACKET' });
+              hudDirty = true;
+            }
+          } else if (hudState.mode === 'game' && hudState.activeGameId === 'dogfight') {
+            const dfPhase = dogfightGame.getSnapshot().phase;
+            if (dfPhase === 'bracket_intro' || dfPhase === 'bracket_between') {
+              dogfightGame.applyInput({ type: 'ADVANCE_BRACKET' });
               hudDirty = true;
             }
           } else if (hudState.mode === 'game' && hudState.activeGameId === 'tennis') {
@@ -3024,6 +3344,15 @@ async function bootstrap(): Promise<void> {
     } else if (hudState.activeGameId === 'clayshooting') {
       clayGame.reset({ players: roster });
       hudState.clayshootingSnapshot = clayGame.getSnapshot();
+    } else if (hudState.activeGameId === 'cornhole') {
+      cornholeGame.reset({ players: roster });
+      hudState.cornholeSnapshot = cornholeGame.getSnapshot();
+    } else if (hudState.activeGameId === 'dogfight') {
+      dogfightGame.reset({ players: roster });
+      hudState.dogfightSnapshot = dogfightGame.getSnapshot();
+    } else if (hudState.activeGameId === 'chefflip') {
+      chefflipGame.reset({ players: roster });
+      hudState.chefflipSnapshot = chefflipGame.getSnapshot();
     } else if (bowlingReady) {
       game.applyInput({ type: 'RESET_GAME', players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -3105,6 +3434,13 @@ async function bootstrap(): Promise<void> {
     onAdvanceAirHockeyBracket: () => {
       audio.unlock();
       airhockeyGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
+    onAdvanceDogfightBracket: () => {
+      audio.unlock();
+      dogfightGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      lastTurnBroadcastKey = '';
+      broadcastActiveTurnState();
       hudDirty = true;
     },
     onSelectTennisSlot: (slotIndex: 0 | 1 | 2 | 3) => {
@@ -3642,6 +3978,104 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (activeSceneSport === 'cornhole' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      const cornholeScene = activeScene as SportSceneMap['cornhole'];
+      if (hudState.mode === 'game') {
+        cornholeGame.step(dt);
+      }
+      const chSnap = cornholeGame.getSnapshot();
+      hudState.cornholeSnapshot = chSnap;
+      for (const ev of cornholeGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'BAG_BOARD_HIT') {
+          audio.playBagThud();
+        } else if (ev.type === 'BAG_HOLE_SINK') {
+          audio.playCornholeSink();
+          cornholeScene.triggerHoleBurst();
+          sendHapticToActive('strike');
+        } else if (ev.type === 'GAME_OVER') {
+          awardCornholeWins(chSnap);
+        }
+      }
+      cornholeScene.setLeaderPlayerId(hudState.leaderPlayerId);
+      cornholeScene.update(chSnap, dt);
+      broadcastActiveTurnState();
+      const liveSig = `cornhole|${hudState.mode}|${chSnap.phase}|${chSnap.round}|${chSnap.activePlayerIndex}|${chSnap.lastCallout ?? ''}|${chSnap.winnerPlayerId ?? ''}|${chSnap.players.map((p) => `${p.totalScore}:${p.bagsRemaining}`).join(',')}`;
+      renderGameHudIfNeeded(dt, getSceneTelemetry(cornholeScene), liveSig);
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (activeSceneSport === 'dogfight' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      const dogfightScene = activeScene as SportSceneMap['dogfight'];
+      if (hudState.mode === 'game') {
+        dogfightGame.step(dt);
+      }
+      const dfSnap = dogfightGame.getSnapshot();
+      hudState.dogfightSnapshot = dfSnap;
+      for (const ev of dogfightGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'BULLET_FIRED') {
+          audio.playPlaneLaser();
+        } else if (ev.type === 'BALLOON_POP') {
+          audio.playBalloonPop();
+          dogfightScene.triggerBalloonPop(ev.x, ev.y, ev.z);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'pin_hit' });
+        } else if (ev.type === 'GAME_OVER') {
+          awardDogfightWins(dfSnap);
+        }
+      }
+      dogfightScene.update(dfSnap, dt);
+      broadcastActiveTurnState();
+      const fSig = dfSnap.fighters
+        .map(
+          (f) =>
+            `${f.balloons}:${f.shieldTimer > 0 ? 1 : 0}:${Math.round(f.heat * 20)}:${f.overheated ? 1 : 0}:${Math.round(f.reloadProgress * 20)}`,
+        )
+        .join('|');
+      const liveSig = `dogfight|${hudState.mode}|${dfSnap.phase}|${Math.ceil(dfSnap.timeLeft)}|${fSig}|${dfSnap.lastCallout ?? ''}|${dfSnap.winnerPlayerId ?? ''}|${dfSnap.tournament ? dfSnap.tournament.currentMatchIndex : ''}`;
+      renderGameHudIfNeeded(dt, getSceneTelemetry(dogfightScene), liveSig);
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (activeSceneSport === 'chefflip' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      const chefflipScene = activeScene as SportSceneMap['chefflip'];
+      if (hudState.mode === 'game') {
+        chefflipGame.step(dt);
+      }
+      const cfSnap = chefflipGame.getSnapshot();
+      hudState.chefflipSnapshot = cfSnap;
+      for (const ev of chefflipGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'FOOD_FLIPPED') {
+          audio.playPanFlip();
+        } else if (ev.type === 'FOOD_CAUGHT') {
+          audio.playPanCatch();
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'pin_hit' });
+        } else if (ev.type === 'DISH_SERVED') {
+          audio.playDishServed();
+          chefflipScene.triggerSparkle(ev.playerIndex, cfSnap.chefs.length);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
+        } else if (ev.type === 'GAME_OVER') {
+          awardChefFlipWins(cfSnap);
+        }
+      }
+      chefflipScene.setLeaderPlayerId(hudState.leaderPlayerId);
+      chefflipScene.update(cfSnap, dt);
+      broadcastActiveTurnState();
+      const cSig = cfSnap.chefs
+        .map(
+          (c) =>
+            `${c.score}:${c.combo}:${c.dishesServed}:${Math.round(c.tiltX * 10)}:${Math.round(c.tiltY * 10)}`,
+        )
+        .join('|');
+      const liveSig = `chefflip|${hudState.mode}|${cfSnap.phase}|${Math.ceil(cfSnap.timeLeft)}|${cSig}|${cfSnap.lastCallout ?? ''}|${cfSnap.winnerPlayerId ?? ''}`;
+      renderGameHudIfNeeded(dt, getSceneTelemetry(chefflipScene), liveSig);
+      requestAnimationFrame(tick);
+      return;
+    }
+
     if (activeSceneSport === 'airhockey' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const airhockeyScene = activeScene as SportSceneMap['airhockey'];
       if (hudState.mode === 'game') {
@@ -3851,6 +4285,64 @@ async function bootstrap(): Promise<void> {
           aimX: shot?.aimX ?? clayGame.getSnapshot().aimX,
           aimY: shot?.aimY ?? clayGame.getSnapshot().aimY,
           source: shot?.source ?? 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+    },
+    getCornholeSnapshot: () => cornholeGame.getSnapshot(),
+    triggerCornholeToss: (toss?: Partial<CornholeTossPayload>) => {
+      const snap = cornholeGame.getSnapshot();
+      cornholeGame.applyInput({
+        type: 'CORNHOLE_TOSS',
+        toss: {
+          aimAngleRad: toss?.aimAngleRad ?? snap.aimAngleRad,
+          power: toss?.power ?? 0.62,
+          loft: toss?.loft ?? 0.62,
+          lateralOffset: toss?.lateralOffset ?? snap.lateralOffset,
+          source: toss?.source ?? 'keyboard',
+          clientTimestampMs: performance.now(),
+        },
+      });
+      hudDirty = true;
+    },
+    getDogfightSnapshot: () => dogfightGame.getSnapshot(),
+    setDogfightInput: (roll: number, pitch: number, firing: boolean, playerId?: string) => {
+      const pid = playerId ?? dogfightGame.getSnapshot().fighters[0].playerId;
+      dogfightGame.applyInput({ type: 'FLIGHT_INPUT', playerId: pid, roll, pitch, firing });
+      hudDirty = true;
+    },
+    triggerDogfightHit: (targetIndex: 0 | 1 = 1) => {
+      dogfightGame.applyInput({ type: 'DEBUG_HIT', targetIndex });
+      hudDirty = true;
+    },
+    advanceDogfightBracket: () => {
+      dogfightGame.applyInput({ type: 'ADVANCE_BRACKET' });
+      hudDirty = true;
+    },
+    getChefFlipSnapshot: () => chefflipGame.getSnapshot(),
+    triggerChefFlip: (
+      playerId?: string,
+      flip?: Partial<ChefFlipActionPayload>,
+      tiltX?: number,
+      tiltY?: number,
+    ) => {
+      const pid = playerId ?? chefflipGame.getSnapshot().chefs[0]!.playerId;
+      if (typeof tiltX === 'number' || typeof tiltY === 'number') {
+        chefflipGame.applyInput({
+          type: 'PAN_TILT',
+          playerId: pid,
+          tiltX: tiltX ?? 0,
+          tiltY: tiltY ?? 0,
+        });
+      }
+      chefflipGame.applyInput({
+        type: 'PAN_FLIP',
+        playerId: pid,
+        flip: {
+          power: flip?.power ?? 0.68,
+          spinBoost: flip?.spinBoost ?? 1,
+          source: flip?.source ?? 'keyboard',
           clientTimestampMs: performance.now(),
         },
       });

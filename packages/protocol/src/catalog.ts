@@ -178,7 +178,10 @@ export type MinigameId =
   | 'baseball'
   | 'basketball'
   | 'curling'
-  | 'shuffleboard';
+  | 'shuffleboard'
+  | 'cornhole'
+  | 'dogfight'
+  | 'chefflip';
 
 export interface MinigameSpec {
   id: MinigameId;
@@ -358,6 +361,39 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     accentHex: '#c084fc',
     bgFrom: '#9333ea',
     bgTo: '#4c1d95',
+    playersLabel: '1–4 Players',
+  },
+  {
+    id: 'cornhole',
+    name: 'Cornhole',
+    emoji: '🫘',
+    playable: true,
+    tagline: 'Arc & sink the beanbag!',
+    accentHex: '#fbbf24',
+    bgFrom: '#d97706',
+    bgTo: '#14532d',
+    playersLabel: '1–4 Players',
+  },
+  {
+    id: 'dogfight',
+    name: 'Sky Dogfight',
+    emoji: '✈️',
+    playable: true,
+    tagline: 'Pop rival tail balloons!',
+    accentHex: '#38bdf8',
+    bgFrom: '#0284c7',
+    bgTo: '#1e3a8a',
+    playersLabel: '1–4 Players',
+  },
+  {
+    id: 'chefflip',
+    name: 'Chef Flip',
+    emoji: '🍳',
+    playable: true,
+    tagline: 'Flip, catch & serve fast!',
+    accentHex: '#fb7185',
+    bgFrom: '#f97316',
+    bgTo: '#be123c',
     playersLabel: '1–4 Players',
   },
 ] as const;

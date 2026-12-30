@@ -16,6 +16,9 @@ import {
   PointerTracker,
   TennisSwingEngine,
   ClayShootingEngine,
+  CornholeMotionEngine,
+  DogfightMotionEngine,
+  ChefFlipMotionEngine,
   detectMotionPlatform,
   detectRotationRateOrder,
   generateSyntheticBowlingTrace,
@@ -1320,5 +1323,96 @@ describe('ClayShootingEngine', () => {
     }
     expect(aim.normX).toBeGreaterThan(0.2);
     expect(aim.normY).toBeGreaterThan(0.2);
+  });
+});
+
+describe('CornholeMotionEngine', () => {
+  it('emits an underhand toss on swing release and ignores tiny taps', () => {
+    const engine = new CornholeMotionEngine();
+    // Tiny tap -> no toss
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 1, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 10, gamma: 0 },
+      holdButton: true,
+    });
+    const tapOut = engine.processRawSample({
+      timestampMs: 50,
+      accelIncludingGravity: { x: 0, y: 1, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 10, gamma: 0 },
+      holdButton: false,
+    });
+    expect(tapOut.toss).toBeNull();
+
+    // Real underhand toss -> emits toss
+    engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: 0, y: 6, z: 4 },
+      rotationRateDegPerSec: { alpha: 0, beta: 190, gamma: 0 },
+      holdButton: true,
+    });
+    const rel = engine.processRawSample({
+      timestampMs: 260,
+      accelIncludingGravity: { x: 0, y: 2, z: 2 },
+      rotationRateDegPerSec: { alpha: 0, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    expect(rel.toss).not.toBeNull();
+    expect(rel.toss!.power).toBeGreaterThan(0.35);
+    expect(rel.toss!.loft).toBeGreaterThan(0.4);
+  });
+});
+
+describe('DogfightMotionEngine', () => {
+  it('maps phone tilt smoothly to roll/pitch and respects firing state', () => {
+    const engine = new DogfightMotionEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.8, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+    let out = engine.getOutput();
+    for (let i = 1; i <= 10; i++) {
+      out = engine.processRawSample({
+        timestampMs: i * 16,
+        accelIncludingGravity: { x: 0, y: 9.8, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 0, beta: 38, gamma: 24 },
+        holdButton: true,
+      });
+    }
+    expect(out.roll).toBeGreaterThan(0.5);
+    expect(out.pitch).toBeGreaterThan(0.5);
+    expect(out.firing).toBe(true);
+    engine.recenter();
+    expect(engine.getOutput().roll).toBe(0);
+    expect(engine.getOutput().pitch).toBe(0);
+  });
+});
+
+describe('ChefFlipMotionEngine', () => {
+  it('detects upward wrist flick with cooldown and tracks pan tilt', () => {
+    const engine = new ChefFlipMotionEngine();
+    const first = engine.processRawSample({
+      timestampMs: 1000,
+      accelIncludingGravity: { x: 0, y: 24, z: 0 },
+      rotationRateDegPerSec: { alpha: 180, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+    expect(first.flip).not.toBeNull();
+    expect(first.flip!.spinBoost).toBeGreaterThanOrEqual(2);
+
+    // Immediate second sample within cooldown -> suppressed
+    const cooled = engine.processRawSample({
+      timestampMs: 1100,
+      accelIncludingGravity: { x: 0, y: 26, z: 0 },
+      rotationRateDegPerSec: { alpha: 200, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 0, gamma: 0 },
+      holdButton: false,
+    });
+    expect(cooled.flip).toBeNull();
   });
 });

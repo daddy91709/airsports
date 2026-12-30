@@ -7,9 +7,12 @@ import type {
   BowlingSnapshot,
   BoxingSnapshot,
   ChambaraSnapshot,
+  ChefFlipSnapshot,
   ClayShootingSnapshot,
+  CornholeSnapshot,
   CurlingSnapshot,
   DartsSnapshot,
+  DogfightSnapshot,
   FrisbeeSnapshot,
   GolfSnapshot,
   PingPongSnapshot,
@@ -42,6 +45,9 @@ import { PingPongHud } from './PingPongHud.js';
 import { ShuffleboardHud } from './ShuffleboardHud.js';
 import { AirHockeyHud } from './AirHockeyHud.js';
 import { ClayShootingHud } from './ClayShootingHud.js';
+import { CornholeHud } from './CornholeHud.js';
+import { DogfightHud } from './DogfightHud.js';
+import { ChefFlipHud } from './ChefFlipHud.js';
 import { TennisHud, type TennisSlotScreenPos } from './TennisHud.js';
 import { type HubPointerView, PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
@@ -64,6 +70,9 @@ export interface HostHudState {
   airhockeySnapshot: AirHockeySnapshot | null;
   tennisSnapshot: TennisSnapshot | null;
   clayshootingSnapshot: ClayShootingSnapshot | null;
+  cornholeSnapshot: CornholeSnapshot | null;
+  dogfightSnapshot: DogfightSnapshot | null;
+  chefflipSnapshot: ChefFlipSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -119,6 +128,7 @@ export interface HostHudActions {
   onAdvancePingPongBracket?: () => void;
   onAdvanceBoxingBracket?: () => void;
   onAdvanceAirHockeyBracket?: () => void;
+  onAdvanceDogfightBracket?: () => void;
   onSelectBasketballMoneyRack?: (rackIndex: number) => void;
   onSelectTennisSlot?: (slotIndex: 0 | 1 | 2 | 3) => void;
   onStartTennisMatch?: () => void;
@@ -263,6 +273,12 @@ function isCurrentGameFinished(state: HostHudState): boolean {
       return Boolean(state.tennisSnapshot?.isGameFinished);
     case 'clayshooting':
       return Boolean(state.clayshootingSnapshot?.isGameFinished);
+    case 'cornhole':
+      return Boolean(state.cornholeSnapshot?.isGameFinished);
+    case 'dogfight':
+      return Boolean(state.dogfightSnapshot?.isGameFinished);
+    case 'chefflip':
+      return Boolean(state.chefflipSnapshot?.isGameFinished);
     default:
       return Boolean(state.snapshot?.isGameFinished);
   }
@@ -295,6 +311,58 @@ function PostGameVoteBanner({ state }: { state: HostHudState }) {
 }
 
 function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
+  if (state.activeGameId === 'cornhole' && state.cornholeSnapshot) {
+    return (
+      <CornholeHud
+        snapshot={state.cornholeSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
+  if (state.activeGameId === 'dogfight' && state.dogfightSnapshot) {
+    return (
+      <DogfightHud
+        snapshot={state.dogfightSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+        onAdvanceBracket={actions.onAdvanceDogfightBracket}
+      />
+    );
+  }
+  if (state.activeGameId === 'chefflip' && state.chefflipSnapshot) {
+    return (
+      <ChefFlipHud
+        snapshot={state.chefflipSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
   if (state.activeGameId === 'clayshooting' && state.clayshootingSnapshot) {
     return (
       <ClayShootingHud

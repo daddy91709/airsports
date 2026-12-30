@@ -21,3 +21,6 @@ export * from './shuffleboard-module.js';
 export * from './airhockey-module.js';
 export * from './tennis-module.js';
 export * from './clayshooting-module.js';
+export * from './cornhole-module.js';
+export * from './dogfight-module.js';
+export * from './chefflip-module.js';

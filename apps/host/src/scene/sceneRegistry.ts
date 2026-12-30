@@ -16,6 +16,9 @@ import type { GolfScene } from './GolfScene.js';
 import type { PingPongScene } from './PingPongScene.js';
 import type { ShuffleboardScene } from './ShuffleboardScene.js';
 import type { TennisScene } from './TennisScene.js';
+import type { CornholeScene } from './CornholeScene.js';
+import type { DogfightScene } from './DogfightScene.js';
+import type { ChefFlipScene } from './ChefFlipScene.js';
 
 export interface SportSceneMap {
   bowling: BowlingScene;
@@ -33,6 +36,9 @@ export interface SportSceneMap {
   airhockey: AirHockeyScene;
   tennis: TennisScene;
   clayshooting: ClayShootingScene;
+  cornhole: CornholeScene;
+  dogfight: DogfightScene;
+  chefflip: ChefFlipScene;
 }
 
 export type AnySportScene = SportSceneMap[MinigameId];
@@ -107,6 +113,18 @@ export async function createSportScene<K extends MinigameId>(
     case 'clayshooting': {
       const { ClayShootingScene } = await import('./ClayShootingScene.js');
       return new ClayShootingScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'cornhole': {
+      const { CornholeScene } = await import('./CornholeScene.js');
+      return new CornholeScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'dogfight': {
+      const { DogfightScene } = await import('./DogfightScene.js');
+      return new DogfightScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'chefflip': {
+      const { ChefFlipScene } = await import('./ChefFlipScene.js');
+      return new ChefFlipScene(renderer, container, charCache) as SportSceneMap[K];
     }
   }
 }

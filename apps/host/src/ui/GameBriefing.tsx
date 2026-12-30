@@ -476,6 +476,9 @@ export function GameBriefing(props: GameBriefingProps) {
   const isAirHockey = gameId === 'airhockey';
   const isTennis = gameId === 'tennis';
   const isClay = gameId === 'clayshooting';
+  const isCornhole = gameId === 'cornhole';
+  const isDogfight = gameId === 'dogfight';
+  const isChefFlip = gameId === 'chefflip';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/84 p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -523,10 +526,16 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongTableIllustration /> : isShuffle ? <ShuffleboardDeckIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isAirHockey ? 'Steer Your Mallet!' : isTennis ? 'Pick Team & Position!' : isClay ? 'Track the Flying Clays!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isAirHockey ? 'Steer Your Mallet!' : isTennis ? 'Pick Team & Position!' : isClay ? 'Track the Flying Clays!' : isCornhole ? 'Aim at the Board!' : isDogfight ? 'Tilt to Fly!' : isChefFlip ? 'Hold Like a Pan!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              {isDarts
+              {isCornhole
+                ? 'Hold your thumb, aim at the hole, swing underhand and release! Sink it for +3 or slide onto the wood deck for +1.'
+                : isDogfight
+                  ? 'Tilt your phone to bank and dive around the tropical island! Hold Fire to pop enemy tail balloons (watch the reload ring!).'
+                  : isChefFlip
+                    ? 'Flick upward to spin your dish (1x/2x/3x), then keep your phone flat to catch, build combos & serve plates in 60s!'
+                    : isDarts
                 ? 'Point your phone directly at the dartboard (or drag on Touch Pad) to place your reticle on Bullseye or Triple 20!'
                 : isGolf
                   ? 'Point your phone or tap ◀ Aim / Aim ▶ to line up the dotted trajectory — bank shots off wooden rails work great!'
@@ -617,10 +626,16 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongPaddleIllustration /> : isShuffle ? <ShuffleboardSlideIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isCornhole ? 'Toss & Sink for +3!' : isDogfight ? 'Pop All 3 Balloons!' : isChefFlip ? 'Keep Pan Level to Catch!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              {isDarts
+              {isCornhole
+                ? 'Hold your thumb, aim at the hole, swing underhand and release! Sink it for +3 or slide onto the wood deck for +1.'
+                : isDogfight
+                  ? 'Tilt your phone to bank and dive around the tropical island! Hold Fire to pop enemy tail balloons (watch the reload ring!).'
+                  : isChefFlip
+                    ? 'Flick upward to spin your dish (1x/2x/3x), then keep your phone flat to catch, build combos & serve plates in 60s!'
+                    : isDarts
                 ? 'Give a crisp forward flick toward the board and lift your thumb! 3 darts per turn across 5 high-score rounds.'
                 : isGolf
                   ? 'Pendulum swing gently for soft taps or faster for long drives across 5 tropical island holes. Lowest strokes wins!'

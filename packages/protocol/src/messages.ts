@@ -216,6 +216,28 @@ export interface TennisSwingPayload {
   clientTimestampMs: number;
 }
 
+export interface CornholeTossPayload {
+  /** Horizontal aim angle in radians (-0.38..+0.38). */
+  aimAngleRad: number;
+  /** Toss strength (0.25..1.0). */
+  power: number;
+  /** Arc loft (0.25..0.95). */
+  loft: number;
+  /** Horizontal release offset (-0.35..+0.35 m). */
+  lateralOffset: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
+export interface ChefFlipActionPayload {
+  /** Upward wrist-flick strength (0.35..1.0). */
+  power: number;
+  /** Flip spin multiplier hint (1..3). */
+  spinBoost: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -389,6 +411,24 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       shot: ClayShotPayload;
+    }
+  | {
+      type: 'CORNHOLE_TOSS';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      toss: CornholeTossPayload;
+    }
+  | {
+      type: 'DOGFIGHT_FIRE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      firing: boolean;
+    }
+  | {
+      type: 'CHEFFLIP_FLIP';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      flip: ChefFlipActionPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -692,6 +732,9 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'TENNIS_START_MATCH',
   'TENNIS_SWING',
   'CLAY_SHOT',
+  'CORNHOLE_TOSS',
+  'DOGFIGHT_FIRE',
+  'CHEFFLIP_FLIP',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',
