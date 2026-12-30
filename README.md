@@ -2,7 +2,7 @@
 
 Zero-install motion party-sports platform for **Smart TVs / desktop browsers (Host)** and **smartphones (wireless motion controllers via QR code)**.
 
-Open the site on your TV, scan the QR code with up to 4 phones, pick your 3D sculpted food character, and jump straight into **15 playable 3D sports** with real-time WebRTC P2P motion controls, Touch-Swipe fallback, local multiplayer, single-elimination tournaments, and 60fps stylized graphics.
+Open the site on your TV, scan the QR code with up to 4 phones, pick your 3D sculpted food character, and jump straight into **18 playable 3D sports** with real-time WebRTC P2P motion controls, Touch-Swipe fallback, local multiplayer, single-elimination tournaments, and 60fps stylized graphics.
 
 > **Play Live (HTTPS):**
 > - **TV / Desktop Host:** [daddy91709.github.io/airsports](https://daddy91709.github.io/airsports/)
@@ -28,6 +28,10 @@ Open the site on your TV, scan the QR code with up to 4 phones, pick your 3D scu
 | <img src="docs/screenshots/airhockey.png" alt="Neon top-down Air Hockey table" width="100%" /> | <img src="docs/screenshots/tennis.png" alt="Single-camera Tennis 2v2 doubles court" width="100%" /> |
 | **Clay Shooting — Countryside Skeet** | **Curling — Alpine Ice Hall** |
 | <img src="docs/screenshots/clayshooting.png" alt="Clay pigeon shatter with steady pinpoint reticle" width="100%" /> | <img src="docs/screenshots/curling.png" alt="Curling stone release and sweeper" width="100%" /> |
+| **Sky Dogfight — Tropical Island Biplanes** | **Boxing — Rhythm Flow & RUSH TIME!** |
+| <img src="docs/screenshots/dogfight.png" alt="Sky Dogfight 2P split-screen over tropical island" width="100%" /> | <img src="docs/screenshots/boxing.png" alt="Rhythm Flow Boxing behind-the-back translucent POV" width="100%" /> |
+| **Cornhole — Backyard Toss** | **Chef Flip — Pan Toss Kitchen** |
+| <img src="docs/screenshots/cornhole.png" alt="Cornhole sloped cedar board with spread reticle" width="100%" /> | <img src="docs/screenshots/chefflip.png" alt="Chef Flip frying pan toss challenge" width="100%" /> |
 
 ### Wireless 3D Mobile Controller
 
@@ -39,7 +43,7 @@ Before joining, players spin their real **Blender `.glb` food character** in 3D 
 
 ---
 
-## 15 Playable Sports
+## 18 Playable Sports
 
 | Sport | Players | Highlights |
 | --- | --- | --- |
@@ -50,14 +54,17 @@ Before joining, players spin their real **Blender `.glb` food character** in 3D 
 | **Tennis (2v2)** | 1–4P | Single shared camera, overhead 4-box team/side picker, bot autofill, classic scoring |
 | **Air Hockey** | 1–4P | 240Hz neon top-down rink, overhead food drivers, first to 7, 3–4P bracket |
 | **Clay Shooting** | 1–4P | Behind-player translucent POV, 3 animated trap arms, steady zero-spread aim |
-| **Archery** | 1–4P | Royal orchard wind physics, progressive 12–24m rounds, draw steadiness |
+| **Archery** | 1–4P | Randomized per-arrow 2D diagonal gusts, curved drift, SVG wind compass, tilted flags & 12–24m rounds |
 | **Mini-Golf** | 1–4P | 5 tropical island holes with banks, water hazards, windmill & cup-oriented camera |
-| **Boxing** | 1–4P | Jabs, hooks, uppercuts, weave/counter windows, 3–4P single-elimination bracket |
+| **Boxing** | 1–4P | Behind-the-back translucent POV, 2P split-screen, 92/106 BPM Groove & guard-breaking RUSH TIME!, tilt-to-slip, rhythmic knockdown get-up & 3–4P bracket |
 | **Frisbee** | 1–4P | Beach cove aerodynamic hyzer/anhyzer bank glide & floating sandbar targets |
 | **Baseball** | 1–4P | Home run derby with fastballs, curveballs & sweet-spot timing ring |
 | **Basketball** | 1–4P | Overhead Money Rack pick, real ball/rim physics, behind-shooter translucent POV |
 | **Curling** | 1–4P | Alpine sheet with skating thrower, teammate sweeper & live shake-to-sweep |
 | **Shuffleboard** | 1–4P | Maple cruise deck with puck clacks, knock-offs & 15pt Gold Hanger lip |
+| **Cornhole** | 1–4P | Sloped cedar board, trembling spread reticle, grippy beanbags & multi-bag push chains |
+| **Sky Dogfight** | 1–4P | Detailed biplanes over a living tropical island, tilt-to-fly, overheat reload ring, 3-balloon shield & 2P split-screen |
+| **Chef Flip** | 1–4P | Pure motion-driven directional pan tosses, spin combos & plate serving challenge |
 
 ## 12 Sculpted Food Characters
 
@@ -69,9 +76,10 @@ Generated via **headless Blender (`bpy`)**, vertex-colored (`COLOR_0`), optimize
 
 ## Architecture & Performance
 
-- **TV Host (`apps/host`)**: Preact + Tailwind + Three.js shared `WebGLRenderer` across all 15 sports, instanced crowds/limbs, **< 35 draw calls** per scene.
+- **TV Host (`apps/host`)**: Preact + Tailwind + Three.js shared `WebGLRenderer` with lazy-loaded code-split 3D scenes & lazy Rapier3D WASM (paused WebGL in Lobby/Hub, instanced crowds/limbs, **< 35 draw calls** across all 18 sports).
+- **Smart TV / Fire Stick Optimizations**: Dynamic Resolution Scaling (DRS), zero `backdrop-blur-*`, Amazon Silk-safe flat inline SVG artwork (3-page `4×2` Party Hub), and direct GPU-composited (`translate3d`) gloved pointer hands.
 - **Mobile Controller (`apps/controller`)**: Zero-framework TypeScript + raw **WebGL2 3D character carousel**, **< 45 KB gzipped** (zero Three.js).
-- **Hybrid Transport**: Dual-channel **WebRTC DataChannels** (`imu` unordered 40–60Hz + `ctrl` reliable) with automatic **2.5s WebSocket fallback** through `apps/signaling`.
+- **Hybrid Transport**: Dual-channel **WebRTC DataChannels** (`imu` unordered 40–60Hz + `ctrl` reliable) with **3 STUN servers** and non-destructive **2.5s WebSocket fallback** (late ICE auto-upgrades to P2P) through `apps/signaling`.
 - **Shared Core (`packages/`)**: Typed `@airsports/protocol`, cross-platform iOS/Android DSP in `@airsports/motion`, and deterministic sport engines + tournaments in `@airsports/game-core`.
 - **Asset Pipeline (`assets/pipeline`)**: Automated headless Blender scripts (`bpy`), optimization, and strict GLB size/triangle/dimension checks.
 
@@ -114,8 +122,8 @@ npm run dev:https
 
 ```bash
 npm run typecheck       # Strict TypeScript check across all 6 workspaces
-npm test                # Vitest suite (21 files, 116 tests)
+npm test                # Vitest suite (24 files, 135 tests)
 npm run build           # Production build of all packages and apps
 npm run assets:validate # GLB size, triangle, COLOR_0 & bounding-box budgets
-npm run test:e2e        # Playwright E2E suite (0 console errors, <35 DC, <45 KB controller)
+npm run test:e2e        # Playwright E2E suite (27 tests, 0 errors, <35 DC, <45 KB controller)
 ```
