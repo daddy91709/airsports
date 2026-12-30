@@ -523,3 +523,33 @@ export function PointerIcon({ className = 'w-3.5 h-3.5' }: { className?: string 
     </svg>
   );
 }
+
+export function ChevronLeftIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" class={className}>
+      <path
+        d="M12.8 4.2 L6.5 10 L12.8 15.8"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="3"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" class={className}>
+      <path
+        d="M7.2 4.2 L13.5 10 L7.2 15.8"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="3"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}

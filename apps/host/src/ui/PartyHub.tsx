@@ -10,6 +10,8 @@ import {
 import type { PlayerWinRecord } from '@airsports/game-core';
 import {
   ChannelPreviewArt,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CrownIcon,
   FoodIcon,
   PointerIcon,
@@ -195,7 +197,7 @@ export function PartyHub(props: PartyHubProps) {
                 : 'bg-white/90 hover:bg-sky-50 border-sky-300 text-sky-600 shadow-lg'
           }`}
         >
-          ◀
+          <ChevronLeftIcon className="w-6 h-6" />
         </button>
 
         {/* 4x2 Game Channels Grid */}
@@ -302,7 +304,7 @@ export function PartyHub(props: PartyHubProps) {
                 : 'bg-white/90 hover:bg-sky-50 border-sky-300 text-sky-600 shadow-lg'
           }`}
         >
-          ▶
+          <ChevronRightIcon className="w-6 h-6" />
         </button>
       </div>
 
