@@ -76,7 +76,7 @@ export function TennisHud(props: TennisHudProps) {
 
         {/* Classic Doubles Tennis Scoreboard */}
         {!isPicking && (
-          <div class="w-full max-w-2xl mx-auto bg-slate-950/84 backdrop-blur-md border border-lime-400/40 rounded-2xl px-4 py-2 shadow-2xl grid grid-cols-[1fr_auto_auto_auto_1fr] items-center gap-3">
+          <div class="w-full max-w-2xl mx-auto bg-slate-950/92 border border-lime-400/40 rounded-2xl px-4 py-2 shadow-2xl grid grid-cols-[1fr_auto_auto_auto_1fr] items-center gap-3">
             <div class="flex items-center gap-2 min-w-0">
               {teamA.map((p) => (
                 <span key={p.playerId} class="text-xs font-black truncate" style={{ color: getThemeColorById(p.themeColor).hex }}>
@@ -125,7 +125,7 @@ export function TennisHud(props: TennisHudProps) {
                   key={sp.index}
                   data-tennis-slot={sp.index}
                   onClick={() => onSelectSlot(sp.index)}
-                  class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 w-40 h-24 rounded-2xl border-2 backdrop-blur-sm flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                  class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 w-40 h-24 rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
                     occ
                       ? 'bg-slate-900/88 border-white shadow-2xl'
                       : isHovered
@@ -227,7 +227,7 @@ export function TennisHud(props: TennisHudProps) {
       )}
 
       {snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-lime-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
+        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-lime-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-lime-300 uppercase">Doubles Champions</div>
           <div class="text-4xl mt-2 flex justify-center gap-3">
             {winners.map((w) => (

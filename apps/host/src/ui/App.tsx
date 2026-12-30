@@ -277,7 +277,7 @@ function PostGameVoteBanner({ state }: { state: HostHudState }) {
   if (voted === 0 && total <= 1) return null;
 
   return (
-    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-3 px-4 py-2 rounded-full bg-slate-950/90 backdrop-blur-md border border-amber-300/60 shadow-2xl text-xs font-black tracking-wide">
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-3 px-4 py-2 rounded-full bg-slate-950/90 border border-amber-300/60 shadow-2xl text-xs font-black tracking-wide">
       <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200">
         🔄 Play Again: {playAgain}
       </span>
@@ -655,7 +655,7 @@ function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
 
         {/* 10-Frame Classic Bowling Scoreboard (1..4 Players) */}
         {snap && snap.players.length > 0 && (
-          <div class="bg-slate-950/82 backdrop-blur-md border border-slate-700/70 rounded-2xl overflow-hidden shadow-2xl divide-y divide-slate-800">
+          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl overflow-hidden shadow-2xl divide-y divide-slate-800">
             {snap.players.map((pl, pIdx) => {
               const charSpec = getCharacterById(pl.characterId);
               const themeSpec = getThemeColorById(pl.themeColor);
@@ -798,7 +798,7 @@ function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
       {/* Bottom Aim / Power / Keyboard Debug Bar */}
       <div class="w-full max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3 pointer-events-auto">
         {snap && activePlayer && (
-          <div class="bg-slate-950/82 backdrop-blur-md border border-slate-700/70 rounded-2xl px-4 py-3 flex items-center gap-5">
+          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl px-4 py-3 flex items-center gap-5">
             <div class="flex items-center gap-2 pr-2 border-r border-slate-800">
               <span class="text-2xl leading-none">
                 {getCharacterById(activePlayer.characterId).emoji}
@@ -867,7 +867,7 @@ function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
 
       {/* Game Over / Winner Podium Modal */}
       {snap?.phase === 'game_over' && activePlayer && (
-        <div class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto z-30">
+        <div class="fixed inset-0 bg-slate-950/86 flex items-center justify-center p-4 pointer-events-auto z-30">
           <div class="w-full max-w-md bg-slate-900 border border-amber-400/50 rounded-3xl p-8 text-center shadow-2xl">
             <div class="text-xs font-extrabold uppercase tracking-widest text-amber-400">
               Match Complete

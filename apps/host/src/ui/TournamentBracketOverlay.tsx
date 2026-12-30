@@ -67,7 +67,7 @@ function BracketMatchCard({
 
   return (
     <div
-      class={`rounded-2xl p-3 backdrop-blur-md border transition-all ${
+      class={`rounded-2xl p-3 border transition-all ${
         isCurrent
           ? 'bg-slate-900/95 border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.35)] scale-[1.02]'
           : 'bg-slate-950/82 border-white/15'
@@ -122,7 +122,7 @@ export function TournamentBracketOverlay(props: TournamentBracketOverlayProps) {
     : null;
 
   return (
-    <div class="relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl bg-slate-950/90 backdrop-blur-lg border-2 border-amber-300/80 rounded-3xl p-6 shadow-2xl">
+    <div class="relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl bg-slate-950/90 border-2 border-amber-300/80 rounded-3xl p-6 shadow-2xl">
       <div class="text-center mb-4">
         <div class="text-[11px] font-black tracking-[0.22em] text-amber-300 uppercase">
           {isGameFinished

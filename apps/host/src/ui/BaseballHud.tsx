@@ -71,7 +71,7 @@ export function BaseballHud(props: BaseballHudProps) {
         </div>
 
         {/* 5-Pitch Derby Scoreboard */}
-        <div class="bg-slate-950/78 backdrop-blur-md border border-orange-400/25 rounded-2xl overflow-hidden shadow-xl">
+        <div class="bg-slate-950/90 border border-orange-400/25 rounded-2xl overflow-hidden shadow-xl">
           <div class="grid grid-cols-[1.4fr_repeat(5,1fr)_0.7fr_0.8fr] text-[11px] font-black text-slate-300 bg-slate-900/80 px-3 py-1 border-b border-white/10">
             <div>BATTER</div>
             {['P1', 'P2', 'P3', 'P4', '🔥P5'].map((lbl, idx) => (
@@ -117,7 +117,7 @@ export function BaseballHud(props: BaseballHudProps) {
 
       {/* Game Over Podium */}
       {snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
+        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Home Run Derby Champion</div>
           <h2 class="text-3xl font-black text-white mt-1">🏆 {sorted[0]?.name}</h2>
           <div class="mt-4 flex flex-col gap-2">
@@ -141,7 +141,7 @@ export function BaseballHud(props: BaseballHudProps) {
 
       {/* Bottom Batter Dock */}
       <div class="flex items-end justify-between gap-3">
-        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/82 backdrop-blur-md border border-white/15">
+        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/92 border border-white/15">
           <span class="text-2xl">{activeChar.emoji}</span>
           <div>
             <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">Up to Bat</div>

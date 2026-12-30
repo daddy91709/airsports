@@ -478,7 +478,7 @@ export function GameBriefing(props: GameBriefingProps) {
   const isClay = gameId === 'clayshooting';
 
   return (
-    <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/68 backdrop-blur-md p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
+    <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/84 p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
       {/* Top Bar */}
       <div class="w-full max-w-6xl mx-auto flex items-center justify-between gap-3">
         <div class="flex items-center gap-3">
@@ -689,7 +689,7 @@ export function GameBriefing(props: GameBriefingProps) {
       </div>
 
       {/* Bottom Readiness Bar */}
-      <div class="w-full max-w-6xl mx-auto rounded-3xl bg-white/95 backdrop-blur-xl border-2 border-white shadow-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="w-full max-w-6xl mx-auto rounded-3xl bg-white/95 border-2 border-white shadow-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center flex-wrap gap-2.5">
           <div class="text-xs font-black uppercase tracking-wider text-slate-500 mr-1">
             Ready {readyCount}/{totalPlayers}

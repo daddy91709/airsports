@@ -1,0 +1,112 @@
+import type * as THREE from 'three';
+import type { MinigameId } from '@airsports/protocol';
+import type { CharacterAssetCache } from './characterAssets.js';
+import type { AirHockeyScene } from './AirHockeyScene.js';
+import type { ArcheryScene } from './ArcheryScene.js';
+import type { BaseballScene } from './BaseballScene.js';
+import type { BasketballScene } from './BasketballScene.js';
+import type { BowlingScene } from './BowlingScene.js';
+import type { BoxingScene } from './BoxingScene.js';
+import type { ChambaraScene } from './ChambaraScene.js';
+import type { ClayShootingScene } from './ClayShootingScene.js';
+import type { CurlingScene } from './CurlingScene.js';
+import type { DartsScene } from './DartsScene.js';
+import type { FrisbeeScene } from './FrisbeeScene.js';
+import type { GolfScene } from './GolfScene.js';
+import type { PingPongScene } from './PingPongScene.js';
+import type { ShuffleboardScene } from './ShuffleboardScene.js';
+import type { TennisScene } from './TennisScene.js';
+
+export interface SportSceneMap {
+  bowling: BowlingScene;
+  darts: DartsScene;
+  golf: GolfScene;
+  archery: ArcheryScene;
+  basketball: BasketballScene;
+  chambara: ChambaraScene;
+  baseball: BaseballScene;
+  curling: CurlingScene;
+  frisbee: FrisbeeScene;
+  boxing: BoxingScene;
+  pingpong: PingPongScene;
+  shuffleboard: ShuffleboardScene;
+  airhockey: AirHockeyScene;
+  tennis: TennisScene;
+  clayshooting: ClayShootingScene;
+}
+
+export type AnySportScene = SportSceneMap[MinigameId];
+
+/**
+ * Dynamically imports and instantiates a single sport's 3D scene on demand.
+ * Enables Vite code-splitting so the Lobby and Party Hub load zero sport scenes.
+ */
+export async function createSportScene<K extends MinigameId>(
+  sport: K,
+  renderer: THREE.WebGLRenderer,
+  container: HTMLElement,
+  charCache: CharacterAssetCache,
+): Promise<SportSceneMap[K]> {
+  switch (sport) {
+    case 'bowling': {
+      const { BowlingScene } = await import('./BowlingScene.js');
+      return new BowlingScene(container, renderer, charCache) as SportSceneMap[K];
+    }
+    case 'darts': {
+      const { DartsScene } = await import('./DartsScene.js');
+      return new DartsScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'golf': {
+      const { GolfScene } = await import('./GolfScene.js');
+      return new GolfScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'archery': {
+      const { ArcheryScene } = await import('./ArcheryScene.js');
+      return new ArcheryScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'basketball': {
+      const { BasketballScene } = await import('./BasketballScene.js');
+      return new BasketballScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'chambara': {
+      const { ChambaraScene } = await import('./ChambaraScene.js');
+      return new ChambaraScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'baseball': {
+      const { BaseballScene } = await import('./BaseballScene.js');
+      return new BaseballScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'curling': {
+      const { CurlingScene } = await import('./CurlingScene.js');
+      return new CurlingScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'frisbee': {
+      const { FrisbeeScene } = await import('./FrisbeeScene.js');
+      return new FrisbeeScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'boxing': {
+      const { BoxingScene } = await import('./BoxingScene.js');
+      return new BoxingScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'pingpong': {
+      const { PingPongScene } = await import('./PingPongScene.js');
+      return new PingPongScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'shuffleboard': {
+      const { ShuffleboardScene } = await import('./ShuffleboardScene.js');
+      return new ShuffleboardScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'airhockey': {
+      const { AirHockeyScene } = await import('./AirHockeyScene.js');
+      return new AirHockeyScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'tennis': {
+      const { TennisScene } = await import('./TennisScene.js');
+      return new TennisScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'clayshooting': {
+      const { ClayShootingScene } = await import('./ClayShootingScene.js');
+      return new ClayShootingScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+  }
+}

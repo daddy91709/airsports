@@ -72,7 +72,7 @@ export function PingPongHud(props: PingPongHudProps) {
 
         {/* Arcade Match Scoreboard (hidden behind full bracket screen) */}
         {!isBracketOverlay && (
-          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/82 backdrop-blur-md border border-amber-400/35 rounded-2xl px-5 py-2 shadow-2xl">
+          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/92 border border-amber-400/35 rounded-2xl px-5 py-2 shadow-2xl">
             <div class="flex items-center gap-2.5">
               <span class="text-2xl">{c0.emoji}</span>
               <span class="text-sm font-black" style={{ color: t0.hex }}>{leaderPlayerId === p0.playerId ? '👑 ' : ''}{p0.name}</span>
@@ -113,7 +113,7 @@ export function PingPongHud(props: PingPongHudProps) {
       )}
 
       {!tState && snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
+        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Table Tennis Champion</div>
           <div class="text-5xl mt-2">{getCharacterById(winner.characterId).emoji}</div>
           <h2 class="text-3xl font-black text-white mt-1">🏆 {winner.name}</h2>

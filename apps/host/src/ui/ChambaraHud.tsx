@@ -183,7 +183,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
 
         {/* VS Duel Bar (hidden behind full bracket screen) */}
         {!isBracketOverlay && (
-          <div class="w-full max-w-4xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl px-4 py-2 shadow-2xl">
+          <div class="w-full max-w-4xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/90 border border-white/15 rounded-2xl px-4 py-2 shadow-2xl">
             {/* Fighter 1 (Left) */}
             <div class="flex items-center gap-3">
               <span class="text-3xl leading-none">{c0.emoji}</span>
@@ -272,7 +272,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
 
       {/* Tournament Single-Elimination Bracket Screen (Before & After Every Match + Final!) */}
       {tState && (isBracketOverlay || snapshot.isGameFinished) && (
-        <div class="relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl bg-slate-950/90 backdrop-blur-lg border-2 border-amber-300/80 rounded-3xl p-6 shadow-2xl">
+        <div class="relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl bg-slate-950/90 border-2 border-amber-300/80 rounded-3xl p-6 shadow-2xl">
           <div class="text-center mb-4">
             <div class="text-[11px] font-black tracking-[0.22em] text-amber-300 uppercase">
               {snapshot.isGameFinished
@@ -367,7 +367,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
 
       {/* Standard 1P/2P Victory Podium (no tournament) */}
       {!tState && snapshot.isGameFinished && (
-        <div class="relative z-20 self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
+        <div class="relative z-20 self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">
             Sunset Pagoda Swordmaster
           </div>

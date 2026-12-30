@@ -114,7 +114,7 @@ export function DartsHud(props: DartsHudProps) {
             return (
               <div
                 key={pl.playerId}
-                class={`rounded-2xl bg-slate-950/85 backdrop-blur-md border-2 px-3 py-2 flex items-center justify-between transition-all ${
+                class={`rounded-2xl bg-slate-950/92 border-2 px-3 py-2 flex items-center justify-between transition-all ${
                   isActive ? 'scale-[1.02] shadow-lg' : 'border-slate-700/70 opacity-90'
                 }`}
                 style={{
@@ -158,7 +158,7 @@ export function DartsHud(props: DartsHudProps) {
       {/* Bottom Aim / Throw Controls */}
       <div class="w-full max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3 pointer-events-auto">
         {active && (
-          <div class="bg-slate-950/85 backdrop-blur-md border border-slate-700/70 rounded-2xl px-4 py-2.5 flex items-center gap-4">
+          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl px-4 py-2.5 flex items-center gap-4">
             <div class="flex items-center gap-2 pr-3 border-r border-slate-800">
               <span class="text-2xl leading-none">{getCharacterById(active.characterId).emoji}</span>
               <div>
@@ -210,7 +210,7 @@ export function DartsHud(props: DartsHudProps) {
       )}
 
       {snap.phase === 'game_over' && (
-        <div class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto z-30">
+        <div class="fixed inset-0 bg-slate-950/86 flex items-center justify-center p-4 pointer-events-auto z-30">
           <div class="w-full max-w-md bg-slate-900 border border-amber-400/50 rounded-3xl p-8 text-center shadow-2xl">
             <div class="text-xs font-extrabold uppercase tracking-widest text-amber-400">
               Darts Complete

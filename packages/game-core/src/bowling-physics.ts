@@ -1,6 +1,9 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER_TYPES from '@dimforge/rapier3d-compat';
 import { clamp } from '@airsports/protocol';
 import { BOWLING_CONSTANTS, getStandardPinRack } from './constants.js';
+
+type RapierModule = typeof import('@dimforge/rapier3d-compat');
+let RAPIER!: RapierModule;
 
 export interface Vec3 {
   x: number;
@@ -53,14 +56,22 @@ let rapierInitPromise: Promise<void> | null = null;
 
 export async function ensureRapierInitialized(): Promise<void> {
   if (!rapierInitPromise) {
-    rapierInitPromise = RAPIER.init().then(() => undefined);
+    rapierInitPromise = import('@dimforge/rapier3d-compat').then(async (mod) => {
+      const rapier = ((mod as unknown as { default?: RapierModule }).default ?? mod) as RapierModule;
+      await rapier.init();
+      RAPIER = rapier;
+    });
   }
   await rapierInitPromise;
 }
 
+export function getRapierModule(): RapierModule {
+  return RAPIER;
+}
+
 interface PinBodyEntry {
   pinNumber: number;
-  body: RAPIER.RigidBody;
+  body: RAPIER_TYPES.RigidBody;
   colliderHandles: number[];
   active: boolean;
   fallen: boolean;
@@ -72,9 +83,9 @@ interface PinBodyEntry {
  * Headless 120Hz Rapier3D physics world for USBC bowling.
  */
 export class BowlingPhysicsWorld {
-  private world!: RAPIER.World;
-  private eventQueue!: RAPIER.EventQueue;
-  private ballBody!: RAPIER.RigidBody;
+  private world!: RAPIER_TYPES.World;
+  private eventQueue!: RAPIER_TYPES.EventQueue;
+  private ballBody!: RAPIER_TYPES.RigidBody;
   private ballColliderHandle = -1;
   private pins: PinBodyEntry[] = [];
   private colliderToPin = new Map<number, number>();

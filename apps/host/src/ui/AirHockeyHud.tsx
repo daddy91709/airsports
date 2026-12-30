@@ -67,7 +67,7 @@ export function AirHockeyHud(props: AirHockeyHudProps) {
         </div>
 
         {!isBracketOverlay && (
-          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/82 backdrop-blur-md border border-cyan-400/40 rounded-2xl px-5 py-2 shadow-2xl">
+          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/92 border border-cyan-400/40 rounded-2xl px-5 py-2 shadow-2xl">
             <div class="flex items-center gap-2.5">
               <span class="text-2xl">{c0.emoji}</span>
               <span class="text-sm font-black" style={{ color: t0.hex }}>
@@ -112,7 +112,7 @@ export function AirHockeyHud(props: AirHockeyHudProps) {
       )}
 
       {!tState && snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 backdrop-blur-lg border-2 border-cyan-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
+        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-cyan-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
           <div class="text-xs font-black tracking-[0.2em] text-cyan-300 uppercase">Neon Rink Champion</div>
           <div class="text-5xl mt-2">{getCharacterById(winner.characterId).emoji}</div>
           <h2 class="text-3xl font-black text-white mt-1">🏆 {winner.name}</h2>

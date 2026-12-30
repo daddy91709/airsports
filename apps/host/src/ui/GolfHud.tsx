@@ -116,7 +116,7 @@ export function GolfHud(props: GolfHudProps) {
         </div>
 
         {/* 5-Hole Compact Table */}
-        <div class="bg-slate-950/80 backdrop-blur-md border border-emerald-300/35 rounded-2xl overflow-hidden shadow-xl">
+        <div class="bg-slate-950/90 border border-emerald-300/35 rounded-2xl overflow-hidden shadow-xl">
           <div class="grid grid-cols-8 text-center text-[10px] font-black text-emerald-200 bg-emerald-950/70 py-1 divide-x divide-slate-800">
             <div class="col-span-2">PLAYER</div>
             {GOLF_HOLES.map((h) => (
@@ -171,7 +171,7 @@ export function GolfHud(props: GolfHudProps) {
       {/* Bottom Controls */}
       <div class="w-full max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3 pointer-events-auto">
         {active && (
-          <div class="bg-slate-950/82 backdrop-blur-md border border-slate-700/70 rounded-2xl px-4 py-2.5 flex items-center gap-5">
+          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl px-4 py-2.5 flex items-center gap-5">
             <div class="flex items-center gap-2 pr-3 border-r border-slate-800">
               <span class="text-2xl leading-none">{getCharacterById(active.characterId).emoji}</span>
               <div>
@@ -216,7 +216,7 @@ export function GolfHud(props: GolfHudProps) {
       )}
 
       {snap.phase === 'game_over' && (
-        <div class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto z-30">
+        <div class="fixed inset-0 bg-slate-950/86 flex items-center justify-center p-4 pointer-events-auto z-30">
           <div class="w-full max-w-md bg-slate-900 border border-emerald-400/50 rounded-3xl p-8 text-center shadow-2xl">
             <div class="text-xs font-extrabold uppercase tracking-widest text-emerald-400">
               Sunny Snack Island Complete

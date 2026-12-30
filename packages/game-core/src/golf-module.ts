@@ -1,10 +1,11 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER_TYPES from '@dimforge/rapier3d-compat';
 import {
   type CharacterId,
   type GolfPuttPayload,
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import { ensureRapierInitialized, getRapierModule } from './bowling-physics.js';
 import {
   GOLF_CONSTANTS,
   GOLF_HOLES,
@@ -94,9 +95,9 @@ export class GolfSportModule
   public readonly name = 'Mini-Golf';
 
   private rapierReady = false;
-  private world: RAPIER.World | null = null;
-  private ballBody: RAPIER.RigidBody | null = null;
-  private obstacleBodies = new Map<string, RAPIER.RigidBody>();
+  private world: RAPIER_TYPES.World | null = null;
+  private ballBody: RAPIER_TYPES.RigidBody | null = null;
+  private obstacleBodies = new Map<string, RAPIER_TYPES.RigidBody>();
 
   private players: GolfPlayerSnapshot[] = [];
   private holeIndex = 0;
@@ -125,7 +126,7 @@ export class GolfSportModule
 
   public async init(config?: GolfConfig): Promise<void> {
     if (!this.rapierReady) {
-      await RAPIER.init();
+      await ensureRapierInitialized();
       this.rapierReady = true;
     }
     this.reset(config);
@@ -209,6 +210,7 @@ export class GolfSportModule
   }
 
   private rebuildWorld(hole: GolfHoleDefinition): void {
+    const RAPIER = getRapierModule();
     if (this.world) {
       this.world.free();
     }

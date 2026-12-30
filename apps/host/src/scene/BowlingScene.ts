@@ -256,6 +256,9 @@ export class BowlingScene {
   private neighborBallsInstanced!: THREE.InstancedMesh;
   private readonly standardRack = getStandardPinRack();
   private charCache: CharacterAssetCache;
+  private readonly ownsRenderer: boolean;
+  private readonly ownsCharCache: boolean;
+  private unsubChars: (() => void) | null = null;
   private trailLine!: THREE.Line;
   private trailPositions!: Float32Array;
   private aimGuideLine!: THREE.Line;
@@ -338,7 +341,9 @@ export class BowlingScene {
 
     if (sharedRenderer) {
       this.renderer = sharedRenderer;
+      this.ownsRenderer = false;
     } else {
+      this.ownsRenderer = true;
       this.renderer = new THREE.WebGLRenderer({
         antialias: true,
         powerPreference: 'high-performance',
@@ -355,6 +360,7 @@ export class BowlingScene {
       container.appendChild(this.renderer.domElement);
     }
 
+    this.ownsCharCache = !sharedCharCache;
     this.charCache = sharedCharCache ?? new CharacterAssetCache();
 
     this.scene = new THREE.Scene();
@@ -524,7 +530,7 @@ export class BowlingScene {
 
   private buildCharactersAndNpcs(): void {
     this.foodGeos = this.charCache.getGeometries();
-    this.charCache.subscribe((cid, geo) => {
+    this.unsubChars = this.charCache.subscribe((cid, geo) => {
       if (this.activeHeroCharId === cid) {
         this.heroBodyMesh.geometry = geo;
       }
@@ -1490,6 +1496,8 @@ export class BowlingScene {
   public dispose(): void {
     this.resizeObserver.disconnect();
     window.removeEventListener('resize', this.handleResize);
+    this.unsubChars?.();
+    this.unsubChars = null;
     for (const tex of this.ballTextureCache.values()) {
       tex.dispose();
     }
@@ -1498,11 +1506,15 @@ export class BowlingScene {
     for (const d of this.alleyBuild.disposables) {
       d.dispose();
     }
-    for (const geo of Object.values(this.foodGeos)) {
-      geo.dispose();
+    if (this.ownsCharCache) {
+      for (const geo of Object.values(this.foodGeos)) {
+        geo.dispose();
+      }
     }
     this.foodMat.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    if (this.ownsRenderer) {
+      this.renderer.dispose();
+      this.renderer.domElement.remove();
+    }
   }
 }

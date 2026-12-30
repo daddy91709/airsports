@@ -56,7 +56,7 @@ export function ClayShootingHud(props: ClayShootingHudProps) {
         </div>
 
         {/* Clean Top Scoreboard Bar */}
-        <div class="w-full max-w-2xl mx-auto flex items-center justify-between bg-slate-950/78 backdrop-blur-md border border-orange-400/40 rounded-2xl px-4 py-2 shadow-2xl gap-3">
+        <div class="w-full max-w-2xl mx-auto flex items-center justify-between bg-slate-950/90 border border-orange-400/40 rounded-2xl px-4 py-2 shadow-2xl gap-3">
           <div class="flex items-center gap-2">
             <span class="text-xs font-black uppercase tracking-wider text-orange-300">
               RD {snapshot.round}/{snapshot.maxRounds}
@@ -121,7 +121,7 @@ export function ClayShootingHud(props: ClayShootingHudProps) {
 
       {/* Victory Podium */}
       {snapshot.isGameFinished && (
-        <div class="fixed inset-0 flex items-center justify-center bg-slate-950/55 backdrop-blur-sm z-30 pointer-events-auto">
+        <div class="fixed inset-0 flex items-center justify-center bg-slate-950/78 z-30 pointer-events-auto">
           <div class="bg-slate-900/95 border-2 border-orange-400 rounded-3xl px-8 py-6 text-center shadow-2xl max-w-md w-full mx-4">
             <div class="text-5xl mb-2">{getCharacterById(winner.characterId).emoji}</div>
             <div class="text-xs font-black uppercase tracking-[0.2em] text-orange-300">Clay Shooting Champion</div>
