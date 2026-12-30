@@ -31,7 +31,7 @@ describe('BoxingSportModule', () => {
       action: { kind: 'guard', guardActive: false, source: 'touch', clientTimestampMs: 30 },
     });
 
-    for (let t = 0; t < 260; t++) {
+    for (let t = 0; t < 480; t++) {
       if (game.getSnapshot().phase === 'fighting') {
         game.applyInput({
           type: 'BOXING_ACTION',
@@ -63,7 +63,7 @@ describe('BoxingSportModule', () => {
 
     const koBy = (attackerId: string) => {
       game.applyInput({ type: 'ADVANCE_BRACKET' });
-      for (let t = 0; t < 260; t++) {
+      for (let t = 0; t < 480; t++) {
         if (game.getSnapshot().phase === 'fighting') {
           game.applyInput({
             type: 'BOXING_ACTION',
@@ -111,9 +111,9 @@ describe('BoxingSportModule', () => {
     for (let i = 0; i < 15; i++) game.step(0.05);
     expect(game.drainEvents().some((e) => e.type === 'BEAT_TICK')).toBe(true);
 
-    // 8 perfect light jabs fill Groove (+14 each => >= 100) before P2 drops (8*5 = 40 dmg < 100 HP)
+    // 7 perfect light jabs fill Groove (+16 each => >= 100) before P2 drops (7*5 = 35 dmg < 100 HP)
     let rushTriggered = false;
-    for (let t = 0; t < 200; t++) {
+    for (let t = 0; t < 280; t++) {
       const snap = game.getSnapshot();
       if (snap.beatPhase <= 0.1 || snap.beatPhase >= 0.9) {
         game.applyInput({
@@ -138,7 +138,7 @@ describe('BoxingSportModule', () => {
           });
           const hitEv = game.drainEvents().find((e) => e.type === 'PUNCH_HIT');
           expect(hitEv && hitEv.type === 'PUNCH_HIT' ? hitEv.guardBreak : false).toBe(true);
-          expect(hpBefore - game.getSnapshot().boxers[1].hp).toBeGreaterThanOrEqual(10);
+          expect(hpBefore - game.getSnapshot().boxers[1].hp).toBeGreaterThanOrEqual(8);
           break;
         }
       }
@@ -156,7 +156,7 @@ describe('BoxingSportModule', () => {
       ],
     });
 
-    for (let t = 0; t < 160; t++) {
+    for (let t = 0; t < 260; t++) {
       if (game.getSnapshot().phase === 'knockdown') break;
       game.applyInput({
         type: 'BOXING_ACTION',
@@ -180,5 +180,37 @@ describe('BoxingSportModule', () => {
     expect(rec.boxers[1].hp).toBe(90);
     expect(rec.boxers[1].knockedDown).toBe(false);
     expect(rec.lastCallout).toBe('RHYTHM GET-UP!');
+  });
+
+  it('penalizes off-beat spam with lower damage and longer cooldown than on-beat hits', () => {
+    const onBeat = new BoxingSportModule();
+    onBeat.reset({ players: [{ playerId: 'p1', name: 'P1' }, { playerId: 'p2', name: 'P2' }] });
+    onBeat.applyInput({
+      type: 'BOXING_ACTION',
+      playerId: 'p1',
+      action: { kind: 'uppercut', power: 1.0, source: 'touch', clientTimestampMs: 10 },
+    });
+    const dmgOnBeat = 100 - onBeat.getSnapshot().boxers[1].hp;
+
+    const offBeat = new BoxingSportModule();
+    offBeat.reset({ players: [{ playerId: 'p1', name: 'P1' }, { playerId: 'p2', name: 'P2' }] });
+    for (let i = 0; i < 6; i++) offBeat.step(0.05); // beatPhase ≈ 0.46 (off-beat!)
+    offBeat.applyInput({
+      type: 'BOXING_ACTION',
+      playerId: 'p1',
+      action: { kind: 'uppercut', power: 1.0, source: 'touch', clientTimestampMs: 310 },
+    });
+    const dmgOffBeat = 100 - offBeat.getSnapshot().boxers[1].hp;
+    expect(dmgOffBeat).toBeLessThan(dmgOnBeat);
+
+    // Off-beat recovery cooldown (> 0.56s) blocks spam punch at +0.55s
+    for (let i = 0; i < 11; i++) offBeat.step(0.05);
+    const hpMid = offBeat.getSnapshot().boxers[1].hp;
+    offBeat.applyInput({
+      type: 'BOXING_ACTION',
+      playerId: 'p1',
+      action: { kind: 'uppercut', power: 1.0, source: 'touch', clientTimestampMs: 860 },
+    });
+    expect(offBeat.getSnapshot().boxers[1].hp).toBe(hpMid);
   });
 });

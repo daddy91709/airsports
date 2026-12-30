@@ -19,16 +19,16 @@ export const BOXING_CONSTANTS = {
   MATCH_TIME_S: 60,
   MAX_HP: 100,
   KNOCKDOWNS_FOR_TKO: 2,
-  PUNCH_ANIM_S: 0.26,
-  PUNCH_COOLDOWN_S: 0.34,
-  RUSH_PUNCH_COOLDOWN_S: 0.20,
-  DODGE_WINDOW_S: 0.42,
+  PUNCH_ANIM_S: 0.34,
+  PUNCH_COOLDOWN_S: 0.52,
+  RUSH_PUNCH_COOLDOWN_S: 0.30,
+  DODGE_WINDOW_S: 0.48,
   COUNTER_WINDOW_S: 1.25,
   KD_RECOVERY_S: 2.2,
   KD_RHYTHM_HITS_NEEDED: 3,
   BRACKET_AUTO_ADVANCE_S: 5.0,
-  BASE_BPM: 112,
-  RUSH_BPM: 126,
+  BASE_BPM: 92,
+  RUSH_BPM: 106,
   RUSH_DURATION_S: 4.2,
   BEAT_PERFECT_TOL: 0.16,
   BEAT_GOOD_TOL: 0.27,
@@ -357,7 +357,7 @@ export class BoxingSportModule
     const def = this.boxers[defenderIdx];
 
     const inRush = atk.rushTimer > 0;
-    if (this.cooldowns[attackerIdx] > 0 || (!inRush && atk.stamina < 10)) return;
+    if (this.cooldowns[attackerIdx] > 0 || (!inRush && atk.stamina < 14)) return;
 
     const timing = this.judgeBeat();
     atk.lastTiming = timing;
@@ -374,11 +374,11 @@ export class BoxingSportModule
     atk.telegraphTimer = 0;
     atk.punchKind = kind;
     atk.punchTimer = BOXING_CONSTANTS.PUNCH_ANIM_S;
-    const baseCost = kind === 'uppercut' ? 18 : 12;
+    const baseCost = (kind === 'uppercut' ? 18 : 12) + (timing === 'off' && !inRush ? 8 : 0);
     atk.stamina = Math.max(0, atk.stamina - (inRush ? baseCost * 0.5 : baseCost));
     this.cooldowns[attackerIdx] = inRush
       ? BOXING_CONSTANTS.RUSH_PUNCH_COOLDOWN_S
-      : BOXING_CONSTANTS.PUNCH_COOLDOWN_S;
+      : BOXING_CONSTANTS.PUNCH_COOLDOWN_S + (timing === 'off' ? 0.14 : 0);
 
     this.events.push({ type: 'PUNCH_SWING', boxerIndex: attackerIdx, kind });
 
@@ -398,7 +398,7 @@ export class BoxingSportModule
     const isCounter = atk.counterWindowTimer > 0;
     if (isCounter) atk.counterWindowTimer = 0;
 
-    const beatMult = timing === 'perfect' ? 1.18 : timing === 'good' ? 1.08 : 1.0;
+    const beatMult = timing === 'perfect' ? 1.18 : timing === 'good' ? 1.08 : 0.75;
     const baseDmg = kind === 'uppercut' ? 8.5 : kind === 'hook_right' ? 6.5 : 4.5;
     let dmg = Math.round(baseDmg * (0.78 + power * 0.34) * beatMult * (isCounter ? 1.5 : 1.0));
     let blocked = def.guarding;
@@ -422,7 +422,7 @@ export class BoxingSportModule
     } else {
       atk.punchesLanded++;
       def.hitTimer = 0.22;
-      this.addGroove(attackerIdx, timing === 'perfect' ? 14 : timing === 'good' ? 9 : 3);
+      this.addGroove(attackerIdx, timing === 'perfect' ? 16 : timing === 'good' ? 10 : 1);
       if (isCounter) {
         this.setCallout('COUNTER SMASH!', 0.55);
       } else if (kind === 'uppercut') {
@@ -513,7 +513,7 @@ export class BoxingSportModule
     if (this.beatIndex <= 2) return;
 
     const beatDur = 60 / bpm;
-    const mod = this.aiBeatStep % 6;
+    const mod = this.aiBeatStep % 8;
     this.aiBeatStep++;
 
     if (mod === 0) {
@@ -524,21 +524,24 @@ export class BoxingSportModule
     } else if (mod === 1 && this.aiPendingPunch) {
       const k = this.aiPendingPunch;
       this.aiPendingPunch = null;
-      this.executePunch(1, k, 0.7);
-    } else if (mod === 2) {
+      this.executePunch(1, k, 0.68);
+    } else if (mod === 3) {
       ai.telegraphKind = null;
       ai.guarding = true;
-    } else if (mod === 3) {
-      ai.guarding = true;
     } else if (mod === 4) {
+      ai.guarding = false;
+    } else if (mod === 5) {
       ai.guarding = false;
       this.aiPendingPunch = 'uppercut';
       ai.telegraphKind = 'uppercut';
       ai.telegraphTimer = beatDur * 0.9;
-    } else if (mod === 5 && this.aiPendingPunch) {
+    } else if (mod === 6 && this.aiPendingPunch) {
       const k = this.aiPendingPunch;
       this.aiPendingPunch = null;
-      this.executePunch(1, k, 0.78);
+      this.executePunch(1, k, 0.74);
+    } else {
+      ai.guarding = false;
+      ai.telegraphKind = null;
     }
   }
 
@@ -603,7 +606,7 @@ export class BoxingSportModule
     for (let i = 0; i < 2; i++) {
       const b = this.boxers[i]!;
       this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
-      b.stamina = Math.min(100, b.stamina + dt * (b.rushTimer > 0 ? 44 : 26));
+      b.stamina = Math.min(100, b.stamina + dt * (b.rushTimer > 0 ? 36 : 22));
       if (b.rushTimer > 0) {
         b.rushTimer = Math.max(0, b.rushTimer - dt);
         b.groove = clamp((b.rushTimer / BOXING_CONSTANTS.RUSH_DURATION_S) * 100, 0, 100);

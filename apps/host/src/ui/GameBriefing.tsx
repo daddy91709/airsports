@@ -552,7 +552,7 @@ export function GameBriefing(props: GameBriefingProps) {
                             : isFrisbee
                               ? 'Aim toward the floating tropical target sandbar and tilt your wrist to bank your frisbee smoothly against the sea breeze!'
                               : isBoxing
-                                ? 'Punch on the live 112 BPM beat to charge your Groove bar! Forward = Jab, Sideways = Hook, Up = Uppercut.'
+                                ? 'Punch on the live 92 BPM beat to charge your Groove bar! Forward = Jab, Sideways = Hook, Up = Uppercut.'
                                 : isPingPong
                                   ? 'Swing your phone like a table tennis paddle when the green return halo lights up to send spin shots & smashes!'
                                   : isAirHockey

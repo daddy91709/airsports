@@ -473,7 +473,7 @@ export class BoxingScene {
         react = 'boxing_hit';
       } else if (b.punchTimer > 0) {
         react = b.punchKind === 'jab_left' ? 'boxing_punch_l' : 'boxing_punch_r';
-        rTime = 0.26 - b.punchTimer;
+        rTime = 0.34 - b.punchTimer;
       }
 
       // Boxer 0 at z=+0.78 facing -Z (yaw=PI); Boxer 1 at z=-0.78 facing +Z (yaw=0)
@@ -515,7 +515,7 @@ export class BoxingScene {
       // Attach solid Blender boxing gloves clearly flanking shoulders so BOTH gloves read crisply in behind-the-back POV!
       const glL = this.gloveMeshes[idx * 2]!;
       const glR = this.gloveMeshes[idx * 2 + 1]!;
-      const punchPhase = b.punchTimer > 0 ? Math.sin((1 - b.punchTimer / 0.26) * Math.PI) : 0;
+      const punchPhase = b.punchTimer > 0 ? Math.sin((1 - b.punchTimer / 0.34) * Math.PI) : 0;
       const gBlend = this.smoothGuard[idx]!;
       const gloveScale = b.rushTimer > 0 ? 1.12 + pulse * 0.06 : 1.0;
 

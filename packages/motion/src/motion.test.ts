@@ -1119,24 +1119,24 @@ describe('BoxingPunchEngine', () => {
       timestampMs: 100,
       accelIncludingGravity: { x: -4.5, y: 8.5, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
-      orientationDeg: { alpha: 0, beta: 45, gamma: -36 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: -38 },
       holdButton: false,
     });
     expect(tiltL.action?.kind).toBe('dodge_left');
 
     // Holding tilt does not re-fire before returning near center
     const stillL = engine.processRawSample({
-      timestampMs: 600,
+      timestampMs: 700,
       accelIncludingGravity: { x: -4.5, y: 8.5, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
-      orientationDeg: { alpha: 0, beta: 45, gamma: -35 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: -37 },
       holdButton: false,
     });
     expect(stillL.action).toBeNull();
 
     // Return near center to re-arm
     engine.processRawSample({
-      timestampMs: 750,
+      timestampMs: 850,
       accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
       orientationDeg: { alpha: 0, beta: 45, gamma: 4 },
@@ -1144,13 +1144,63 @@ describe('BoxingPunchEngine', () => {
     });
 
     const tiltR = engine.processRawSample({
-      timestampMs: 900,
+      timestampMs: 1000,
       accelIncludingGravity: { x: 4.5, y: 8.5, z: 0 },
       rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
-      orientationDeg: { alpha: 0, beta: 45, gamma: 36 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 38 },
       holdButton: false,
     });
     expect(tiltR.action?.kind).toBe('dodge_right');
+  });
+
+  it('rejects gentle wrist wiggles and recoil follow-through without settling', () => {
+    const engine = new BoxingPunchEngine();
+    // Gentle wrist movement / roll must never trigger a punch
+    const wiggle = engine.processRawSample({
+      timestampMs: 200,
+      accelIncludingGravity: { x: 1.5, y: 11.2, z: 0 },
+      rotationRateDegPerSec: { alpha: 110, beta: 100, gamma: 180 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 10 },
+      holdButton: false,
+    });
+    expect(wiggle.action).toBeNull();
+
+    // Real punch fires cleanly
+    const punch = engine.processRawSample({
+      timestampMs: 500,
+      accelIncludingGravity: { x: 2, y: 15.5, z: 4 },
+      rotationRateDegPerSec: { alpha: 185, beta: 40, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      holdButton: false,
+    });
+    expect(punch.action?.kind).toBe('hook_right');
+
+    // Immediate recoil after 450ms WITHOUT returning near rest must NOT re-fire!
+    const recoil = engine.processRawSample({
+      timestampMs: 960,
+      accelIncludingGravity: { x: 2, y: 15.5, z: 4 },
+      rotationRateDegPerSec: { alpha: 185, beta: 40, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      holdButton: false,
+    });
+    expect(recoil.action).toBeNull();
+
+    // Once phone settles near rest, next punch is allowed
+    engine.processRawSample({
+      timestampMs: 1100,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 10, beta: 10, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 0 },
+      holdButton: false,
+    });
+    const next = engine.processRawSample({
+      timestampMs: 1250,
+      accelIncludingGravity: { x: 2, y: 15.5, z: 4 },
+      rotationRateDegPerSec: { alpha: 20, beta: 210, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 55, gamma: 0 },
+      holdButton: false,
+    });
+    expect(next.action?.kind).toBe('uppercut');
   });
 });
 

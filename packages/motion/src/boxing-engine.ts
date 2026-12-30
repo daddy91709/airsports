@@ -12,19 +12,21 @@ export interface BoxingMotionOutput {
   action: BoxingActionPayload | null;
 }
 
-const PUNCH_COOLDOWN_MS = 180;
-const DODGE_COOLDOWN_MS = 340;
+const PUNCH_COOLDOWN_MS = 420;
+const DODGE_COOLDOWN_MS = 520;
 
 /**
  * Boxing punch, tilt-slip & guard motion engine:
  * - Hold button -> Guard!
- * - Lateral tilt (>= 30 deg) -> Slip dodge (`dodge_left` / `dodge_right`) with hysteresis re-arm!
- * - Snappy forward punch / hook / uppercut flick -> emits `jab_left`, `hook_right`, or `uppercut`.
+ * - Lateral tilt (>= 34 deg) -> Slip dodge (`dodge_left` / `dodge_right`) with hysteresis re-arm!
+ * - Deliberate punch / hook / uppercut -> requires real dynamic accel + non-roll angular swing
+ *   AND returning near rest before re-arming so gentle tilts or recoil never spam phantom punches.
  */
 export class BoxingPunchEngine {
   private prevGuard = false;
   private lastPunchMs = -1000;
   private lastDodgeMs = -1000;
+  private punchArmed = true;
   private dodgeArmed = true;
   private jabToggle = false;
 
@@ -32,6 +34,7 @@ export class BoxingPunchEngine {
     this.prevGuard = false;
     this.lastPunchMs = -1000;
     this.lastDodgeMs = -1000;
+    this.punchArmed = true;
     this.dodgeArmed = true;
     this.jabToggle = false;
   }
@@ -55,23 +58,30 @@ export class BoxingPunchEngine {
       return { phase: 'backswing', guardActive: true, action: null };
     }
 
-    const { alpha, beta, gamma } = sample.rotationRateDegPerSec;
-    const gyroMag = Math.hypot(alpha, beta, gamma);
+    const { alpha, beta } = sample.rotationRateDegPerSec;
+    const swingRate = Math.hypot(alpha, beta); // exclude wrist roll (gamma) so slips never punch!
     const { x, y, z } = sample.accelIncludingGravity;
     const dynAccel = Math.abs(Math.hypot(x, y, z) - 9.81);
 
-    if (sample.timestampMs - this.lastPunchMs >= PUNCH_COOLDOWN_MS && (gyroMag >= 145 || dynAccel >= 7.2)) {
+    // Rest-gate: wait for follow-through / recoil to settle before allowing another punch
+    if (!this.punchArmed && dynAccel < 3.5 && swingRate < 110) {
+      this.punchArmed = true;
+    }
+
+    const realPunch = dynAccel >= 5.2 && (swingRate >= 175 || dynAccel >= 10.5);
+    if (this.punchArmed && sample.timestampMs - this.lastPunchMs >= PUNCH_COOLDOWN_MS && realPunch) {
+      this.punchArmed = false;
       this.lastPunchMs = sample.timestampMs;
       let kind: BoxingActionKind;
-      if (beta > 135) {
+      if (beta > 145) {
         kind = 'uppercut';
-      } else if (Math.abs(alpha) > 155) {
+      } else if (Math.abs(alpha) > 165) {
         kind = 'hook_right';
       } else {
         this.jabToggle = !this.jabToggle;
         kind = this.jabToggle ? 'jab_left' : 'hook_right';
       }
-      const power = clamp(0.45 + (gyroMag / 340) * 0.35 + (dynAccel / 16) * 0.25, 0.45, 1.0);
+      const power = clamp(0.45 + (swingRate / 380) * 0.35 + (dynAccel / 18) * 0.25, 0.45, 1.0);
       return {
         phase: 'released',
         guardActive: false,
@@ -89,11 +99,11 @@ export class BoxingPunchEngine {
       g === 0 && Math.abs(x) > 1.5
         ? Math.atan2(x, Math.hypot(y, z)) * 57.3
         : g;
-    if (Math.abs(tilt) < 16) {
+    if (Math.abs(tilt) < 18) {
       this.dodgeArmed = true;
     } else if (
       this.dodgeArmed &&
-      Math.abs(tilt) >= 30 &&
+      Math.abs(tilt) >= 34 &&
       sample.timestampMs - this.lastDodgeMs >= DODGE_COOLDOWN_MS
     ) {
       this.dodgeArmed = false;
