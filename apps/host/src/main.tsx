@@ -1405,7 +1405,7 @@ async function bootstrap(): Promise<void> {
       activePlayerName: isBoxer ? me.name : `${bxSnap.boxers[0].name} vs ${bxSnap.boxers[1].name}`,
       frame: Math.ceil(bxSnap.timeLeft),
       roll: me.hp,
-      canThrow: hudState.mode === 'game' && bxSnap.phase === 'fighting' && isBoxer,
+      canThrow: hudState.mode === 'game' && (bxSnap.phase === 'fighting' || bxSnap.phase === 'knockdown') && isBoxer,
       phase:
         hudState.mode !== 'game'
           ? 'lobby'
@@ -3852,12 +3852,20 @@ async function bootstrap(): Promise<void> {
       hudState.boxingSnapshot = bxSnap;
       for (const ev of boxingGame.drainEvents()) {
         hudDirty = true;
-        if (ev.type === 'PUNCH_SWING') {
+        if (ev.type === 'BEAT_TICK') {
+          if (hudState.mode === 'game') audio.playBoxingBeat(ev.beatIndex, ev.rushActive);
+        } else if (ev.type === 'RUSH_START') {
+          audio.playBoxingRushStart();
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
+        } else if (ev.type === 'WEAVE_DODGE') {
+          audio.playBoxingSlip(ev.onBeat);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'hold' });
+        } else if (ev.type === 'PUNCH_SWING') {
           audio.playSwordWhoosh();
         } else if (ev.type === 'PUNCH_HIT') {
-          audio.playPunchImpact(!ev.blocked && (ev.isCounter || ev.damage >= 16));
-          if (!ev.blocked) boxingScene.triggerPunchSparks(ev.defenderIndex, ev.isCounter || ev.damage >= 16);
-          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: ev.isCounter ? 'strike' : 'pin_hit' });
+          audio.playPunchImpact(!ev.blocked && (ev.isCounter || ev.guardBreak || ev.damage >= 16));
+          if (!ev.blocked) boxingScene.triggerPunchSparks(ev.defenderIndex, ev.isCounter || ev.guardBreak || ev.damage >= 16);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: ev.isCounter || ev.guardBreak ? 'strike' : 'pin_hit' });
         } else if (ev.type === 'KNOCKDOWN') {
           audio.playBellDing();
           boxingScene.triggerPunchSparks(ev.loserIndex, true);
@@ -3869,7 +3877,7 @@ async function bootstrap(): Promise<void> {
       }
       boxingScene.update(bxSnap, dt);
       broadcastActiveTurnState();
-      const liveSig = `box|${hudState.mode}|${bxSnap.phase}|${Math.ceil(bxSnap.timeLeft)}|${bxSnap.tournament ? `${bxSnap.tournament.currentMatchIndex}:${Math.ceil(bxSnap.tournament.autoAdvanceSec ?? 0)}` : ''}|${bxSnap.lastCallout ?? ''}|${bxSnap.winnerPlayerId ?? ''}|${bxSnap.boxers.map((b) => Math.round(b.hp)).join(',')}`;
+      const liveSig = `box|${hudState.mode}|${bxSnap.phase}|${Math.ceil(bxSnap.timeLeft)}|${bxSnap.beatIndex}|${bxSnap.rushActive ? 1 : 0}|${bxSnap.tournament ? `${bxSnap.tournament.currentMatchIndex}:${Math.ceil(bxSnap.tournament.autoAdvanceSec ?? 0)}` : ''}|${bxSnap.lastCallout ?? ''}|${bxSnap.winnerPlayerId ?? ''}|${bxSnap.boxers.map((b) => `${Math.round(b.hp)}:${Math.floor(b.groove / 5)}:${b.rushTimer > 0 ? 1 : 0}:${b.guarding ? 1 : 0}:${b.counterWindowTimer > 0 ? 1 : 0}:${b.kdRecoveryHits}`).join(',')}`;
       renderGameHudIfNeeded(dt, boxingScene.getTelemetry(), liveSig);
       requestAnimationFrame(tick);
       return;

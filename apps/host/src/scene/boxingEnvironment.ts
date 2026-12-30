@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export interface BoxingEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
+  emissiveMat: THREE.MeshBasicMaterial;
   signageMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
 }
@@ -100,7 +101,7 @@ export function buildBoxingEnvironment(): BoxingEnvBuild {
     parts.push(box(4.9, 0.055, 0.055, rc, 0, ry, -2.45));
     parts.push(box(0.055, 0.055, 4.9, rc, -2.45, ry, 0));
     parts.push(box(0.055, 0.055, 4.9, rc, 2.45, ry, 0));
-    // Lower front rope kept subtle so camera has unobstructed ring sightline
+    // Keep front rope low/subtle on both N/S ends so behind-the-back POV stays clear
     if (idx === 0) parts.push(box(4.9, 0.045, 0.045, rc, 0, 0.36, 2.45));
   });
 
@@ -114,12 +115,15 @@ export function buildBoxingEnvironment(): BoxingEnvBuild {
   emissive.push(box(0.14, 0.12, 4.4, '#f472b6', -3.4, 4.28, 0));
   emissive.push(box(0.14, 0.12, 4.4, '#f472b6', 3.4, 4.28, 0));
 
-  // 4. Tiered Arena Crowd Stands surrounding the ring!
+  // 4. 360-degree Tiered Arena Crowd Stands (N/S/W/E for behind-the-back & split-screen!)
   parts.push(box(12.5, 0.8, 2.4, '#1e1b4b', 0, -0.3, -5.6));
   parts.push(box(13.5, 1.4, 2.4, '#312e81', 0, 0.0, -7.8));
-  parts.push(box(2.4, 0.8, 9.5, '#1e1b4b', -5.6, -0.3, -1.2));
-  parts.push(box(2.4, 0.8, 9.5, '#1e1b4b', 5.6, -0.3, -1.2));
+  parts.push(box(12.5, 0.8, 2.4, '#1e1b4b', 0, -0.3, 5.6));
+  parts.push(box(13.5, 1.4, 2.4, '#312e81', 0, 0.0, 7.8));
+  parts.push(box(2.4, 0.8, 9.5, '#1e1b4b', -5.6, -0.3, 0));
+  parts.push(box(2.4, 0.8, 9.5, '#1e1b4b', 5.6, -0.3, 0));
   emissive.push(box(12.2, 0.12, 0.12, '#ec4899', 0, 0.15, -4.4));
+  emissive.push(box(12.2, 0.12, 0.12, '#38bdf8', 0, 0.15, 4.4));
 
   const staticGeo = mergeGeometries(parts, false);
   const emissiveGeo = mergeGeometries(emissive, false);
@@ -134,11 +138,12 @@ export function buildBoxingEnvironment(): BoxingEnvBuild {
   const signGeo = new THREE.PlaneGeometry(5.2, 1.15);
   const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35, emissive: '#1e293b', emissiveIntensity: 0.3 });
   const signageMesh = new THREE.Mesh(signGeo, signMat);
-  signageMesh.position.set(0, 3.2, -5.5);
+  signageMesh.position.set(0, 1.85, -6.1);
 
   return {
     staticMesh: new THREE.Mesh(staticGeo, staticMat),
     emissiveMesh: new THREE.Mesh(emissiveGeo, emissiveMat),
+    emissiveMat,
     signageMesh,
     disposables: [staticGeo, staticMat, emissiveGeo, emissiveMat, signGeo, signMat, signTex],
   };

@@ -552,7 +552,7 @@ export function GameBriefing(props: GameBriefingProps) {
                             : isFrisbee
                               ? 'Aim toward the floating tropical target sandbar and tilt your wrist to bank your frisbee smoothly against the sea breeze!'
                               : isBoxing
-                                ? 'Punch forward for fast jabs, hook sideways, or flick upward for massive uppercuts (or tap/swipe the Ring Pad)!'
+                                ? 'Punch on the live 112 BPM beat to charge your Groove bar! Forward = Jab, Sideways = Hook, Up = Uppercut.'
                                 : isPingPong
                                   ? 'Swing your phone like a table tennis paddle when the green return halo lights up to send spin shots & smashes!'
                                   : isAirHockey
@@ -599,7 +599,7 @@ export function GameBriefing(props: GameBriefingProps) {
                 </>
               ) : isBoxing ? (
                 <>
-                  Hold the Guard pad to block heavy blows, or tap <strong>Weave</strong> to slip a punch and open a massive <strong>Counter Window</strong>!
+                  <strong>Tilt your phone left/right</strong> to slip incoming telegraphed punches for a <strong>Counter Window + huge Groove</strong>, or hold Guard to block!
                 </>
               ) : isPingPong ? (
                 <>
@@ -626,7 +626,7 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongPaddleIllustration /> : isShuffle ? <ShuffleboardSlideIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Weave & Counter TKO!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isCornhole ? 'Toss & Sink for +3!' : isDogfight ? 'Pop All 3 Balloons!' : isChefFlip ? 'Keep Pan Level to Catch!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Fill Groove -> RUSH TIME!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isCornhole ? 'Toss & Sink for +3!' : isDogfight ? 'Pop All 3 Balloons!' : isChefFlip ? 'Keep Pan Level to Catch!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
               {isCornhole
@@ -652,7 +652,7 @@ export function GameBriefing(props: GameBriefingProps) {
                             : isFrisbee
                               ? 'Flick your wrist smoothly like a real backhand frisbee throw and release to land inside the 100pt Red Bullseye!'
                               : isBoxing
-                                ? 'Hold Guard to block heavy hooks, weave past punches for Counter Smash, and score 2 Knockdowns for TKO! 3–4P = Elimination Tournament!'
+                                ? 'Hit 100% Groove for 4s of RUSH TIME: glowing gloves smash straight through Guard! Knocked down? Punch on the beat (3x) to get up!'
                                 : isPingPong
                                   ? 'First to 11! Pick Right/Left hand on your phone, move your paddle freely for forehand & backhand, and HOLD + SWING on the green halo for Spin & Smashes! 3–4P = Elimination Tournament!'
                                   : isAirHockey
@@ -686,7 +686,7 @@ export function GameBriefing(props: GameBriefingProps) {
                           : isFrisbee
                             ? '👆 Touch Mode: Drag left/right to aim & set distance, lift to glide!'
                             : isBoxing
-                              ? '👆 Touch Mode: Tap/Swipe pad to Jab, Hook & Uppercut • Hold Guard button to block!'
+                              ? '👆 Touch Mode: Tap/Swipe pad to punch on-beat • Slip button to dodge • Hold Guard to block!'
                               : isPingPong
                                 ? '👆 Touch Mode: Tap or Swipe Left/Right to place forehand & smash winners!'
                                 : isAirHockey

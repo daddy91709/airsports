@@ -1172,6 +1172,128 @@ export class AudioEngine {
     this.playCornholeSink();
   }
 
+  public playBoxingBeat(beatIndex: number, rushActive: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const step = beatIndex % 4;
+    const bassFreqs = [65.41, 77.78, 87.31, 98.0]; // C2, Eb2, F2, G2
+
+    if (step === 0 || step === 2) {
+      // Punchy kick drum
+      const kick = this.ctx.createOscillator();
+      const kg = this.ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(rushActive ? 155 : 132, now);
+      kick.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+      kg.gain.setValueAtTime(rushActive ? 0.24 : 0.18, now);
+      kg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      kick.connect(kg);
+      kg.connect(this.ctx.destination);
+      kick.start(now);
+      kick.stop(now + 0.14);
+
+      // Funky C-minor synth bass pulse
+      const bass = this.ctx.createOscillator();
+      const bf = this.ctx.createBiquadFilter();
+      const bg = this.ctx.createGain();
+      bass.type = 'sawtooth';
+      bass.frequency.setValueAtTime(bassFreqs[Math.floor(beatIndex / 2) % bassFreqs.length]!, now);
+      bf.type = 'lowpass';
+      bf.frequency.setValueAtTime(rushActive ? 520 : 320, now);
+      bg.gain.setValueAtTime(0.065, now);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      bass.connect(bf);
+      bf.connect(bg);
+      bg.connect(this.ctx.destination);
+      bass.start(now);
+      bass.stop(now + 0.19);
+    } else if (this.noiseBuffer) {
+      // Crisp snare snap on backbeats 1 & 3
+      const sn = this.ctx.createBufferSource();
+      sn.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = rushActive ? 2100 : 1650;
+      bp.Q.value = 1.1;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(rushActive ? 0.14 : 0.1, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      sn.connect(bp);
+      bp.connect(sg);
+      sg.connect(this.ctx.destination);
+      sn.start(now, Math.random(), 0.09);
+    }
+
+    if (rushActive && this.noiseBuffer) {
+      // Driving off-beat hi-hat shimmer during RUSH TIME!
+      const hh = this.ctx.createBufferSource();
+      hh.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 6200;
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.055, now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      hh.connect(hp);
+      hp.connect(hg);
+      hg.connect(this.ctx.destination);
+      hh.start(now, Math.random(), 0.05);
+    }
+  }
+
+  public playBoxingRushStart(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, idx) => {
+      if (!this.ctx) return;
+      const t0 = now + idx * 0.055;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.14, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(t0);
+      o.stop(t0 + 0.25);
+    });
+  }
+
+  public playBoxingSlip(perfect: boolean): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, now);
+      bp.frequency.exponentialRampToValueAtTime(1400, now + 0.12);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.11, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(now, Math.random(), 0.14);
+    }
+    if (perfect) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(880, now);
+      o.frequency.exponentialRampToValueAtTime(1318.5, now + 0.12);
+      g.gain.setValueAtTime(0.12, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(now);
+      o.stop(now + 0.17);
+    }
+  }
+
   public dispose(): void {
     try {
       this.rollSource?.stop();

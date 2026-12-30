@@ -21,11 +21,20 @@ export const BOXING_CONSTANTS = {
   KNOCKDOWNS_FOR_TKO: 2,
   PUNCH_ANIM_S: 0.26,
   PUNCH_COOLDOWN_S: 0.28,
-  DODGE_WINDOW_S: 0.38,
-  COUNTER_WINDOW_S: 1.1,
-  KD_RECOVERY_S: 1.8,
+  RUSH_PUNCH_COOLDOWN_S: 0.18,
+  DODGE_WINDOW_S: 0.42,
+  COUNTER_WINDOW_S: 1.25,
+  KD_RECOVERY_S: 2.2,
+  KD_RHYTHM_HITS_NEEDED: 3,
   BRACKET_AUTO_ADVANCE_S: 5.0,
+  BASE_BPM: 112,
+  RUSH_BPM: 126,
+  RUSH_DURATION_S: 4.2,
+  BEAT_PERFECT_TOL: 0.16,
+  BEAT_GOOD_TOL: 0.27,
 } as const;
+
+export type BeatTiming = 'perfect' | 'good' | 'off';
 
 export interface BoxingPlayerConfig {
   playerId: string;
@@ -46,6 +55,14 @@ export interface BoxerSnapshot {
   isAi: boolean;
   hp: number;
   stamina: number;
+  groove: number;
+  rushTimer: number;
+  beatStreak: number;
+  lastTiming: BeatTiming | null;
+  lastTimingTimer: number;
+  telegraphKind: BoxingActionKind | null;
+  telegraphTimer: number;
+  kdRecoveryHits: number;
   knockdownsTaken: number;
   guarding: boolean;
   dodgeDir: -1 | 0 | 1;
@@ -68,6 +85,10 @@ export type BoxingPhase =
 export interface BoxingSnapshot {
   phase: BoxingPhase;
   timeLeft: number;
+  bpm: number;
+  beatPhase: number;
+  beatIndex: number;
+  rushActive: boolean;
   boxers: [BoxerSnapshot, BoxerSnapshot];
   lastCallout: string | null;
   tournament: TournamentBracketState | null;
@@ -81,9 +102,21 @@ export type BoxingInput =
   | { type: 'RESET_GAME'; players?: BoxingPlayerConfig[] };
 
 export type BoxingEvent =
+  | { type: 'BEAT_TICK'; beatIndex: number; bpm: number; rushActive: boolean }
+  | { type: 'RUSH_START'; boxerIndex: 0 | 1 }
   | { type: 'PUNCH_SWING'; boxerIndex: 0 | 1; kind: BoxingActionKind }
-  | { type: 'PUNCH_HIT'; attackerIndex: 0 | 1; defenderIndex: 0 | 1; damage: number; isCounter: boolean; blocked: boolean }
-  | { type: 'WEAVE_DODGE'; boxerIndex: 0 | 1 }
+  | {
+      type: 'PUNCH_HIT';
+      attackerIndex: 0 | 1;
+      defenderIndex: 0 | 1;
+      damage: number;
+      isCounter: boolean;
+      blocked: boolean;
+      timing: BeatTiming;
+      guardBreak: boolean;
+      inRush: boolean;
+    }
+  | { type: 'WEAVE_DODGE'; boxerIndex: 0 | 1; onBeat: boolean }
   | { type: 'KNOCKDOWN'; loserIndex: 0 | 1; winnerIndex: 0 | 1 }
   | { type: 'GAME_OVER'; winnerPlayerId: string; boxers: [BoxerSnapshot, BoxerSnapshot] };
 
@@ -101,10 +134,13 @@ export class BoxingSportModule
   private timeLeft: number = BOXING_CONSTANTS.MATCH_TIME_S;
   private kdTimer = 0;
   private cooldowns: [number, number] = [0, 0];
-  private aiTimer = 1.4;
-  private aiStep = 0;
+  private beatPhase = 0;
+  private beatIndex = 0;
+  private aiBeatStep = 0;
+  private aiPendingPunch: BoxingActionKind | null = null;
+  private calloutLockTimer = 0;
 
-  private lastCallout: string | null = 'DING DING! FIGHT!';
+  private lastCallout: string | null = 'FIGHT!';
   private winnerPlayerId: string | null = null;
   private events: BoxingEvent[] = [];
 
@@ -114,6 +150,39 @@ export class BoxingSportModule
 
   public async init(config?: BoxingConfig): Promise<void> {
     this.reset(config);
+  }
+
+  private getCurrentBpm(): number {
+    const rushActive = this.boxers[0].rushTimer > 0 || this.boxers[1].rushTimer > 0;
+    return rushActive || this.timeLeft <= 15 ? BOXING_CONSTANTS.RUSH_BPM : BOXING_CONSTANTS.BASE_BPM;
+  }
+
+  private judgeBeat(): BeatTiming {
+    const dist = Math.min(this.beatPhase, 1 - this.beatPhase);
+    if (dist <= BOXING_CONSTANTS.BEAT_PERFECT_TOL) return 'perfect';
+    if (dist <= BOXING_CONSTANTS.BEAT_GOOD_TOL) return 'good';
+    return 'off';
+  }
+
+  private setCallout(text: string, lockSec = 0): void {
+    if (lockSec <= 0 && this.calloutLockTimer > 0) return;
+    this.lastCallout = text;
+    if (lockSec > 0) this.calloutLockTimer = lockSec;
+  }
+
+  private addGroove(idx: 0 | 1, amount: number): void {
+    const b = this.boxers[idx];
+    if (b.rushTimer > 0) return;
+    const scaled = b.isAi ? amount * 0.75 : amount;
+    b.groove = clamp(b.groove + scaled, 0, 100);
+    if (b.groove >= 100) {
+      b.groove = 100;
+      b.rushTimer = BOXING_CONSTANTS.RUSH_DURATION_S;
+      b.stamina = 100;
+      this.cooldowns[idx] = 0;
+      this.events.push({ type: 'RUSH_START', boxerIndex: idx });
+      this.setCallout('RUSH TIME!', 0.85);
+    }
   }
 
   private toSlot(p: BoxingPlayerConfig, fallbackIdx: number): TournamentBracketSlot {
@@ -136,6 +205,14 @@ export class BoxingSportModule
       isAi,
       hp: BOXING_CONSTANTS.MAX_HP,
       stamina: 100,
+      groove: 0,
+      rushTimer: 0,
+      beatStreak: 0,
+      lastTiming: null,
+      lastTimingTimer: 0,
+      telegraphKind: null,
+      telegraphTimer: 0,
+      kdRecoveryHits: 0,
       knockdownsTaken: 0,
       guarding: false,
       dodgeDir: 0,
@@ -152,8 +229,11 @@ export class BoxingSportModule
     this.timeLeft = BOXING_CONSTANTS.MATCH_TIME_S;
     this.kdTimer = 0;
     this.cooldowns = [0, 0];
-    this.aiTimer = 1.4;
-    this.aiStep = 0;
+    this.beatPhase = 0;
+    this.beatIndex = 0;
+    this.aiBeatStep = 0;
+    this.aiPendingPunch = null;
+    this.calloutLockTimer = 0;
   }
 
   public reset(config?: BoxingConfig): void {
@@ -189,7 +269,7 @@ export class BoxingSportModule
         };
     this.loadPair(p0, p1, !p1Raw);
     this.phase = 'fighting';
-    this.lastCallout = 'DING DING! FIGHT!';
+    this.lastCallout = 'FIGHT!';
   }
 
   public updatePlayerMetadata(
@@ -220,14 +300,41 @@ export class BoxingSportModule
     if (input.type === 'ADVANCE_BRACKET') {
       if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
         this.phase = 'fighting';
-        this.lastCallout = 'DING DING! FIGHT!';
+        this.lastCallout = 'FIGHT!';
       }
       return;
     }
 
     const idx = this.resolveIdx(input.playerId);
-    if (idx === null || this.phase !== 'fighting') return;
+    if (idx === null) return;
     const b = this.boxers[idx];
+
+    // Rhythmic knockdown get-up: punch/dodge on the beat to stand up early!
+    if (this.phase === 'knockdown') {
+      if (
+        b.knockedDown &&
+        input.action.kind !== 'guard' &&
+        this.cooldowns[idx] <= 0
+      ) {
+        const timing = this.judgeBeat();
+        this.cooldowns[idx] = 0.2;
+        b.lastTiming = timing;
+        b.lastTimingTimer = 0.4;
+        b.kdRecoveryHits = Math.min(BOXING_CONSTANTS.KD_RHYTHM_HITS_NEEDED, b.kdRecoveryHits + 1);
+        if (b.kdRecoveryHits >= BOXING_CONSTANTS.KD_RHYTHM_HITS_NEEDED) {
+          b.knockedDown = false;
+          b.hp = 85;
+          b.stamina = 100;
+          b.kdRecoveryHits = 0;
+          this.addGroove(idx, 35);
+          this.phase = 'fighting';
+          this.setCallout('RHYTHM GET-UP!', 0.75);
+        }
+      }
+      return;
+    }
+
+    if (this.phase !== 'fighting') return;
 
     if (input.action.kind === 'guard') {
       b.guarding = Boolean(input.action.guardActive);
@@ -249,44 +356,82 @@ export class BoxingSportModule
     const atk = this.boxers[attackerIdx];
     const def = this.boxers[defenderIdx];
 
-    if (this.cooldowns[attackerIdx] > 0 || atk.stamina < 10) return;
+    const inRush = atk.rushTimer > 0;
+    if (this.cooldowns[attackerIdx] > 0 || (!inRush && atk.stamina < 10)) return;
+
+    const timing = this.judgeBeat();
+    atk.lastTiming = timing;
+    atk.lastTimingTimer = 0.45;
+    if (timing === 'off') {
+      atk.beatStreak = 0;
+    } else {
+      atk.beatStreak++;
+    }
 
     const power = clamp(rawPower, 0.4, 1.0);
     atk.guarding = false;
+    atk.telegraphKind = null;
+    atk.telegraphTimer = 0;
     atk.punchKind = kind;
     atk.punchTimer = BOXING_CONSTANTS.PUNCH_ANIM_S;
-    atk.stamina = Math.max(0, atk.stamina - (kind === 'uppercut' ? 18 : 12));
-    this.cooldowns[attackerIdx] = BOXING_CONSTANTS.PUNCH_COOLDOWN_S;
+    const baseCost = kind === 'uppercut' ? 18 : 12;
+    atk.stamina = Math.max(0, atk.stamina - (inRush ? baseCost * 0.5 : baseCost));
+    this.cooldowns[attackerIdx] = inRush
+      ? BOXING_CONSTANTS.RUSH_PUNCH_COOLDOWN_S
+      : BOXING_CONSTANTS.PUNCH_COOLDOWN_S;
 
     this.events.push({ type: 'PUNCH_SWING', boxerIndex: attackerIdx, kind });
 
-    // Check if defender is weaving/dodging!
+    // Defender slip/weave dodge check!
     if (def.dodgeTimer > 0) {
+      const defTiming = this.judgeBeat();
+      const onBeat = defTiming !== 'off';
       def.counterWindowTimer = BOXING_CONSTANTS.COUNTER_WINDOW_S;
-      this.lastCallout = 'SLIP! COUNTER OPEN!';
-      this.events.push({ type: 'WEAVE_DODGE', boxerIndex: defenderIdx });
+      def.lastTiming = onBeat ? 'perfect' : 'good';
+      def.lastTimingTimer = 0.55;
+      this.addGroove(defenderIdx, onBeat ? 38 : 30);
+      this.setCallout(onBeat ? 'PERFECT SLIP!' : 'SLIP! COUNTER!', 0.45);
+      this.events.push({ type: 'WEAVE_DODGE', boxerIndex: defenderIdx, onBeat });
       return;
     }
 
     const isCounter = atk.counterWindowTimer > 0;
     if (isCounter) atk.counterWindowTimer = 0;
 
+    const beatMult = timing === 'perfect' ? 1.15 : timing === 'good' ? 1.08 : 1.0;
     const baseDmg = kind === 'uppercut' ? 20 : kind === 'hook_right' ? 15 : 11;
-    let dmg = Math.round(baseDmg * (0.75 + power * 0.45) * (isCounter ? 1.65 : 1.0));
-    const blocked = def.guarding;
-    if (blocked) {
+    let dmg = Math.round(baseDmg * (0.75 + power * 0.45) * beatMult * (isCounter ? 1.65 : 1.0));
+    let blocked = def.guarding;
+    let guardBreak = false;
+
+    if (blocked && inRush) {
+      // RUSH TIME punches smash straight through guard!
+      blocked = false;
+      guardBreak = true;
+      def.guarding = false;
+      def.hitTimer = 0.28;
+      dmg = Math.round(dmg * 1.25);
+      atk.punchesLanded++;
+      this.setCallout('GUARD BREAK!', 0.8);
+    } else if (blocked) {
       dmg = Math.max(2, Math.round(dmg * 0.22));
-      this.lastCallout = 'BLOCKED!';
+      const defOnBeat = this.judgeBeat() !== 'off';
+      this.addGroove(defenderIdx, defOnBeat ? 14 : 6);
+      this.addGroove(attackerIdx, timing === 'perfect' ? 12 : timing === 'good' ? 8 : 2);
+      this.setCallout('BLOCKED!');
     } else {
       atk.punchesLanded++;
       def.hitTimer = 0.22;
-      this.lastCallout = isCounter
-        ? '⚡ COUNTER SMASH!'
-        : kind === 'uppercut'
-          ? '💥 UPPERCUT!'
-          : kind === 'hook_right'
-            ? '🥊 HEAVY HOOK!'
-            : 'POW! JAB!';
+      this.addGroove(attackerIdx, timing === 'perfect' ? 24 : timing === 'good' ? 15 : 4);
+      if (isCounter) {
+        this.setCallout('COUNTER SMASH!', 0.55);
+      } else if (kind === 'uppercut') {
+        this.setCallout('UPPERCUT!');
+      } else if (kind === 'hook_right') {
+        this.setCallout('HEAVY HOOK!');
+      } else {
+        this.setCallout(timing === 'perfect' ? 'ON-BEAT JAB!' : 'JAB!');
+      }
     }
 
     def.hp = Math.max(0, def.hp - dmg);
@@ -297,6 +442,9 @@ export class BoxingSportModule
       damage: dmg,
       isCounter,
       blocked,
+      timing,
+      guardBreak,
+      inRush,
     });
 
     if (def.hp <= 0) {
@@ -330,6 +478,7 @@ export class BoxingSportModule
     this.phase = 'game_over';
     this.winnerPlayerId = winner.playerId;
     this.lastCallout = callout;
+    this.calloutLockTimer = 0;
     this.events.push({
       type: 'GAME_OVER',
       winnerPlayerId: winner.playerId,
@@ -343,39 +492,53 @@ export class BoxingSportModule
     loser.knockdownsTaken++;
     loser.knockedDown = true;
     loser.guarding = false;
+    loser.telegraphKind = null;
+    loser.telegraphTimer = 0;
+    loser.kdRecoveryHits = 0;
     this.events.push({ type: 'KNOCKDOWN', loserIndex: loserIdx, winnerIndex: winnerIdx });
 
     if (loser.knockdownsTaken >= BOXING_CONSTANTS.KNOCKDOWNS_FOR_TKO) {
-      this.finishBout(winnerIdx, `🏆 KO! ${winner.name.toUpperCase()} WINS!`);
+      this.finishBout(winnerIdx, `KO! ${winner.name.toUpperCase()} WINS!`);
     } else {
       this.phase = 'knockdown';
       this.kdTimer = BOXING_CONSTANTS.KD_RECOVERY_S;
-      this.lastCallout = `DOWN! ${loser.name.toUpperCase()} GETS BACK UP!`;
+      this.setCallout('KNOCKDOWN!', 0.9);
     }
   }
 
-  private stepAi(dt: number): void {
+  private onBeatTick(bpm: number): void {
     const ai = this.boxers[1];
-    if (!ai.isAi || ai.knockedDown) return;
-    this.aiTimer -= dt;
-    if (this.aiTimer > 0) return;
+    if (this.phase !== 'fighting' || !ai.isAi || ai.knockedDown) return;
+    // Stay open for the first 2 beats (~1.0s) so players can start cleanly
+    if (this.beatIndex <= 2) return;
 
-    this.aiStep++;
-    const mod = this.aiStep % 4;
-    if (mod === 1) {
-      ai.guarding = true;
-      this.aiTimer = 0.7;
+    const beatDur = 60 / bpm;
+    const mod = this.aiBeatStep % 6;
+    this.aiBeatStep++;
+
+    if (mod === 0) {
+      ai.guarding = false;
+      this.aiPendingPunch = this.aiBeatStep % 2 === 1 ? 'jab_left' : 'hook_right';
+      ai.telegraphKind = this.aiPendingPunch;
+      ai.telegraphTimer = beatDur * 0.9;
+    } else if (mod === 1 && this.aiPendingPunch) {
+      const k = this.aiPendingPunch;
+      this.aiPendingPunch = null;
+      this.executePunch(1, k, 0.7);
     } else if (mod === 2) {
-      ai.guarding = false;
-      this.executePunch(1, 'jab_left', 0.65);
-      this.aiTimer = 0.8;
+      ai.telegraphKind = null;
+      ai.guarding = true;
     } else if (mod === 3) {
+      ai.guarding = true;
+    } else if (mod === 4) {
       ai.guarding = false;
-      this.executePunch(1, 'hook_right', 0.75);
-      this.aiTimer = 0.95;
-    } else {
-      ai.guarding = false;
-      this.aiTimer = 0.6;
+      this.aiPendingPunch = 'uppercut';
+      ai.telegraphKind = 'uppercut';
+      ai.telegraphTimer = beatDur * 0.9;
+    } else if (mod === 5 && this.aiPendingPunch) {
+      const k = this.aiPendingPunch;
+      this.aiPendingPunch = null;
+      this.executePunch(1, k, 0.78);
     }
   }
 
@@ -387,19 +550,44 @@ export class BoxingSportModule
       this.tournament.autoAdvanceSec = Math.max(0, this.tournament.autoAdvanceSec - dt);
       if (this.tournament.autoAdvanceSec <= 0) {
         this.phase = 'fighting';
-        this.lastCallout = 'DING DING! FIGHT!';
+        this.lastCallout = 'FIGHT!';
       }
       return;
     }
 
+    if (this.calloutLockTimer > 0) {
+      this.calloutLockTimer = Math.max(0, this.calloutLockTimer - dt);
+    }
+
+    if (this.phase === 'fighting' || this.phase === 'knockdown') {
+      const bpm = this.getCurrentBpm();
+      const rushActive = this.boxers[0].rushTimer > 0 || this.boxers[1].rushTimer > 0;
+      this.beatPhase += dt * (bpm / 60);
+      while (this.beatPhase >= 1) {
+        this.beatPhase -= 1;
+        this.beatIndex++;
+        this.events.push({ type: 'BEAT_TICK', beatIndex: this.beatIndex, bpm, rushActive });
+        this.onBeatTick(bpm);
+      }
+    }
+
     if (this.phase === 'knockdown') {
+      for (let i = 0; i < 2; i++) {
+        this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
+        const b = this.boxers[i]!;
+        if (b.lastTimingTimer > 0) {
+          b.lastTimingTimer = Math.max(0, b.lastTimingTimer - dt);
+          if (b.lastTimingTimer === 0) b.lastTiming = null;
+        }
+      }
       this.kdTimer -= dt;
       if (this.kdTimer <= 0) {
         for (const b of this.boxers) {
           if (b.knockedDown) {
             b.knockedDown = false;
-            b.hp = 75;
+            b.hp = 65;
             b.stamina = 100;
+            b.kdRecoveryHits = 0;
           }
         }
         this.phase = 'fighting';
@@ -411,19 +599,30 @@ export class BoxingSportModule
     if (this.phase !== 'fighting') return;
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
-    this.stepAi(dt);
 
     for (let i = 0; i < 2; i++) {
       const b = this.boxers[i]!;
       this.cooldowns[i] = Math.max(0, this.cooldowns[i]! - dt);
-      b.stamina = Math.min(100, b.stamina + dt * 26);
+      b.stamina = Math.min(100, b.stamina + dt * (b.rushTimer > 0 ? 44 : 26));
+      if (b.rushTimer > 0) {
+        b.rushTimer = Math.max(0, b.rushTimer - dt);
+        b.groove = clamp((b.rushTimer / BOXING_CONSTANTS.RUSH_DURATION_S) * 100, 0, 100);
+      }
       if (b.punchTimer > 0) {
         b.punchTimer = Math.max(0, b.punchTimer - dt);
         if (b.punchTimer === 0) b.punchKind = null;
       }
+      if (b.telegraphTimer > 0) {
+        b.telegraphTimer = Math.max(0, b.telegraphTimer - dt);
+        if (b.telegraphTimer === 0) b.telegraphKind = null;
+      }
       if (b.dodgeTimer > 0) {
         b.dodgeTimer = Math.max(0, b.dodgeTimer - dt);
         if (b.dodgeTimer === 0) b.dodgeDir = 0;
+      }
+      if (b.lastTimingTimer > 0) {
+        b.lastTimingTimer = Math.max(0, b.lastTimingTimer - dt);
+        if (b.lastTimingTimer === 0) b.lastTiming = null;
       }
       if (b.counterWindowTimer > 0) b.counterWindowTimer = Math.max(0, b.counterWindowTimer - dt);
       if (b.hitTimer > 0) b.hitTimer = Math.max(0, b.hitTimer - dt);
@@ -444,9 +643,14 @@ export class BoxingSportModule
   }
 
   public getSnapshot(): BoxingSnapshot {
+    const rushActive = this.boxers[0].rushTimer > 0 || this.boxers[1].rushTimer > 0;
     return {
       phase: this.phase,
       timeLeft: Number(this.timeLeft.toFixed(1)),
+      bpm: this.getCurrentBpm(),
+      beatPhase: Number(this.beatPhase.toFixed(3)),
+      beatIndex: this.beatIndex,
+      rushActive,
       boxers: [{ ...this.boxers[0] }, { ...this.boxers[1] }],
       lastCallout: this.lastCallout,
       tournament: cloneTournamentBracket(this.tournament),

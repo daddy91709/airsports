@@ -12,21 +12,27 @@ export interface BoxingMotionOutput {
   action: BoxingActionPayload | null;
 }
 
-const PUNCH_COOLDOWN_MS = 240;
+const PUNCH_COOLDOWN_MS = 180;
+const DODGE_COOLDOWN_MS = 340;
 
 /**
- * Boxing punch, weave & guard motion engine:
+ * Boxing punch, tilt-slip & guard motion engine:
  * - Hold button -> Guard!
+ * - Lateral tilt (>= 30 deg) -> Slip dodge (`dodge_left` / `dodge_right`) with hysteresis re-arm!
  * - Snappy forward punch / hook / uppercut flick -> emits `jab_left`, `hook_right`, or `uppercut`.
  */
 export class BoxingPunchEngine {
   private prevGuard = false;
   private lastPunchMs = -1000;
+  private lastDodgeMs = -1000;
+  private dodgeArmed = true;
   private jabToggle = false;
 
   public reset(): void {
     this.prevGuard = false;
     this.lastPunchMs = -1000;
+    this.lastDodgeMs = -1000;
+    this.dodgeArmed = true;
     this.jabToggle = false;
   }
 
@@ -51,13 +57,8 @@ export class BoxingPunchEngine {
 
     const { alpha, beta, gamma } = sample.rotationRateDegPerSec;
     const gyroMag = Math.hypot(alpha, beta, gamma);
-    const dynAccel = Math.abs(
-      Math.hypot(
-        sample.accelIncludingGravity.x,
-        sample.accelIncludingGravity.y,
-        sample.accelIncludingGravity.z,
-      ) - 9.81,
-    );
+    const { x, y, z } = sample.accelIncludingGravity;
+    const dynAccel = Math.abs(Math.hypot(x, y, z) - 9.81);
 
     if (sample.timestampMs - this.lastPunchMs >= PUNCH_COOLDOWN_MS && (gyroMag >= 145 || dynAccel >= 7.2)) {
       this.lastPunchMs = sample.timestampMs;
@@ -77,6 +78,31 @@ export class BoxingPunchEngine {
         action: {
           kind,
           power: Number(power.toFixed(3)),
+          source: 'imu',
+          clientTimestampMs: sample.timestampMs,
+        },
+      };
+    }
+
+    const g = sample.orientationDeg?.gamma ?? 0;
+    const tilt =
+      g === 0 && Math.abs(x) > 1.5
+        ? Math.atan2(x, Math.hypot(y, z)) * 57.3
+        : g;
+    if (Math.abs(tilt) < 16) {
+      this.dodgeArmed = true;
+    } else if (
+      this.dodgeArmed &&
+      Math.abs(tilt) >= 30 &&
+      sample.timestampMs - this.lastDodgeMs >= DODGE_COOLDOWN_MS
+    ) {
+      this.dodgeArmed = false;
+      this.lastDodgeMs = sample.timestampMs;
+      return {
+        phase: 'aiming',
+        guardActive: false,
+        action: {
+          kind: tilt < 0 ? 'dodge_left' : 'dodge_right',
           source: 'imu',
           clientTimestampMs: sample.timestampMs,
         },

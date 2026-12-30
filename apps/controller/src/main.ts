@@ -1690,7 +1690,7 @@ function updateDynamicHud(): void {
   if (state.hub.activeGameId === 'boxing') {
     setTxt('stat-frame', `${state.frame || 45}s`);
     setTxt('stat-score', `${state.totalScore}%`);
-    setBracketPad('boxing-pad', state.holding ? 'GUARD UP' : 'TAP / SWIPE PUNCH', 'Tap Jab • L/R Hook • Up Upper', 'BOUT DONE!');
+    setBracketPad('boxing-pad', state.holding ? 'GUARD UP' : 'PUNCH ON BEAT!', 'On-beat • Tilt Slip', 'BOUT DONE!');
     return;
   }
 
@@ -2141,7 +2141,7 @@ function render(): void {
       baseball: ['1. Watch home ring', '2. Wait for green glow', '3. Swing for Home Run'],
       curling: ['1. Aim &amp; add curl', '2. Slide &amp; release stone', '3. Shake/tap to sweep'],
       frisbee: ['1. Check breeze &amp; aim', '2. Tilt to bank curve', '3. Flick to bullseye'],
-      boxing: ['1. Swipe Jab/Hook/Upper', '2. Hold Guard or Weave', '3. 2 KDs for TKO'],
+      boxing: ['1. Punch on beat', '2. Tilt slip / Guard', '3. Rush breaks guard'],
       pingpong: ['1. Pick L/R hand &amp; move', '2. Watch Green Return Halo', '3. Hold + swing for spin'],
       shuffleboard: ['1. Aim Maple Cruise Deck', '2. Set slide weight', '3. Release for 15pt lip'],
       tennis: ['1. Pick team box', '2. Bots fill empty slots', '3. Swipe drive/lob/smash'],
@@ -3083,7 +3083,7 @@ function render(): void {
   }
 
   if (state.hub.activeGameId === 'boxing') {
-    root.innerHTML = `<div class="screen">${topbarHtml}<div class="hud-strip"><div class="stat"><div class="k">Bell</div><div id="stat-frame" class="v">${state.frame || 45}s</div></div><div class="stat"><div class="k">HP</div><div id="stat-score" class="v">${state.totalScore}%</div></div></div><div id="callout-text" class="callout">${escapeHtml(state.callout)}</div><div id="boxing-pad" class="pointer-pad" role="button"><div style="font-size:48px;margin-bottom:8px">🥊</div><div id="pad-big" class="pad-big" style="font-size:21px">🥊 PUNCH!</div><div id="pad-hint" class="pad-hint">Tap Jab • L/R Hook • Up Upper</div></div><div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr"><button id="bx-dodge-btn" class="btn secondary small">Weave</button><button id="bx-guard-btn" class="btn secondary small">Guard</button><button id="bx-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button></div></div>`;
+    root.innerHTML = `<div class="screen">${topbarHtml}<div class="hud-strip"><div class="stat"><div class="k">Bell</div><div id="stat-frame" class="v">${state.frame || 45}s</div></div><div class="stat"><div class="k">HP</div><div id="stat-score" class="v">${state.totalScore}%</div></div></div><div id="callout-text" class="callout">${escapeHtml(state.callout)}</div><div id="boxing-pad" class="pointer-pad" role="button"><div style="font-size:48px;margin-bottom:8px">🥊</div><div id="pad-big" class="pad-big" style="font-size:21px">🥊 PUNCH!</div><div id="pad-hint" class="pad-hint">On-beat • Tilt Slip</div></div><div class="nudge-row" style="grid-template-columns:1fr 1fr 1fr"><button id="bx-dodge-btn" class="btn secondary small">Slip</button><button id="bx-guard-btn" class="btn secondary small">Guard</button><button id="bx-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button></div></div>`;
     bindExitButton();
     const sendBox = (action: BoxingActionPayload) =>
       transport.sendCtrl({ type: 'BOXING_ACTION', v: PROTOCOL_VERSION, action });

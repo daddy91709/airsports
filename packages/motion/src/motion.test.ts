@@ -1112,6 +1112,46 @@ describe('BoxingPunchEngine', () => {
     expect(up.action?.kind).toBe('uppercut');
     expect(up.action?.power).toBeGreaterThan(0.5);
   });
+
+  it('emits tilt-to-slip dodge_left and dodge_right with hysteresis re-arm', () => {
+    const engine = new BoxingPunchEngine();
+    const tiltL = engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: -4.5, y: 8.5, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: -36 },
+      holdButton: false,
+    });
+    expect(tiltL.action?.kind).toBe('dodge_left');
+
+    // Holding tilt does not re-fire before returning near center
+    const stillL = engine.processRawSample({
+      timestampMs: 600,
+      accelIncludingGravity: { x: -4.5, y: 8.5, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: -35 },
+      holdButton: false,
+    });
+    expect(stillL.action).toBeNull();
+
+    // Return near center to re-arm
+    engine.processRawSample({
+      timestampMs: 750,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 4 },
+      holdButton: false,
+    });
+
+    const tiltR = engine.processRawSample({
+      timestampMs: 900,
+      accelIncludingGravity: { x: 4.5, y: 8.5, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 45, gamma: 36 },
+      holdButton: false,
+    });
+    expect(tiltR.action?.kind).toBe('dodge_right');
+  });
 });
 
 describe('PingPongPaddleEngine', () => {
