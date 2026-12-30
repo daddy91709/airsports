@@ -276,26 +276,56 @@ export function ChannelPreviewArt({ id }: { id: MinigameId }) {
         <svg viewBox="0 0 240 120" class="w-full h-full">
           <rect x="0" y="0" width="240" height="72" fill="#0ea5e9" />
           <rect x="0" y="72" width="240" height="48" fill="#0369a1" />
-          {/* Tropical island & volcano */}
-          <ellipse cx="126" cy="86" rx="76" ry="18" fill="#fde68a" />
-          <polygon points="86,82 126,46 168,82" fill="#16a34a" />
-          <polygon points="116,55 126,46 138,55" fill="#78350f" />
-          {/* Clouds */}
-          <ellipse cx="42" cy="26" rx="22" ry="9" fill="#ffffff" opacity="0.88" />
-          <ellipse cx="204" cy="28" rx="18" ry="8" fill="#ffffff" opacity="0.88" />
-          {/* Biplane */}
-          <rect x="92" y="46" width="44" height="12" rx="6" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
-          <rect x="104" y="34" width="22" height="6" rx="2" fill="#f8fafc" />
-          <rect x="102" y="57" width="24" height="5" rx="2" fill="#e2e8f0" />
-          <polygon points="88,46 98,38 98,54" fill="#f43f5e" />
-          {/* Trailing balloons */}
-          <line x1="92" y1="52" x2="62" y2="42" stroke="#f8fafc" stroke-width="1.5" />
-          <line x1="92" y1="52" x2="48" y2="56" stroke="#f8fafc" stroke-width="1.5" />
-          <circle cx="58" cy="40" r="8" fill="#f43f5e" stroke="#ffffff" stroke-width="1.8" />
-          <circle cx="42" cy="57" r="8" fill="#facc15" stroke="#ffffff" stroke-width="1.8" />
-          <circle cx="70" cy="60" r="7" fill="#34d399" stroke="#ffffff" stroke-width="1.8" />
-          {/* Target ring */}
-          <circle cx="176" cy="48" r="14" fill="none" stroke="#fef08a" stroke-width="2.5" stroke-dasharray="6 4" />
+          {/* Tropical island & faceted volcano */}
+          <ellipse cx="128" cy="92" rx="82" ry="17" fill="#fde68a" />
+          <polygon points="90,88 128,58 166,88" fill="#16a34a" />
+          <polygon points="128,58 166,88 144,88" fill="#15803d" />
+          <polygon points="118,66 128,58 138,66" fill="#78350f" />
+          {/* Low-poly faceted clouds */}
+          <polygon points="16,28 32,16 52,18 64,28" fill="#ffffff" opacity="0.9" />
+          <polygon points="184,28 198,17 216,19 228,28" fill="#ffffff" opacity="0.88" />
+          {/* Low-poly 3/4 faceted biplane banking gracefully up-right */}
+          <g transform="translate(122,49) rotate(-11)">
+            {/* Trailing balloons anchored directly to the tail tip (-44, 1) */}
+            <line x1="-44" y1="1" x2="-68" y2="-16" stroke="#f8fafc" stroke-width="1.4" />
+            <line x1="-44" y1="1" x2="-82" y2="2" stroke="#f8fafc" stroke-width="1.4" />
+            <line x1="-44" y1="1" x2="-66" y2="18" stroke="#f8fafc" stroke-width="1.4" />
+            <circle cx="-71" cy="-18" r="7.5" fill="#f43f5e" stroke="#ffffff" stroke-width="1.7" />
+            <circle cx="-85" cy="2" r="7.5" fill="#facc15" stroke="#ffffff" stroke-width="1.7" />
+            <circle cx="-68" cy="20" r="6.5" fill="#34d399" stroke="#ffffff" stroke-width="1.7" />
+            {/* Horizontal tailplane */}
+            <polygon points="-46,-2 -34,-8 -24,-2 -36,3" fill="#cbd5e1" stroke="#475569" stroke-width="0.7" />
+            {/* Vertical tail fin & rudder */}
+            <polygon points="-44,1 -35,-18 -25,-16 -22,-1" fill="#f43f5e" stroke="#ffffff" stroke-width="1" />
+            <polygon points="-44,1 -35,-18 -32,0" fill="#e11d48" />
+            {/* Far-side lower wing */}
+            <polygon points="-10,9 12,7 36,16 14,19" fill="#7dd3fc" stroke="#0369a1" stroke-width="0.8" />
+            {/* Landing gear struts & wheel */}
+            <line x1="11" y1="9" x2="9" y2="23" stroke="#1e293b" stroke-width="2" />
+            <line x1="19" y1="8" x2="11" y2="23" stroke="#1e293b" stroke-width="1.8" />
+            <circle cx="9" cy="23" r="4.2" fill="#1e293b" />
+            <circle cx="9" cy="23" r="1.6" fill="#e2e8f0" />
+            {/* Faceted tapered fuselage */}
+            <polygon points="-44,1 4,-9 28,-7 28,2 -32,7" fill="#38bdf8" stroke="#0284c7" stroke-width="0.8" />
+            <polygon points="-44,1 28,2 28,9 -34,9" fill="#0284c7" />
+            {/* Open cockpit cutout */}
+            <polygon points="-14,-7 -2,-8 0,-2 -12,-2" fill="#1e293b" />
+            {/* Interplane struts (connecting upper & lower wings cleanly behind cowl) */}
+            <line x1="-2" y1="-16" x2="-1" y2="10" stroke="#1e293b" stroke-width="1.8" />
+            <line x1="13" y1="-14" x2="14" y2="10" stroke="#1e293b" stroke-width="1.8" />
+            {/* Swept upper wing — sits cleanly above fuselage, clear of red nose cowl */}
+            <polygon points="-22,-17 6,-26 24,-14 -4,-6" fill="#f8fafc" stroke="#0284c7" stroke-width="1" />
+            <polygon points="-22,-17 -4,-6 -8,-3 -25,-14" fill="#e2e8f0" />
+            <polygon points="-6,-22 6,-26 14,-20 2,-17" fill="#f43f5e" />
+            {/* Distinct radial red nose cowling, golden spinner & dark 2-blade prop */}
+            <polygon points="27,-9 37,-7 37,8 27,10" fill="#f43f5e" stroke="#be123c" stroke-width="0.9" />
+            <polygon points="37,-4 46,0.5 37,5" fill="#facc15" />
+            <polygon points="37,-17 40,0 37,18 34,0" fill="#1e293b" />
+          </g>
+          {/* Target ring ahead of nose */}
+          <circle cx="198" cy="39" r="12" fill="none" stroke="#fef08a" stroke-width="2.4" stroke-dasharray="5 4" />
+          <line x1="198" y1="23" x2="198" y2="29" stroke="#fef08a" stroke-width="2" />
+          <line x1="198" y1="49" x2="198" y2="55" stroke="#fef08a" stroke-width="2" />
         </svg>
       );
     case 'chefflip':
@@ -560,8 +590,12 @@ export function SportMiniIcon({ id, className = 'w-3 h-3' }: { id: MinigameId; c
     case 'dogfight':
       return (
         <svg viewBox="0 0 20 20" class={className}>
-          <path d="M2 12 L18 7 L14 14 L8 13 L5 17 L5 13 Z" fill="#0284c7" />
-          <circle cx="4" cy="6" r="2.4" fill="#f43f5e" />
+          <g transform="translate(10,10.5) rotate(-32)">
+            <polygon points="0,-8 2,-2 1.6,7 -1.6,7 -2,-2" fill="#0284c7" />
+            <polygon points="-8,0 0,-3 8,0 7,2.4 -7,2.4" fill="#38bdf8" />
+            <polygon points="-3.6,6 0,4.5 3.6,6 3,7.5 -3,7.5" fill="#f43f5e" />
+          </g>
+          <circle cx="3.8" cy="14.5" r="2.1" fill="#facc15" />
         </svg>
       );
     case 'chefflip':

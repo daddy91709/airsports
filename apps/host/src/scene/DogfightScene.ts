@@ -279,10 +279,12 @@ export class DogfightScene {
   }
 
   private positionChaseCam(cam: THREE.PerspectiveCamera, f: DogfightSnapshot['fighters'][0]): void {
-    const fx = Math.sin(f.yaw);
-    const fz = Math.cos(f.yaw);
+    const cp = Math.cos(f.pitch);
+    const fx = Math.sin(f.yaw) * cp;
+    const fy = Math.sin(f.pitch);
+    const fz = Math.cos(f.yaw) * cp;
     const tx = f.x - fx * 13.5;
-    const ty = f.y + 5.2 - f.pitch * 3.0;
+    const ty = f.y + 4.4 - fy * 5.0;
     const tz = f.z - fz * 13.5;
     this.tmpPos.set(tx, Math.max(5.5, ty), tz);
     if (!this.camInitialized) {
@@ -290,7 +292,7 @@ export class DogfightScene {
     } else {
       cam.position.lerp(this.tmpPos, 0.24);
     }
-    cam.lookAt(f.x + fx * 16, f.y - 2.4 + f.pitch * 6, f.z + fz * 16);
+    cam.lookAt(f.x + fx * 18, f.y + fy * 14 - 1.2, f.z + fz * 18);
   }
 
   public update(snap: DogfightSnapshot, dt: number): void {
@@ -300,9 +302,9 @@ export class DogfightScene {
       const f = snap.fighters[i]!;
       const pv = this.planes[i]!;
       pv.root.position.set(f.x, f.y, f.z);
-      // Plane GLB nose points -Z; f.yaw=0 flies +Z -> offset by Math.PI
+      // Plane GLB nose points -Z; f.yaw=0 flies +Z -> offset by Math.PI; +f.pitch lifts nose UP along +fy
       pv.root.rotation.order = 'YXZ';
-      pv.root.rotation.set(-f.pitch, f.yaw + Math.PI, -f.bank);
+      pv.root.rotation.set(f.pitch, f.yaw + Math.PI, -f.bank);
       pv.bodyMat.color.set(getThemeColorById(f.themeColor).hex);
       pv.prop.rotation.z = this.clock * 42;
 

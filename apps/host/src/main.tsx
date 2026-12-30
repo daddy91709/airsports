@@ -3459,6 +3459,20 @@ async function bootstrap(): Promise<void> {
   let prevTime = performance.now();
   let hudRefreshAccum = 0;
 
+  let lastDocTitle = '';
+  const syncDocumentTitle = () => {
+    const title =
+      hudState.mode === 'lobby'
+        ? 'AirSports — Party Lobby'
+        : hudState.mode === 'hub'
+          ? 'AirSports — Party Hub'
+          : `AirSports — ${getMinigameById(hudState.mode === 'briefing' ? hudState.briefingGameId : hudState.activeGameId)?.name ?? 'Party'}`;
+    if (title !== lastDocTitle) {
+      lastDocTitle = title;
+      document.title = title;
+    }
+  };
+
   const renderGameHudIfNeeded = (
     dt: number,
     telemetry: RenderTelemetry,
@@ -3477,6 +3491,7 @@ async function bootstrap(): Promise<void> {
       hudDirty = false;
       lastRenderedHudSig = liveSig;
       if (pickerHands) syncPointersView();
+      syncDocumentTitle();
       render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
       if (pickerHands) {
         refreshOverlayHandEls(pickerHands.selector, pickerHands.datasetKey);
@@ -3515,6 +3530,7 @@ async function bootstrap(): Promise<void> {
         if (hudState.mode === 'hub') {
           syncPointersView();
         }
+        syncDocumentTitle();
         render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
         if (hudState.mode === 'hub') {
           invalidateHubHitRects();
@@ -3537,6 +3553,7 @@ async function bootstrap(): Promise<void> {
       }
       if (hudDirty) {
         hudDirty = false;
+        syncDocumentTitle();
         render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
       }
       requestAnimationFrame(tick);
@@ -4578,6 +4595,7 @@ async function bootstrap(): Promise<void> {
     await ensureSportReady(initialGameId);
   }
 
+  syncDocumentTitle();
   render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
   requestAnimationFrame(tick);
 }
