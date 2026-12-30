@@ -96,7 +96,7 @@ const RELOAD_DURATION_SEC = 2.4;
 const FIRE_INTERVAL_SEC = 0.12;
 const HEAT_PER_SHOT = 0.085;
 const COOL_RATE_PER_SEC = 0.42;
-const ISLAND_RADIUS_LIMIT = 72;
+const ISLAND_RADIUS_LIMIT = 64;
 const HIT_RADIUS = 5.4;
 
 /**
@@ -163,8 +163,8 @@ export class DogfightSportModule
       );
       const m = this.tournament.matches[this.tournament.currentMatchIndex]!;
       this.spawnMatchPlanes(
-        this.toPlaneSlot(m.p1!, false, -26, 20, 28, Math.PI * 0.15),
-        this.toPlaneSlot(m.p2!, false, 26, 20, -28, Math.PI * 1.15),
+        this.toPlaneSlot(m.p1!, false, -38, 25, 38, Math.PI * 0.75),
+        this.toPlaneSlot(m.p2!, false, 38, 26, -38, -Math.PI * 0.25),
       );
       this.phase = 'bracket_intro';
     } else {
@@ -177,8 +177,8 @@ export class DogfightSportModule
         themeColor: p0.themeColor === 'coral' ? 'sky' : 'coral',
       };
       this.spawnMatchPlanes(
-        this.toPlaneSlot(p0, false, -26, 20, 28, Math.PI * 0.12),
-        this.toPlaneSlot(p1, this.allPlayers.length < 2, 26, 22, -28, Math.PI * 1.12),
+        this.toPlaneSlot(p0, false, -38, 25, 38, Math.PI * 0.75),
+        this.toPlaneSlot(p1, this.allPlayers.length < 2, 38, 26, -38, -Math.PI * 0.25),
       );
       this.phase = 'fighting';
     }
@@ -277,8 +277,8 @@ export class DogfightSportModule
       const m = this.tournament.matches[this.tournament.currentMatchIndex]!;
       if (m.p1 && m.p2) {
         this.spawnMatchPlanes(
-          this.toPlaneSlot(m.p1, false, -26, 20, 28, Math.PI * 0.12),
-          this.toPlaneSlot(m.p2, false, 26, 20, -28, Math.PI * 1.12),
+          this.toPlaneSlot(m.p1, false, -38, 25, 38, Math.PI * 0.75),
+          this.toPlaneSlot(m.p2, false, 38, 26, -38, -Math.PI * 0.25),
         );
         this.phase = 'fighting';
       }
@@ -350,7 +350,7 @@ export class DogfightSportModule
       f.speed = 21 + (f.pitch < -0.1 ? 5 : 0) - (f.pitch > 0.25 ? 3 : 0);
 
       f.x += fx * f.speed * clamped;
-      f.y = clamp(f.y + fy * f.speed * clamped, 7.5, 42);
+      f.y = clamp(f.y + fy * f.speed * clamped, 11.5, 44);
       f.z += fz * f.speed * clamped;
 
       // Weapon heat & circular reload ring logic

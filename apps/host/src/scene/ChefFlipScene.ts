@@ -21,6 +21,10 @@ const DISH_COLOR: Record<ChefDishKind, string> = {
 };
 
 const STATION_XS = [-3.3, -1.1, 1.1, 3.3];
+const CHEF_SCALE = 1.65;
+const CHEF_ROOT_Y = 0.68;
+const CHEF_ROOT_Z = -0.18;
+const PAN_Z = 0.88;
 
 export class ChefFlipScene {
   private readonly scene = new THREE.Scene();
@@ -39,6 +43,9 @@ export class ChefFlipScene {
   private readonly poseSolver = new CharacterPoseSolver();
   private readonly poses: CharacterFrameOutput[];
   private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpVecB = new THREE.Vector3();
+  private readonly tmpScale = new THREE.Vector3();
   private readonly sparklePts: THREE.Points;
   private readonly pPos: Float32Array;
   private readonly pVel: Array<{ x: number; y: number; z: number; life: number }> = [];
@@ -155,6 +162,8 @@ export class ChefFlipScene {
       });
       if (found) {
         const g = found as THREE.BufferGeometry;
+        // Blender exports handle toward +Z (toward camera); rotate Y 180deg so handle faces the chef (-Z).
+        g.rotateY(Math.PI);
         for (const p of this.panMeshes) {
           p.geometry.dispose();
           p.geometry = g.clone();
@@ -188,11 +197,30 @@ export class ChefFlipScene {
     this.camera.updateProjectionMatrix();
   }
 
+  private scaleAroundOrigin(
+    v: THREE.Vector3,
+    ox: number,
+    oy: number,
+    oz: number,
+    s: number,
+    out: THREE.Vector3,
+  ): THREE.Vector3 {
+    return out.set(ox + (v.x - ox) * s, oy + (v.y - oy) * s, oz + (v.z - oz) * s);
+  }
+
   public update(snap: ChefFlipSnapshot, dt: number): void {
     this.clock += dt;
     const n = Math.min(4, snap.chefs.length);
     const spacing = 2.2;
     const x0 = -((n - 1) * spacing) / 2;
+
+    // Frame chefs & sizzling pans prominently based on player count
+    if (n <= 2) {
+      this.camera.position.set(0, 2.75, 5.15);
+    } else {
+      this.camera.position.set(0, 3.05, 6.75);
+    }
+    this.camera.lookAt(0, 1.75, 0.25);
 
     this.crownMesh.visible = false;
     const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -231,8 +259,8 @@ export class ChefFlipScene {
         {
           characterId: c.characterId,
           rootX: sx,
-          rootY: 0.92,
-          rootZ: -0.35,
+          rootY: CHEF_ROOT_Y,
+          rootZ: CHEF_ROOT_Z,
           baseYaw: 0,
           clock: this.clock + i * 0.4,
           reaction: c.lastBadge === 'SERVED!' ? 'strike' : c.lastBadge === 'DROP!' ? 'gutter' : 'aiming',
@@ -242,36 +270,49 @@ export class ChefFlipScene {
         },
         pose,
       );
-      this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
+      this.scaleAroundOrigin(pose.bodyPos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
+      this.tmpScale.copy(pose.bodyScale).multiplyScalar(CHEF_SCALE);
+      this.tmpMat.compose(this.tmpVec, pose.bodyQuat, this.tmpScale);
       cm.matrix.copy(this.tmpMat);
       for (let k = 0; k < 8; k++) {
         const seg = pose.segments[k]!;
-        composeLimbSegmentMatrix(seg.start, seg.end, seg.radius, this.tmpMat);
+        this.scaleAroundOrigin(seg.start, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
+        this.scaleAroundOrigin(seg.end, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVecB);
+        composeLimbSegmentMatrix(this.tmpVec, this.tmpVecB, seg.radius * CHEF_SCALE, this.tmpMat);
         this.sharedLimbs.setMatrixAt(i * 8 + k, this.tmpMat);
       }
       for (let k = 0; k < 4; k++) {
         const ex = pose.extremities[k]!;
-        this.tmpMat.compose(ex.pos, pose.bodyQuat, ex.scale);
+        this.scaleAroundOrigin(ex.pos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
+        this.tmpScale.copy(ex.scale).multiplyScalar(CHEF_SCALE);
+        this.tmpMat.compose(this.tmpVec, pose.bodyQuat, this.tmpScale);
         this.sharedExt.setMatrixAt(i * 4 + k, this.tmpMat);
       }
-      this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
+      this.scaleAroundOrigin(pose.leftEyePos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
+      this.tmpScale.copy(pose.leftEyeScale).multiplyScalar(CHEF_SCALE);
+      this.tmpMat.compose(this.tmpVec, pose.leftEyeQuat, this.tmpScale);
       this.sharedEyes.setMatrixAt(i * 2, this.tmpMat);
-      this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
+      this.scaleAroundOrigin(pose.rightEyePos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
+      this.tmpScale.copy(pose.rightEyeScale).multiplyScalar(CHEF_SCALE);
+      this.tmpMat.compose(this.tmpVec, pose.rightEyeQuat, this.tmpScale);
       this.sharedEyes.setMatrixAt(i * 2 + 1, this.tmpMat);
 
       if (c.playerId === this.leaderPlayerId) {
         this.crownMesh.visible = true;
-        this.crownMesh.position.set(sx, 2.40, -0.35);
+        this.crownMesh.position.set(sx, 2.55, CHEF_ROOT_Z);
+        this.crownMesh.scale.setScalar(1.35);
         this.crownMesh.rotation.y = this.clock * 1.4;
       }
 
-      // Pan over burner, tilted live by player's gyroscope + snapped upward on flip!
-      pm.position.set(sx, 1.44 + c.panFlipAnim * 0.24, 0.95);
+      // Pan over burner with handle pointing back (-Z) toward chef; tilted live & snapped upward on flip!
+      pm.position.set(sx, 1.44 + c.panFlipAnim * 0.24, PAN_Z);
+      pm.scale.setScalar(1.08);
       pm.rotation.set(c.tiltY * 0.55 - c.panFlipAnim * 0.38, 0, -c.tiltX * 0.55);
       (pm.material as THREE.MeshStandardMaterial).color.set(getThemeColorById(c.themeColor).hex);
 
       // Flipping sizzling food item
-      dm.position.set(sx + c.tiltX * 0.14, 1.54 + Math.max(-0.2, c.foodY), 0.95 + c.tiltY * 0.14);
+      dm.position.set(sx + c.tiltX * 0.14, 1.54 + Math.max(-0.2, c.foodY), PAN_Z + c.tiltY * 0.14);
+      dm.scale.setScalar(1.12);
       dm.rotation.set(c.foodRotX, 0, 0);
       (dm.material as THREE.MeshStandardMaterial).color.set(DISH_COLOR[c.dishKind]);
     }

@@ -40,6 +40,7 @@ export class DogfightScene {
   private readonly propGeo: THREE.BoxGeometry;
 
   private clock = 0;
+  private camInitialized = false;
   private lastDrawCalls = 0;
   private lastTriangles = 0;
   private currentFps = 60;
@@ -208,10 +209,15 @@ export class DogfightScene {
     const fx = Math.sin(f.yaw);
     const fz = Math.cos(f.yaw);
     const tx = f.x - fx * 13.5;
-    const ty = f.y + 4.8 - f.pitch * 3.0;
+    const ty = f.y + 5.2 - f.pitch * 3.0;
     const tz = f.z - fz * 13.5;
-    cam.position.lerp(this.tmpPos.set(tx, Math.max(5.5, ty), tz), 0.24);
-    cam.lookAt(f.x + fx * 16, f.y - 1.2 + f.pitch * 6, f.z + fz * 16);
+    this.tmpPos.set(tx, Math.max(5.5, ty), tz);
+    if (!this.camInitialized) {
+      cam.position.copy(this.tmpPos);
+    } else {
+      cam.position.lerp(this.tmpPos, 0.24);
+    }
+    cam.lookAt(f.x + fx * 16, f.y - 2.4 + f.pitch * 6, f.z + fz * 16);
   }
 
   public update(snap: DogfightSnapshot, dt: number): void {
@@ -299,6 +305,7 @@ export class DogfightScene {
       this.cam1.updateProjectionMatrix();
       this.positionChaseCam(this.cam0, snap.fighters[0]);
       this.positionChaseCam(this.cam1, snap.fighters[1]);
+      this.camInitialized = true;
 
       this.renderer.setScissorTest(true);
       this.renderer.setViewport(0, 0, halfW, h);
@@ -318,6 +325,7 @@ export class DogfightScene {
       this.cam0.aspect = w / h;
       this.cam0.updateProjectionMatrix();
       this.positionChaseCam(this.cam0, snap.fighters[0]);
+      this.camInitialized = true;
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, w, h);
       this.renderer.render(this.scene, this.cam0);
