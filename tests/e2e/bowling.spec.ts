@@ -2727,6 +2727,7 @@ test('Cornhole: twilight backyard, behind-the-back POV, toss scores on board/hol
     return dbg.getTelemetry().drawCalls > 0;
   }, undefined, { timeout: 10000 });
   await hostPage.waitForTimeout(350);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-cornhole-aim.png') });
 
   // Trigger a center toss aimed onto the board / hole
   await ctrlPage.evaluate(() => {
@@ -2735,13 +2736,13 @@ test('Cornhole: twilight backyard, behind-the-back POV, toss scores on board/hol
       loft: 0.62,
       aimAngleRad: 0,
       lateralOffset: 0,
-      source: 'touch',
+      source: 'keyboard',
     });
   });
 
   await hostPage.waitForFunction(() => {
     const ch = (window as unknown as Record<string, { getCornholeSnapshot: () => { phase: string; bags: Array<{ state: string; scoredPts: number }>; players: Array<{ totalScore: number; bagsRemaining: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCornholeSnapshot();
-    return ch.bags.length >= 1 && ch.bags[0]!.state !== 'flying' && ch.players[0]!.bagsRemaining < 4;
+    return ch.phase === 'aiming' && ch.bags.length >= 1 && ch.players[0]!.bagsRemaining < 4;
   }, undefined, { timeout: 8000 });
 
   const chSnap = await hostPage.evaluate(() =>

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   CORNHOLE_BOARD,
   type CornholeSnapshot,
+  getCornholeBoardSurfaceY,
 } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import type { RenderTelemetry } from './BowlingScene.js';
@@ -48,6 +49,10 @@ export class CornholeScene {
   private readonly bagMat: THREE.MeshStandardMaterial;
   private readonly aimLine: THREE.Line;
   private readonly aimPos: Float32Array;
+  private readonly aimReticleGroup: THREE.Group;
+  private readonly reticleRingMat: THREE.MeshBasicMaterial;
+  private readonly reticleFillMat: THREE.MeshBasicMaterial;
+  private readonly reticleDotMat: THREE.MeshBasicMaterial;
   private readonly particles: THREE.Points;
   private readonly pPos: Float32Array;
   private readonly pVel: Array<{ x: number; y: number; z: number; life: number }> = [];
@@ -110,15 +115,44 @@ export class CornholeScene {
     this.bagsInstanced.frustumCulled = false;
     this.scene.add(this.bagsInstanced);
 
-    // Subtle arc aim guide
+    // Subtle arc aim guide (dimmed so the board spread reticle leads aiming)
     this.aimPos = new Float32Array(20 * 3);
     const aimGeo = new THREE.BufferGeometry();
     aimGeo.setAttribute('position', new THREE.BufferAttribute(this.aimPos, 3));
     this.aimLine = new THREE.Line(
       aimGeo,
-      new THREE.LineBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.78 }),
+      new THREE.LineBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.38 }),
     );
     this.scene.add(this.aimLine);
+
+    // Darts-style trembling spread reticle projected flush onto the sloped wooden board
+    this.aimReticleGroup = new THREE.Group();
+    this.aimReticleGroup.rotation.x = -Math.PI / 2 + CORNHOLE_BOARD.tiltRad;
+    this.reticleFillMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.20,
+      depthWrite: false,
+    });
+    this.reticleRingMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.90,
+      depthWrite: false,
+    });
+    this.reticleDotMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    this.aimReticleGroup.add(
+      new THREE.Mesh(new THREE.CircleGeometry(1, 24), this.reticleFillMat),
+      new THREE.Mesh(new THREE.RingGeometry(0.88, 1.0, 28), this.reticleRingMat),
+      new THREE.Mesh(new THREE.CircleGeometry(0.11, 12), this.reticleDotMat),
+    );
+    this.aimReticleGroup.visible = false;
+    this.scene.add(this.aimReticleGroup);
 
     // Celebration burst particles
     this.pPos = new Float32Array(48 * 3);
@@ -382,6 +416,20 @@ export class CornholeScene {
       (this.aimLine.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
     }
 
+    // Darts-style trembling spread reticle flush on the sloped wooden board
+    const showReticle = snap.phase === 'aiming';
+    this.aimReticleGroup.visible = showReticle;
+    if (showReticle) {
+      const pulse = 1 + Math.sin(this.clock * 7.5) * 0.04;
+      const rScale = snap.spreadRadius * pulse;
+      const rz = snap.reticleZ;
+      this.aimReticleGroup.position.set(snap.reticleX, getCornholeBoardSurfaceY(rz) + 0.022, rz);
+      this.aimReticleGroup.scale.setScalar(rScale);
+      const hex = getThemeColorById(active.themeColor).hex;
+      this.reticleRingMat.color.set(hex);
+      this.reticleFillMat.color.set(hex);
+    }
+
     // Particles
     if (this.particles.visible) {
       let alive = 0;
@@ -447,6 +495,12 @@ export class CornholeScene {
     this.bagMat.dispose();
     this.aimLine.geometry.dispose();
     (this.aimLine.material as THREE.Material).dispose();
+    for (const child of this.aimReticleGroup.children) {
+      if (child instanceof THREE.Mesh) child.geometry.dispose();
+    }
+    this.reticleFillMat.dispose();
+    this.reticleRingMat.dispose();
+    this.reticleDotMat.dispose();
     this.particles.geometry.dispose();
     (this.particles.material as THREE.Material).dispose();
     this.crownMesh.geometry.dispose();

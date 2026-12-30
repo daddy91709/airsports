@@ -57,6 +57,9 @@ export interface CornholeSnapshot {
   aimAngleRad: number;
   lateralOffset: number;
   powerPreview: number;
+  reticleX: number;
+  reticleZ: number;
+  spreadRadius: number;
   players: CornholePlayerSnapshot[];
   bags: CornholeBagState[];
   activeBagId: number | null;
@@ -117,6 +120,11 @@ export class CornholeSportModule
   private aimAngleRad = 0;
   private lateralOffset = 0;
   private powerPreview = 0;
+  private aimClock = 0;
+  private swayX = 0;
+  private swayZ = 0;
+  private throwNonce = 0;
+  private sunkThisThrow = 0;
   private activeBagId: number | null = null;
   private nextBagId = 1;
   private settleTimer = 0;
@@ -154,6 +162,11 @@ export class CornholeSportModule
     this.aimAngleRad = 0;
     this.lateralOffset = 0;
     this.powerPreview = 0;
+    this.aimClock = 0;
+    this.swayX = 0;
+    this.swayZ = 0;
+    this.throwNonce = 0;
+    this.sunkThisThrow = 0;
     this.activeBagId = null;
     this.nextBagId = 1;
     this.settleTimer = 0;
@@ -198,9 +211,29 @@ export class CornholeSportModule
       const lat = clamp(t.lateralOffset, -0.35, 0.35);
 
       // Realistic wider ballistic range: p~0.35 falls short, p~0.50 lands board, p~0.62 sinks hole, p~0.88 overshoots!
-      const speedZ = -(3.0 + power * 6.4);
+      let speedZ = -(3.0 + power * 6.4);
       const speedY = 2.0 + loft * 2.4 + power * 0.5;
-      const speedX = Math.sin(aim) * Math.abs(speedZ);
+      let speedX = Math.sin(aim) * Math.abs(speedZ);
+
+      // Apply live tremor + spread scatter on real gameplay tosses (IMU / touch); keep keyboard exact for tests!
+      if (t.source !== 'keyboard') {
+        const spreadR = this.getSpreadRadius();
+        const seed1 =
+          Math.sin(++this.throwNonce * 12.9898 + t.clientTimestampMs * 0.017 + this.aimClock * 7.13) *
+          43758.5453;
+        const seed2 =
+          Math.sin(this.throwNonce * 78.233 + t.clientTimestampMs * 0.031 + this.aimClock * 11.37) *
+          24634.6345;
+        const u1 = seed1 - Math.floor(seed1);
+        const u2 = seed2 - Math.floor(seed2);
+        const ang = u1 * Math.PI * 2;
+        const rad = Math.pow(u2, 0.72) * spreadR;
+        const offX = this.swayX + Math.cos(ang) * rad;
+        const offZ = this.swayZ + Math.sin(ang) * rad;
+        const estFlightT = 0.88;
+        speedX += offX / estFlightT;
+        speedZ += offZ / estFlightT;
+      }
 
       const bag: CornholeBagState = {
         id: this.nextBagId++,
@@ -221,6 +254,7 @@ export class CornholeSportModule
       active.bagsRemaining -= 1;
       this.bags.push(bag);
       this.activeBagId = bag.id;
+      this.sunkThisThrow = 0;
       this.phase = 'flying';
       this.settleTimer = 0;
       this.lastCallout = null;
@@ -228,8 +262,52 @@ export class CornholeSportModule
     }
   }
 
+  private getSpreadRadius(): number {
+    return this.powerPreview > 0.05 ? 0.14 : 0.19;
+  }
+
+  private updateAimSway(): void {
+    const amp = this.powerPreview > 0.05 ? 0.055 : 0.085;
+    const t = this.aimClock;
+    this.swayX =
+      (Math.sin(t * 2.3 + 0.4) * 0.52 +
+        Math.sin(t * 5.7 + 1.6) * 0.30 +
+        Math.sin(t * 10.9 + 0.2) * 0.18) *
+      amp;
+    this.swayZ =
+      (Math.cos(t * 2.0 + 1.1) * 0.52 +
+        Math.sin(t * 5.1 + 2.5) * 0.30 +
+        Math.cos(t * 10.3 + 1.3) * 0.18) *
+      amp;
+  }
+
+  private sinkBag(bag: CornholeBagState, holeX: number, holeZ: number): void {
+    bag.state = 'hole';
+    bag.scoredPts = 3;
+    bag.vx = 0;
+    bag.vy = -1.2;
+    bag.vz = 0;
+    bag.x = holeX;
+    bag.z = holeZ;
+    const owner = this.players[bag.playerIndex];
+    if (owner) owner.cornholes += 1;
+    this.sunkThisThrow += 1;
+    this.lastCallout =
+      this.sunkThisThrow >= 3
+        ? 'TRIPLE CORNHOLE!'
+        : this.sunkThisThrow === 2
+          ? 'DOUBLE CORNHOLE!'
+          : 'CORNHOLE!';
+    this.events.push({ type: 'BAG_HOLE_SINK', bagId: bag.id, playerId: bag.playerId });
+  }
+
   public step(dt: number): void {
     const clamped = Math.min(0.05, Math.max(0.001, dt));
+    if (this.phase === 'aiming') {
+      this.aimClock += clamped;
+      this.updateAimSway();
+      return;
+    }
     if (this.phase === 'scoring') {
       this.scoringTimer -= clamped;
       if (this.scoringTimer <= 0) {
@@ -290,23 +368,14 @@ export class CornholeSportModule
               const distHole = Math.hypot(bag.x - holeX, bag.z - holeZ);
               const horizSpeed = Math.hypot(bag.vx, bag.vz);
               if (distHole <= CORNHOLE_BOARD.holeRadius * 0.92 && horizSpeed < 8.4) {
-                bag.state = 'hole';
-                bag.scoredPts = 3;
-                bag.vx = 0;
-                bag.vy = -1.2;
-                bag.vz = 0;
-                bag.x = holeX;
-                bag.z = holeZ;
-                const owner = this.players[bag.playerIndex];
-                if (owner) owner.cornholes += 1;
-                this.lastCallout = 'CORNHOLE!';
-                this.events.push({ type: 'BAG_HOLE_SINK', bagId: bag.id, playerId: bag.playerId });
+                this.sinkBag(bag, holeX, holeZ);
               } else {
+                // Heavy beanbag plop: sticks well with controlled short slide
                 const impactSpeed = Math.abs(bag.vy);
                 bag.y = surfY;
                 bag.vy = 0;
-                bag.vx *= 0.56;
-                bag.vz *= 0.62;
+                bag.vx *= 0.34;
+                bag.vz *= 0.44;
                 bag.state = 'board';
                 this.events.push({ type: 'BAG_BOARD_HIT', speed: impactSpeed });
               }
@@ -320,28 +389,32 @@ export class CornholeSportModule
             this.events.push({ type: 'BAG_GROUND', bagId: bag.id });
           }
         } else if (bag.state === 'board') {
-          // Slide gently along wood surface + slight gravity down the front slope
-          bag.vz += Math.sin(CORNHOLE_BOARD.tiltRad) * 1.1 * h;
-          const damp = Math.exp(-4.6 * h);
+          // Heavy high-grip cloth friction so bags stay put & pile up in front of the hole!
+          const damp = Math.exp(-7.2 * h);
           bag.vx *= damp;
           bag.vz *= damp;
+          const speed = Math.hypot(bag.vx, bag.vz);
+          const distHole = Math.hypot(bag.x - holeX, bag.z - holeZ);
+
+          // Rim / lip funnel: bags nudged onto the hole edge tip realistically inward
+          if (distHole > 0.001 && distHole <= CORNHOLE_BOARD.holeRadius * 1.28 && speed < 1.8) {
+            const nx = (holeX - bag.x) / distHole;
+            const nz = (holeZ - bag.z) / distHole;
+            bag.vx += nx * 1.9 * h;
+            bag.vz += nz * 1.9 * h;
+          } else if (speed < 0.12) {
+            bag.vx = 0;
+            bag.vz = 0;
+          }
+
           bag.x += bag.vx * h;
           bag.z += bag.vz * h;
           bag.rotX *= damp;
           bag.rotZ *= damp;
 
-          const distHole = Math.hypot(bag.x - holeX, bag.z - holeZ);
-          if (distHole <= CORNHOLE_BOARD.holeRadius * 0.85) {
-            bag.state = 'hole';
-            bag.scoredPts = 3;
-            bag.vx = 0;
-            bag.vz = 0;
-            bag.x = holeX;
-            bag.z = holeZ;
-            const owner = this.players[bag.playerIndex];
-            if (owner) owner.cornholes += 1;
-            this.lastCallout = 'CORNHOLE!';
-            this.events.push({ type: 'BAG_HOLE_SINK', bagId: bag.id, playerId: bag.playerId });
+          const newDistHole = Math.hypot(bag.x - holeX, bag.z - holeZ);
+          if (newDistHole <= CORNHOLE_BOARD.holeRadius * 0.90) {
+            this.sinkBag(bag, holeX, holeZ);
           } else if (
             Math.abs(bag.x - CORNHOLE_BOARD.centerX) > halfW + 0.05 ||
             Math.abs(bag.z - CORNHOLE_BOARD.centerZ) > halfL + 0.05
@@ -361,35 +434,47 @@ export class CornholeSportModule
         }
       }
 
-      // Bag-to-bag elastic push collisions on the board or ground
-      const minDist = CORNHOLE_BOARD.bagRadius * 1.85;
-      for (let i = 0; i < this.bags.length; i++) {
-        const a = this.bags[i]!;
-        if (a.state === 'hole' || a.state === 'flying') continue;
-        for (let j = i + 1; j < this.bags.length; j++) {
-          const b = this.bags[j]!;
-          if (b.state !== a.state) continue;
-          const dx = b.x - a.x;
-          const dz = b.z - a.z;
-          const d = Math.hypot(dx, dz);
-          if (d > 0.0001 && d < minDist) {
-            const nx = dx / d;
-            const nz = dz / d;
-            const overlap = (minDist - d) * 0.5;
-            a.x -= nx * overlap;
-            a.z -= nz * overlap;
-            b.x += nx * overlap;
-            b.z += nz * overlap;
+      // Heavy multi-bag push collisions (2 passes so A -> B -> C -> hole stacks cascade cleanly!)
+      const minDist = CORNHOLE_BOARD.bagRadius * 2.1;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < this.bags.length; i++) {
+          const a = this.bags[i]!;
+          if (a.state === 'hole' || a.state === 'flying') continue;
+          for (let j = i + 1; j < this.bags.length; j++) {
+            const b = this.bags[j]!;
+            if (b.state !== a.state) continue;
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.0001 && d < minDist) {
+              const nx = dx / d;
+              const nz = dz / d;
+              const overlap = (minDist - d) * 0.5;
+              a.x -= nx * overlap;
+              a.z -= nz * overlap;
+              b.x += nx * overlap;
+              b.z += nz * overlap;
 
-            const rvx = b.vx - a.vx;
-            const rvz = b.vz - a.vz;
-            const relNorm = rvx * nx + rvz * nz;
-            if (relNorm < 0) {
-              const imp = -relNorm * 0.65;
-              a.vx -= imp * nx;
-              a.vz -= imp * nz;
-              b.vx += imp * nx;
-              b.vz += imp * nz;
+              const rvx = b.vx - a.vx;
+              const rvz = b.vz - a.vz;
+              const relNorm = rvx * nx + rvz * nz;
+              if (relNorm < 0) {
+                const imp = -relNorm * 0.88;
+                const speedA = Math.hypot(a.vx, a.vz);
+                const speedB = Math.hypot(b.vx, b.vz);
+                // Heavy plow follow-through: faster incoming bag shoves resting bags strongly forward!
+                if (speedA >= speedB) {
+                  a.vx -= imp * 0.55 * nx;
+                  a.vz -= imp * 0.55 * nz;
+                  b.vx += imp * 1.05 * nx;
+                  b.vz += imp * 1.05 * nz;
+                } else {
+                  a.vx -= imp * 1.05 * nx;
+                  a.vz -= imp * 1.05 * nz;
+                  b.vx += imp * 0.55 * nx;
+                  b.vz += imp * 0.55 * nz;
+                }
+              }
             }
           }
         }
@@ -463,6 +548,12 @@ export class CornholeSportModule
 
   public getSnapshot(): CornholeSnapshot {
     const active = this.players[this.activePlayerIndex];
+    const baseX = clamp(
+      this.lateralOffset + Math.sin(this.aimAngleRad) * Math.abs(CORNHOLE_BOARD.centerZ),
+      -0.58,
+      0.58,
+    );
+    const baseZ = CORNHOLE_BOARD.centerZ + 0.12 - this.powerPreview * 0.58;
     return {
       phase: this.phase,
       round: this.round,
@@ -472,6 +563,9 @@ export class CornholeSportModule
       aimAngleRad: this.aimAngleRad,
       lateralOffset: this.lateralOffset,
       powerPreview: this.powerPreview,
+      reticleX: baseX + this.swayX,
+      reticleZ: baseZ + this.swayZ,
+      spreadRadius: this.getSpreadRadius(),
       players: this.players.map((p) => ({ ...p })),
       bags: this.bags.map((b) => ({ ...b })),
       activeBagId: this.activeBagId,

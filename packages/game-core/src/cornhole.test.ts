@@ -83,4 +83,43 @@ describe('CornholeSportModule', () => {
       expect(mod.getSnapshot().bags[0]!.state).toBe(expectState);
     }
   });
+
+  it('trembles reticle during aiming and allows pushing a resting bag into the hole in one throw', async () => {
+    const mod = new CornholeSportModule();
+    await mod.init({ players: [{ playerId: 'p1', name: 'Luca' }], rounds: 1 });
+
+    // 1. Live tremor oscillates reticleX/Z during aiming
+    const r0 = mod.getSnapshot();
+    for (let i = 0; i < 15; i++) mod.step(0.05);
+    const r1 = mod.getSnapshot();
+    expect(r1.spreadRadius).toBeGreaterThan(0.1);
+    expect(Math.hypot(r1.reticleX - r0.reticleX, r1.reticleZ - r0.reticleZ)).toBeGreaterThan(0.01);
+
+    // 2. Heavy grippy bag lands on the board just in front of the hole and stays put!
+    mod.applyInput({
+      type: 'CORNHOLE_TOSS',
+      toss: { aimAngleRad: 0, power: 0.52, loft: 0.62, lateralOffset: 0, source: 'keyboard', clientTimestampMs: 0 },
+    });
+    for (let i = 0; i < 200; i++) {
+      mod.step(0.025);
+      if (mod.getSnapshot().phase === 'aiming') break;
+    }
+    const bag0AfterFirst = mod.getSnapshot().bags[0]!;
+    expect(bag0AfterFirst.state).toBe('board');
+
+    // 3. Second calibrated throw plows straight into the resting bag and pushes BOTH into the hole!
+    mod.applyInput({
+      type: 'CORNHOLE_TOSS',
+      toss: { aimAngleRad: 0, power: 0.58, loft: 0.62, lateralOffset: 0, source: 'keyboard', clientTimestampMs: 1000 },
+    });
+    for (let i = 0; i < 250; i++) {
+      mod.step(0.025);
+      if (mod.getSnapshot().phase === 'aiming') break;
+    }
+    const afterPush = mod.getSnapshot();
+    const sunkCount = afterPush.bags.filter((b) => b.state === 'hole').length;
+    expect(sunkCount).toBe(2);
+    expect(afterPush.players[0]!.cornholes).toBe(2);
+    expect(afterPush.lastCallout).toBe('DOUBLE CORNHOLE!');
+  });
 });

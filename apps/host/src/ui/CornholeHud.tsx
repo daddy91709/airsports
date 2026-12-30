@@ -101,9 +101,19 @@ export function CornholeHud(props: CornholeHudProps) {
         </div>
       </div>
 
-      {snapshot.lastCallout === 'CORNHOLE!' && !snapshot.isGameFinished && (
+      {snapshot.lastCallout && !snapshot.isGameFinished && (
         <div class="fixed inset-x-0 top-1/3 flex justify-center pointer-events-none z-20">
-          <ArcadeCallout text="CORNHOLE!" subtitle="+3 POINTS!" theme="gold" />
+          <ArcadeCallout
+            text={snapshot.lastCallout}
+            subtitle={
+              snapshot.lastCallout === 'TRIPLE CORNHOLE!'
+                ? '+9 MEGA PUSH!'
+                : snapshot.lastCallout === 'DOUBLE CORNHOLE!'
+                  ? '+6 PUSH!'
+                  : '+3 POINTS!'
+            }
+            theme="gold"
+          />
         </div>
       )}
 
