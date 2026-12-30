@@ -5,6 +5,7 @@ import {
   getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
+import { CrownIcon, FoodIcon } from './HubArtwork.js';
 
 export interface PartyLobbyProps {
   roomCode: string;
@@ -145,7 +146,7 @@ export function PartyLobby(props: PartyLobbyProps) {
                         style={{ borderLeftColor: themeSpec.hex }}
                       >
                         <div class="flex items-center gap-2.5 min-w-0">
-                          <span class="text-2xl leading-none">{charSpec.emoji}</span>
+                          <FoodIcon id={p.characterId} className="w-7 h-7 shrink-0" />
                           <div class="min-w-0">
                             <div class="flex items-center gap-1.5">
                               <span
@@ -158,8 +159,9 @@ export function PartyLobby(props: PartyLobbyProps) {
                                 {p.name}
                               </span>
                               {isHost && (
-                                <span class="px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-700 text-[9px] font-black">
-                                  👑 HOST
+                                <span class="px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-700 text-[9px] font-black inline-flex items-center gap-0.5">
+                                  <CrownIcon className="w-3 h-3" />
+                                  HOST
                                 </span>
                               )}
                             </div>

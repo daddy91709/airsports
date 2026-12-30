@@ -4,11 +4,18 @@ import {
   type MinigameId,
   type MinigameSpec,
   type PlayerSummary,
-  getCharacterById,
   getMinigameById,
   getThemeColorById,
 } from '@airsports/protocol';
 import type { PlayerWinRecord } from '@airsports/game-core';
+import {
+  ChannelPreviewArt,
+  CrownIcon,
+  FoodIcon,
+  PointerIcon,
+  SportMiniIcon,
+  TrophyIcon,
+} from './HubArtwork.js';
 
 export interface HubPointerView {
   playerId: string;
@@ -48,118 +55,6 @@ export interface PartyHubProps {
   onSelectChannel: (spec: MinigameSpec) => void;
   onOpenQrModal: () => void;
   onToggleMute: () => void;
-}
-
-function ChannelPreviewArt({ id }: { id: MinigameId }) {
-  switch (id) {
-    case 'bowling':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <defs>
-            <linearGradient id="laneWood" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#fef08a" />
-              <stop offset="55%" stop-color="#f59e0b" />
-              <stop offset="100%" stop-color="#b45309" />
-            </linearGradient>
-          </defs>
-          <polygon points="88,18 152,18 228,120 12,120" fill="url(#laneWood)" />
-          <line x1="120" y1="18" x2="120" y2="120" stroke="#fef3c7" stroke-width="2" stroke-dasharray="6 6" opacity="0.65" />
-          {/* 10 tiny pins */}
-          {[
-            [120, 26], [112, 32], [128, 32], [104, 38], [120, 38], [136, 38],
-          ].map(([cx, cy], i) => (
-            <g key={i}>
-              <rect x={cx! - 3} y={cy! - 10} width="6" height="14" rx="3" fill="#ffffff" />
-              <rect x={cx! - 3} y={cy! - 5} width="6" height="2.2" fill="#ef4444" />
-            </g>
-          ))}
-          {/* Bowling ball curving down lane */}
-          <g>
-            <circle cx="120" cy="86" r="18" fill="#0ea5e9" stroke="#bae6fd" stroke-width="2.5" />
-            <circle cx="115" cy="79" r="2.2" fill="#0f172a" />
-            <circle cx="122" cy="78" r="2.2" fill="#0f172a" />
-            <circle cx="119" cy="84" r="2.4" fill="#0f172a" />
-          </g>
-        </svg>
-      );
-    case 'chambara':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <ellipse cx="120" cy="96" rx="74" ry="18" fill="#b45309" stroke="#dc2626" stroke-width="5" />
-          <g>
-            <line x1="78" y1="84" x2="154" y2="24" stroke="#38bdf8" stroke-width="9" stroke-linecap="round" />
-            <line x1="162" y1="84" x2="86" y2="24" stroke="#fb7185" stroke-width="9" stroke-linecap="round" />
-            <circle cx="120" cy="54" r="10" fill="#fef08a" />
-          </g>
-        </svg>
-      );
-    case 'darts':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <circle cx="120" cy="60" r="44" fill="#1e293b" stroke="#f8fafc" stroke-width="4" />
-          <circle cx="120" cy="60" r="32" fill="#e11d48" />
-          <circle cx="120" cy="60" r="21" fill="#f8fafc" />
-          <circle cx="120" cy="60" r="11" fill="#16a34a" />
-          <circle cx="120" cy="60" r="5" fill="#fbbf24" />
-          <line x1="176" y1="22" x2="124" y2="57" stroke="#f8fafc" stroke-width="4" stroke-linecap="round" />
-          <polygon points="172,18 186,16 178,29" fill="#38bdf8" />
-        </svg>
-      );
-    case 'pingpong':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <polygon points="48,36 192,36 222,102 18,102" fill="#0369a1" stroke="#f8fafc" stroke-width="3" />
-          <line x1="120" y1="36" x2="120" y2="102" stroke="#ffffff" stroke-width="2.5" opacity="0.85" />
-          <line x1="34" y1="68" x2="206" y2="68" stroke="#e2e8f0" stroke-width="4" stroke-dasharray="4 2" />
-          <circle cx="92" cy="48" r="7" fill="#fef08a" />
-          <ellipse cx="164" cy="76" rx="18" ry="14" transform="rotate(-22 164 76)" fill="#ef4444" stroke="#f8fafc" stroke-width="2" />
-        </svg>
-      );
-    case 'tennis':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <polygon points="48,22 192,22 224,108 16,108" fill="#0284c7" stroke="#f8fafc" stroke-width="3" />
-          <line x1="32" y1="65" x2="208" y2="65" stroke="#ffffff" stroke-width="4" />
-          <line x1="120" y1="22" x2="120" y2="108" stroke="#bae6fd" stroke-width="2" />
-          <circle cx="88" cy="46" r="8" fill="#a3e635" stroke="#ffffff" stroke-width="2" />
-          <circle cx="152" cy="84" r="9" fill="#bef264" stroke="#ffffff" stroke-width="2" />
-        </svg>
-      );
-    case 'airhockey':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <rect x="44" y="16" width="152" height="88" rx="14" fill="#0c4a6e" stroke="#22d3ee" stroke-width="4" />
-          <line x1="120" y1="16" x2="120" y2="104" stroke="#22d3ee" stroke-width="3" />
-          <circle cx="120" cy="60" r="16" fill="none" stroke="#f472b6" stroke-width="3" />
-          <circle cx="82" cy="60" r="11" fill="#38bdf8" stroke="#f8fafc" stroke-width="2.5" />
-          <circle cx="158" cy="60" r="11" fill="#fb7185" stroke="#f8fafc" stroke-width="2.5" />
-          <circle cx="120" cy="46" r="7" fill="#fde047" />
-        </svg>
-      );
-    case 'clayshooting':
-      return (
-        <svg viewBox="0 0 240 120" class="w-full h-full">
-          <rect x="0" y="0" width="240" height="82" fill="#38bdf8" />
-          <rect x="0" y="82" width="240" height="38" fill="#4d7c0f" />
-          <ellipse cx="90" cy="40" rx="22" ry="7" fill="#fb923c" stroke="#fef08a" stroke-width="2.5" />
-          <ellipse cx="164" cy="30" rx="18" ry="6" fill="#facc15" stroke="#ffffff" stroke-width="2" />
-          <circle cx="120" cy="46" r="16" fill="none" stroke="#ffffff" stroke-width="2.5" />
-          <line x1="100" y1="46" x2="140" y2="46" stroke="#ffffff" stroke-width="2" />
-          <line x1="120" y1="26" x2="120" y2="66" stroke="#ffffff" stroke-width="2" />
-          <circle cx="120" cy="46" r="3" fill="#f97316" />
-        </svg>
-      );
-    default: {
-      const spec = getMinigameById(id);
-      return (
-        <div class="w-full h-full flex items-center justify-center">
-          <div class="text-6xl select-none">
-            {spec.emoji}
-          </div>
-        </div>
-      );
-    }
-  }
 }
 
 export function PartyHub(props: PartyHubProps) {
@@ -266,14 +161,20 @@ export function PartyHub(props: PartyHubProps) {
             Tie vote! Switch votes or Party Host can override on phone
           </div>
         ) : (
-          <div class="px-5 py-1.5 rounded-full bg-white/85 border border-sky-200 text-slate-700 font-extrabold text-xs sm:text-sm shadow-sm flex items-center gap-2">
-            <span class="text-sky-600">👆 Point &amp; vote!</span>
+          <div class="px-5 py-1.5 rounded-full bg-white/95 border border-sky-200 text-slate-700 font-extrabold text-xs sm:text-sm shadow-sm flex items-center gap-2">
+            <span class="text-sky-600 inline-flex items-center gap-1">
+              <PointerIcon className="w-3.5 h-3.5" />
+              Point &amp; vote!
+            </span>
             <span class="text-slate-400">•</span>
             <span>
               Votes: <strong class="text-slate-900">{votedCount}/{totalVoters}</strong>
             </span>
             <span class="text-slate-400">•</span>
-            <span class="text-amber-700">👑 Host can launch anytime</span>
+            <span class="text-amber-700 inline-flex items-center gap-1">
+              <CrownIcon className="w-3.5 h-3.5" />
+              Host can launch anytime
+            </span>
           </div>
         )}
       </div>
@@ -340,14 +241,14 @@ export function PartyHub(props: PartyHubProps) {
                   {voters.length > 0 && (
                     <div class="absolute top-2 right-2 flex items-center -space-x-1.5">
                       {voters.map((v) => (
-                        <span
-                          key={v.playerId}
-                          class="w-7 h-7 rounded-full flex items-center justify-center text-sm bg-white border-2 shadow-md"
-                          style={{ borderColor: getThemeColorById(v.themeColor).hex }}
-                          title={`${v.name} voted ${spec.name}`}
-                        >
-                          {getCharacterById(v.characterId).emoji}
-                        </span>
+                          <span
+                            key={v.playerId}
+                            class="w-7 h-7 rounded-full flex items-center justify-center bg-white border-2 shadow-sm"
+                            style={{ borderColor: getThemeColorById(v.themeColor).hex }}
+                            title={`${v.name} voted ${spec.name}`}
+                          >
+                            <FoodIcon id={v.characterId} className="w-4 h-4" />
+                          </span>
                       ))}
                     </div>
                   )}
@@ -437,7 +338,6 @@ export function PartyHub(props: PartyHubProps) {
                   </div>
                 );
               }
-              const charSpec = getCharacterById(rec.characterId);
               const themeSpec = getThemeColorById(rec.themeColor);
               const isCrownLeader = rec.playerId === leaderPlayerId;
               const isHost = rec.playerId === partyHostId;
@@ -459,17 +359,17 @@ export function PartyHub(props: PartyHubProps) {
                   <div class="relative shrink-0">
                     {isCrownLeader && (
                       <span
-                        class="absolute -top-3.5 left-1/2 -translate-x-1/2 text-lg leading-none drop-shadow animate-bounce"
+                        class="absolute -top-3.5 left-1/2 -translate-x-1/2 leading-none"
                         title="Party Champion"
                       >
-                        👑
+                        <CrownIcon className="w-5 h-5" />
                       </span>
                     )}
                     <div
-                      class="w-11 h-11 rounded-full bg-white border-2 flex items-center justify-center text-2xl shadow-sm"
+                      class="w-11 h-11 rounded-full bg-white border-2 flex items-center justify-center shadow-sm"
                       style={{ borderColor: themeSpec.hex }}
                     >
-                      {charSpec.emoji}
+                      <FoodIcon id={rec.characterId} className="w-7 h-7" />
                     </div>
                     <span class="absolute -bottom-1 -right-1 px-1 rounded-full bg-slate-900 text-white text-[9px] font-black">
                       #{slotIdx + 1}
@@ -488,16 +388,18 @@ export function PartyHub(props: PartyHubProps) {
                     </div>
 
                     <div class="flex items-center flex-wrap gap-1 mt-0.5">
-                      <span class="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-amber-900 text-[10px] font-black leading-none">
-                        🏆 {rec.totalWins}
+                      <span class="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-amber-900 text-[10px] font-black leading-none inline-flex items-center gap-0.5">
+                        <TrophyIcon className="w-3 h-3" />
+                        <span>{rec.totalWins}</span>
                       </span>
                       {gameWinEntries.map(([gid, count]) => (
                         <span
                           key={gid}
-                          class="px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[10px] font-extrabold leading-none"
+                          class="px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[10px] font-extrabold leading-none inline-flex items-center gap-0.5"
                           title={`${getMinigameById(gid).name}: ${count} win${count === 1 ? '' : 's'}`}
                         >
-                          {getMinigameById(gid).emoji} {count}
+                          <SportMiniIcon id={gid} className="w-3 h-3" />
+                          <span>{count}</span>
                         </span>
                       ))}
                     </div>
@@ -522,7 +424,6 @@ export function PartyHub(props: PartyHubProps) {
         {pointers.map((ptr) => {
           if (!ptr.visible) return null;
           const themeSpec = getThemeColorById(ptr.themeColor);
-          const charSpec = getCharacterById(ptr.characterId);
           const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
           const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
           const px = ptr.x * vw - 11.5;
@@ -566,7 +467,7 @@ export function PartyHub(props: PartyHubProps) {
                   style={{ backgroundColor: themeSpec.hex }}
                 >
                   <span>P{ptr.slot}</span>
-                  <span class="text-[11px] leading-none">{charSpec.emoji}</span>
+                  <FoodIcon id={ptr.characterId} className="w-3.5 h-3.5" />
                 </div>
               </div>
             </div>

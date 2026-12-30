@@ -56,8 +56,9 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 
 - **Stylized borderless callouts (`ArcadeCallout`):** Use bold, clean, stylized typography **with no rounded box containers** around callouts. Show them selectively for big moments (e.g., Bowling callouts, Basketball swish only — never spam text on every shot).
 - **Unified gloved pointer hand ("manina"):**
-  - Reuse the exact same white SVG gloved pointing hand with player-color outline, inline lightweight SVG shadow path (no CSS `drop-shadow` filter), and `P<slot>` + food emoji wrist badge across **Party Hub**, **Basketball** money-rack picker, and **Tennis** 2v2 slot picker.
+  - Reuse the exact same white SVG gloved pointing hand with player-color outline, inline lightweight SVG shadow path (no CSS `drop-shadow` filter), and `P<slot>` + food icon wrist badge across **Party Hub**, **Basketball** money-rack picker, and **Tennis** 2v2 slot picker.
   - Position hands exclusively via GPU-composited `transform: translate3d(x, y, 0) rotate(r)` updated directly on the DOM (`overlayHandElMap` / `applyOverlayPointerTransforms`) — never animate `left`/`top` or trigger Preact re-renders on pointer movement.
+- **No OS emojis in TV menus (Amazon Silk safe):** Party Hub and Lobby channel previews, food character avatars, mini sport win chips, crown, trophy, and pointer icons use custom flat inline SVGs from [`HubArtwork.tsx`](apps/host/src/ui/HubArtwork.tsx) (no `<filter>`, no CSS animations).
 - **Standard party flow:**
   1. **Party Lobby:** Connect phones first via QR code / 4-char room code.
   2. **Party Hub:** Paginated `4×2` game channel grid with left/right arrows, live gloved pointer hands for voting, bottom Top-4 leaderboard dock showing per-minigame wins and the golden crown on `#1`.
