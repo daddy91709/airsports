@@ -68,7 +68,8 @@ export const ARCHERY_ROUND_CONDITIONS: readonly ArcheryRoundCondition[] = [
 /**
  * Generates a fresh 4-round x 3-arrow randomized diagonal wind schedule per match.
  * Every player in the same match faces identical conditions on `(round, arrowInTurn)` for fairness.
- * Consecutive arrows shift direction by at least >= 50° and ~70% are diagonal updrafts/downdrafts.
+ * Horizontal component always predominates (`|windX| > |windY|`, within ±38° of East/West),
+ * with ~75% crisp diagonal gusts and consecutive arrows shifting by >= 38°.
  */
 function generateMatchWinds(): ArcheryRoundCondition[][] {
   const ranges: ReadonlyArray<readonly [number, number]> = [
@@ -76,12 +77,6 @@ function generateMatchWinds(): ArcheryRoundCondition[][] {
     [1.8, 3.5],
     [2.8, 4.8],
     [3.6, 5.4],
-  ];
-  const diagSectors: ReadonlyArray<readonly [number, number]> = [
-    [25, 65],
-    [115, 155],
-    [-65, -25],
-    [-155, -115],
   ];
 
   const schedule: ArcheryRoundCondition[][] = [];
@@ -94,22 +89,21 @@ function generateMatchWinds(): ArcheryRoundCondition[][] {
 
     for (let a = 0; a < ARCHERY_CONSTANTS.ARROWS_PER_TURN; a++) {
       let angleRad = 0;
-      for (let attempt = 0; attempt < 16; attempt++) {
-        let deg: number;
-        if (Math.random() < 0.72) {
-          const [lo, hi] = diagSectors[Math.floor(Math.random() * diagSectors.length)]!;
-          deg = lo + Math.random() * (hi - lo);
-        } else {
-          deg = Math.random() * 360 - 180;
-        }
-        const cand = (deg * Math.PI) / 180;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const baseDeg = Math.random() < 0.5 ? 0 : 180; // East or West
+        const signY = Math.random() < 0.5 ? 1 : -1;
+        const elevDeg =
+          Math.random() < 0.75
+            ? 18 + Math.random() * 20 // diagonal: ±[18°, 38°]
+            : Math.random() * 18;     // near-horizontal: ±[0°, 18°]
+        const cand = ((baseDeg + signY * elevDeg) * Math.PI) / 180;
         if (prevAngle === null) {
           angleRad = cand;
           break;
         }
         let delta = Math.abs(cand - prevAngle);
         while (delta > Math.PI) delta = Math.abs(delta - Math.PI * 2);
-        if (delta >= (50 * Math.PI) / 180) {
+        if (delta >= (38 * Math.PI) / 180) {
           angleRad = cand;
           break;
         }

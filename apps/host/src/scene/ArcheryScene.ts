@@ -320,18 +320,22 @@ export class ArcheryScene {
     this.targetMesh.position.set(0, 0, targetZ);
 
     // Wind flags flutter & tilt diagonally along (windX, windY)!
+    // Default XYZ Euler applies R_z BEFORE R_y(PI), which flips X without flipping Y -> use tiltZ directly!
     const windSpeed = Math.hypot(snap.windX, snap.windY);
     const windDir = snap.windX >= 0 ? 0 : Math.PI;
-    const tiltZ = Math.atan2(snap.windY, Math.max(0.45, Math.abs(snap.windX))) * 0.65;
+    const tiltZ = Math.atan2(snap.windY, Math.max(0.45, Math.abs(snap.windX))) * 0.85;
     this.envBuild.bannerGroup.children.forEach((flag, idx) => {
       flag.rotation.y = windDir + Math.sin(this.clock * (2.5 + windSpeed * 1.9) + idx) * (0.14 + windSpeed * 0.045);
-      flag.rotation.z = tiltZ * (snap.windX >= 0 ? 1 : -1);
+      flag.rotation.z = tiltZ;
       flag.scale.x = 0.65 + Math.min(0.95, windSpeed * 0.22);
     });
 
-    // Update drifting diagonal 3D wind wisps
+    // Update drifting diagonal 3D wind wisps (subtle on light breezes, ramping up to max 0.42 on gales)
     if (windSpeed > 0.25) {
       this.windStreaks.visible = true;
+      const strengthT = Math.min(1, Math.max(0, (windSpeed - 0.6) / 4.8));
+      (this.windStreaks.material as THREE.LineBasicMaterial).opacity =
+        0.05 + Math.pow(strengthT, 1.6) * 0.37;
       const nx = snap.windX / windSpeed;
       const ny = snap.windY / windSpeed;
       for (let i = 0; i < WIND_STREAK_COUNT; i++) {
@@ -343,7 +347,7 @@ export class ArcheryScene {
         if (s.x < -3.5) s.x += 7.0;
         if (s.y > 3.6) s.y -= 3.1;
         if (s.y < 0.45) s.y += 3.1;
-        const streakLen = s.len * (0.55 + Math.min(1.6, windSpeed * 0.28));
+        const streakLen = s.len * (0.35 + strengthT * 1.15);
         const base = i * 6;
         this.windStreakPos[base] = s.x;
         this.windStreakPos[base + 1] = s.y;

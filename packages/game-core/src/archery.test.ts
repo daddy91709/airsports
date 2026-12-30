@@ -94,6 +94,22 @@ describe('Archery scoring & Royal Orchard module', () => {
 
     // Next player in the same round faces the exact same fair gust sequence starting from arrow 1
     expect(`${snap.windX},${snap.windY}`).toBe(seenWinds[0]);
+
+    // Across multiple resets, horizontal component always predominates (no near-vertical winds)
+    for (let run = 0; run < 10; run++) {
+      arch.reset({ players: [{ playerId: 'p1', name: 'Luca' }] });
+      for (let r = 0; r < 4; r++) {
+        for (let a = 0; a < 3; a++) {
+          const s = arch.getSnapshot();
+          expect(Math.abs(s.windX)).toBeGreaterThan(Math.abs(s.windY));
+          arch.applyInput({
+            type: 'ARCHERY_RELEASE',
+            release: { aimX: 0, aimY: 0, drawPower: 0.85, stability: 1, source: 'keyboard', clientTimestampMs: a * 1000 },
+          });
+          for (let step = 0; step < 120; step++) arch.step(1 / 60);
+        }
+      }
+    }
     arch.dispose();
   });
 });
