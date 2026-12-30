@@ -19,6 +19,9 @@ import type { TennisScene } from './TennisScene.js';
 import type { CornholeScene } from './CornholeScene.js';
 import type { DogfightScene } from './DogfightScene.js';
 import type { ChefFlipScene } from './ChefFlipScene.js';
+import type { RaftingScene } from './RaftingScene.js';
+import type { SumoScene } from './SumoScene.js';
+import type { JetSkiScene } from './JetSkiScene.js';
 
 export interface SportSceneMap {
   bowling: BowlingScene;
@@ -39,6 +42,9 @@ export interface SportSceneMap {
   cornhole: CornholeScene;
   dogfight: DogfightScene;
   chefflip: ChefFlipScene;
+  rafting: RaftingScene;
+  sumo: SumoScene;
+  jetski: JetSkiScene;
 }
 
 export type AnySportScene = SportSceneMap[MinigameId];
@@ -125,6 +131,18 @@ export async function createSportScene<K extends MinigameId>(
     case 'chefflip': {
       const { ChefFlipScene } = await import('./ChefFlipScene.js');
       return new ChefFlipScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'rafting': {
+      const { RaftingScene } = await import('./RaftingScene.js');
+      return new RaftingScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'sumo': {
+      const { SumoScene } = await import('./SumoScene.js');
+      return new SumoScene(renderer, container, charCache) as SportSceneMap[K];
+    }
+    case 'jetski': {
+      const { JetSkiScene } = await import('./JetSkiScene.js');
+      return new JetSkiScene(renderer, container, charCache) as SportSceneMap[K];
     }
   }
 }

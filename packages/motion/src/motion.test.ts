@@ -19,6 +19,9 @@ import {
   CornholeMotionEngine,
   DogfightMotionEngine,
   ChefFlipMotionEngine,
+  RaftingMotionEngine,
+  SumoMotionEngine,
+  JetSkiMotionEngine,
   detectMotionPlatform,
   detectRotationRateOrder,
   generateSyntheticBowlingTrace,
@@ -1504,5 +1507,157 @@ describe('ChefFlipMotionEngine', () => {
       holdButton: false,
     });
     expect(cooled.flip).toBeNull();
+  });
+});
+
+describe('RaftingMotionEngine', () => {
+  it('detects left/right paddle strokes with cooldown and tracks lean steering', () => {
+    const engine = new RaftingMotionEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+
+    const leftOut = engine.processRawSample({
+      timestampMs: 500,
+      accelIncludingGravity: { x: -4, y: 18, z: 2 },
+      rotationRateDegPerSec: { alpha: 0, beta: 140, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: -20 },
+      holdButton: false,
+    });
+    expect(leftOut.stroke).not.toBeNull();
+    expect(leftOut.stroke!.side).toBe('left');
+    expect(leftOut.steer).toBeLessThan(0);
+
+    // Within 220ms cooldown -> ignored
+    const suppressed = engine.processRawSample({
+      timestampMs: 600,
+      accelIncludingGravity: { x: 4, y: 19, z: 2 },
+      rotationRateDegPerSec: { alpha: 0, beta: -140, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: 20 },
+      holdButton: false,
+    });
+    expect(suppressed.stroke).toBeNull();
+
+    // After cooldown -> right stroke detected
+    const rightOut = engine.processRawSample({
+      timestampMs: 800,
+      accelIncludingGravity: { x: 4, y: 19, z: 2 },
+      rotationRateDegPerSec: { alpha: 0, beta: -140, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: 22 },
+      holdButton: false,
+    });
+    expect(rightOut.stroke).not.toBeNull();
+    expect(rightOut.stroke!.side).toBe('right');
+  });
+});
+
+describe('SumoMotionEngine', () => {
+  it('maps 2D phone tilt to movement and detects forward thrust shove with cooldown', () => {
+    const engine = new SumoMotionEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 20, gamma: 0 },
+      holdButton: false,
+    });
+
+    let out = engine.processRawSample({
+      timestampMs: 100,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 38, gamma: 20 },
+      holdButton: false,
+    });
+    for (let i = 0; i < 6; i++) {
+      out = engine.processRawSample({
+        timestampMs: 120 + i * 20,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 0, beta: 38, gamma: 20 },
+        holdButton: false,
+      });
+    }
+    expect(out.moveX).toBeGreaterThan(0.5);
+    expect(out.moveZ).toBeGreaterThan(0.5);
+    expect(out.shove).toBeNull();
+
+    const shoved = engine.processRawSample({
+      timestampMs: 1000,
+      accelIncludingGravity: { x: 3, y: 20, z: 8 },
+      rotationRateDegPerSec: { alpha: 240, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 38, gamma: 20 },
+      holdButton: false,
+    });
+    expect(shoved.shove).not.toBeNull();
+    expect(shoved.shove!.power).toBeGreaterThanOrEqual(0.55);
+
+    const cooled = engine.processRawSample({
+      timestampMs: 1200,
+      accelIncludingGravity: { x: 3, y: 22, z: 8 },
+      rotationRateDegPerSec: { alpha: 260, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 38, gamma: 20 },
+      holdButton: false,
+    });
+    expect(cooled.shove).toBeNull();
+
+    // Neutral touch shove sends (0, 0) so game-core can auto-aim toward the nearest rival
+    engine.recenter();
+    const neutralTouch = engine.createTouchShove();
+    expect(neutralTouch.dirX).toBe(0);
+    expect(neutralTouch.dirZ).toBe(0);
+  });
+});
+
+describe('JetSkiMotionEngine', () => {
+  it('maps handlebar tilt to carving steer and detects upward crest jump with cooldown', () => {
+    const engine = new JetSkiMotionEngine();
+    engine.processRawSample({
+      timestampMs: 0,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 25, gamma: 0 },
+      holdButton: false,
+    });
+    let out = engine.processRawSample({
+      timestampMs: 20,
+      accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+      rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 25, gamma: -26 },
+      holdButton: false,
+    });
+    for (let i = 0; i < 6; i++) {
+      out = engine.processRawSample({
+        timestampMs: 40 + i * 16,
+        accelIncludingGravity: { x: 0, y: 9.81, z: 0 },
+        rotationRateDegPerSec: { alpha: 0, beta: 0, gamma: 0 },
+        orientationDeg: { alpha: 0, beta: 25, gamma: -26 },
+        holdButton: false,
+      });
+    }
+    expect(out.steer).toBeLessThan(-0.6);
+
+    const jumpOut = engine.processRawSample({
+      timestampMs: 1000,
+      accelIncludingGravity: { x: 0, y: 23, z: 0 },
+      rotationRateDegPerSec: { alpha: 230, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 25, gamma: 0 },
+      holdButton: false,
+    });
+    expect(jumpOut.action).not.toBeNull();
+    expect(jumpOut.action!.kind).toBe('jump');
+
+    const cooled = engine.processRawSample({
+      timestampMs: 1150,
+      accelIncludingGravity: { x: 0, y: 24, z: 0 },
+      rotationRateDegPerSec: { alpha: 240, beta: 0, gamma: 0 },
+      orientationDeg: { alpha: 0, beta: 25, gamma: 0 },
+      holdButton: false,
+    });
+    expect(cooled.action).toBeNull();
   });
 });

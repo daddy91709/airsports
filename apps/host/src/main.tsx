@@ -17,8 +17,11 @@ import {
   DogfightSportModule,
   FrisbeeSportModule,
   GolfSportModule,
+  JetSkiSportModule,
   PingPongSportModule,
+  RaftingSportModule,
   ShuffleboardSportModule,
+  SumoSportModule,
   TennisSportModule,
   HUB_COUNTDOWN_SECONDS,
   computePartyLeaderboard,
@@ -42,8 +45,11 @@ import {
   type DogfightSnapshot,
   type FrisbeeSnapshot,
   type GolfSnapshot,
+  type JetSkiSnapshot,
   type PingPongSnapshot,
+  type RaftingSnapshot,
   type ShuffleboardSnapshot,
+  type SumoSnapshot,
   type TennisSnapshot,
 } from '@airsports/game-core';
 import {
@@ -62,10 +68,13 @@ import {
   type DartReleasePayload,
   type GolfPuttPayload,
   type HostMode,
+  type JetSkiActionPayload,
   type MinigameId,
   type MinigameSpec,
   type PlayerSummary,
   type PostGameChoice,
+  type RaftingStrokePayload,
+  type SumoShovePayload,
   type TennisSwingPayload,
   clamp,
   getMinigameById,
@@ -233,6 +242,9 @@ async function bootstrap(): Promise<void> {
   const cornholeGame = new CornholeSportModule();
   const dogfightGame = new DogfightSportModule();
   const chefflipGame = new ChefFlipSportModule();
+  const raftingGame = new RaftingSportModule();
+  const sumoGame = new SumoSportModule();
+  const jetskiGame = new JetSkiSportModule();
   await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await archeryGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await basketballGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
@@ -249,6 +261,9 @@ async function bootstrap(): Promise<void> {
   await cornholeGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await dogfightGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
   await chefflipGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await raftingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await sumoGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  await jetskiGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const isLowPowerTv = detectLowPowerTvDevice();
@@ -333,7 +348,13 @@ async function bootstrap(): Promise<void> {
                                     ? 'dogfight'
                                     : initialSportParam === 'chefflip'
                                       ? 'chefflip'
-                                      : 'bowling';
+                                      : initialSportParam === 'rafting'
+                                        ? 'rafting'
+                                        : initialSportParam === 'sumo'
+                                          ? 'sumo'
+                                          : initialSportParam === 'jetski'
+                                            ? 'jetski'
+                                            : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -422,6 +443,9 @@ async function bootstrap(): Promise<void> {
     cornholeSnapshot: cornholeGame.getSnapshot(),
     dogfightSnapshot: dogfightGame.getSnapshot(),
     chefflipSnapshot: chefflipGame.getSnapshot(),
+    raftingSnapshot: raftingGame.getSnapshot(),
+    sumoSnapshot: sumoGame.getSnapshot(),
+    jetskiSnapshot: jetskiGame.getSnapshot(),
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
@@ -851,6 +875,15 @@ async function bootstrap(): Promise<void> {
     } else if (gameId === 'chefflip') {
       chefflipGame.reset({ players: roster });
       hudState.chefflipSnapshot = chefflipGame.getSnapshot();
+    } else if (gameId === 'rafting') {
+      raftingGame.reset({ players: roster });
+      hudState.raftingSnapshot = raftingGame.getSnapshot();
+    } else if (gameId === 'sumo') {
+      sumoGame.reset({ players: roster });
+      hudState.sumoSnapshot = sumoGame.getSnapshot();
+    } else if (gameId === 'jetski') {
+      jetskiGame.reset({ players: roster });
+      hudState.jetskiSnapshot = jetskiGame.getSnapshot();
     } else if (bowlingReady) {
       game.reset({ players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -1004,6 +1037,12 @@ async function bootstrap(): Promise<void> {
         return dogfightGame.getSnapshot().phase === 'game_over';
       case 'chefflip':
         return chefflipGame.getSnapshot().phase === 'game_over';
+      case 'rafting':
+        return raftingGame.getSnapshot().phase === 'game_over';
+      case 'sumo':
+        return sumoGame.getSnapshot().phase === 'game_over';
+      case 'jetski':
+        return jetskiGame.getSnapshot().phase === 'game_over';
       default:
         return bowlingReady && game.getSnapshot().phase === 'game_over';
     }
@@ -1128,6 +1167,18 @@ async function bootstrap(): Promise<void> {
       const cf = chefflipGame.getSnapshot();
       return cf.chefs.some((c) => !c.isAi && c.playerId === playerId);
     }
+    if (hudState.activeGameId === 'rafting') {
+      const rf = raftingGame.getSnapshot();
+      return rf.boats.some((b) => !b.isAi && b.playerId === playerId);
+    }
+    if (hudState.activeGameId === 'sumo') {
+      const sm = sumoGame.getSnapshot();
+      return sm.fighters.some((f) => !f.isAi && f.playerId === playerId);
+    }
+    if (hudState.activeGameId === 'jetski') {
+      const js = jetskiGame.getSnapshot();
+      return js.riders.some((r) => !r.isAi && r.playerId === playerId);
+    }
     return bowlingReady && playerId === game.getSnapshot().activePlayerId;
   };
 
@@ -1239,6 +1290,72 @@ async function bootstrap(): Promise<void> {
             : 'aiming',
       totalScore: me?.score ?? 0,
       lastCallout: cfSnap.lastCallout ?? undefined,
+    });
+  };
+
+  const pushRaftingTurnStateToPeer = (playerId: string, rfSnap: RaftingSnapshot) => {
+    const me = rfSnap.boats.find((b) => !b.isAi && b.playerId === playerId);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'rafting',
+      activePlayerId: playerId,
+      activePlayerName: me?.name ?? 'Racer',
+      frame: me?.rank ?? 1,
+      roll: me?.gatesCleared ?? 0,
+      canThrow: hudState.mode === 'game' && rfSnap.phase === 'racing' && Boolean(me) && !me!.finished,
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : rfSnap.phase === 'game_over'
+            ? 'game_over'
+            : 'aiming',
+      totalScore: Math.round(me?.z ?? 0),
+      lastCallout: rfSnap.lastCallout ?? undefined,
+    });
+  };
+
+  const pushSumoTurnStateToPeer = (playerId: string, smSnap: SumoSnapshot) => {
+    const me = smSnap.fighters.find((f) => !f.isAi && f.playerId === playerId);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'sumo',
+      activePlayerId: playerId,
+      activePlayerName: me?.name ?? 'Sumo',
+      frame: smSnap.round,
+      roll: me?.roundWins ?? 0,
+      canThrow: hudState.mode === 'game' && smSnap.phase === 'fighting' && Boolean(me?.alive),
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : smSnap.phase === 'game_over'
+            ? 'game_over'
+            : 'aiming',
+      totalScore: me?.kos ?? 0,
+      lastCallout: smSnap.lastCallout ?? undefined,
+    });
+  };
+
+  const pushJetSkiTurnStateToPeer = (playerId: string, jsSnap: JetSkiSnapshot) => {
+    const me = jsSnap.riders.find((r) => !r.isAi && r.playerId === playerId);
+    transport.sendCtrlToPeer(playerId, {
+      type: 'TURN_STATE',
+      v: PROTOCOL_VERSION,
+      sportId: 'jetski',
+      activePlayerId: playerId,
+      activePlayerName: me?.name ?? 'Rider',
+      frame: me?.rank ?? 1,
+      roll: Math.round(me?.boostGauge ?? 0),
+      canThrow: hudState.mode === 'game' && jsSnap.phase === 'racing' && Boolean(me) && !me!.finished,
+      phase:
+        hudState.mode !== 'game'
+          ? 'lobby'
+          : jsSnap.phase === 'game_over'
+            ? 'game_over'
+            : 'aiming',
+      totalScore: me?.score ?? 0,
+      lastCallout: jsSnap.lastCallout ?? undefined,
     });
   };
 
@@ -1739,6 +1856,18 @@ async function bootstrap(): Promise<void> {
       pushChefFlipTurnStateToPeer(playerId, chefflipGame.getSnapshot());
       return;
     }
+    if (hudState.activeGameId === 'rafting') {
+      pushRaftingTurnStateToPeer(playerId, raftingGame.getSnapshot());
+      return;
+    }
+    if (hudState.activeGameId === 'sumo') {
+      pushSumoTurnStateToPeer(playerId, sumoGame.getSnapshot());
+      return;
+    }
+    if (hudState.activeGameId === 'jetski') {
+      pushJetSkiTurnStateToPeer(playerId, jetskiGame.getSnapshot());
+      return;
+    }
     const active = snap.players[snap.activePlayerIndex];
     if (!active) return;
     const phase =
@@ -1957,6 +2086,36 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    if (hudState.activeGameId === 'rafting') {
+      const rf = raftingGame.getSnapshot();
+      const key = `rafting:${hudState.mode}:${rf.phase}:${rf.lastCallout ?? ''}:${rf.boats.map((b) => `${b.rank}:${b.gatesCleared}:${Math.floor(b.z / 10)}:${b.finished ? 1 : 0}`).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushRaftingTurnStateToPeer(peer.playerId, rf);
+      }
+      return;
+    }
+    if (hudState.activeGameId === 'sumo') {
+      const sm = sumoGame.getSnapshot();
+      const key = `sumo:${hudState.mode}:${sm.phase}:${sm.round}:${sm.lastCallout ?? ''}:${sm.fighters.map((f) => `${f.roundWins}:${f.kos}:${f.alive ? 1 : 0}`).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushSumoTurnStateToPeer(peer.playerId, sm);
+      }
+      return;
+    }
+    if (hudState.activeGameId === 'jetski') {
+      const js = jetskiGame.getSnapshot();
+      const key = `jetski:${hudState.mode}:${js.phase}:${js.lastCallout ?? ''}:${js.riders.map((r) => `${r.rank}:${r.gatesCleared}:${r.score}:${Math.floor(r.boostGauge / 20)}:${r.finished ? 1 : 0}`).join(',')}`;
+      if (key === lastTurnBroadcastKey) return;
+      lastTurnBroadcastKey = key;
+      for (const peer of hudState.connectedPlayers) {
+        if (peer.connected) pushJetSkiTurnStateToPeer(peer.playerId, js);
+      }
+      return;
+    }
     if (bowlingReady) {
       broadcastTurnState(game.getSnapshot());
     }
@@ -1996,6 +2155,22 @@ async function bootstrap(): Promise<void> {
     if (winner && !winner.isAi) {
       winStore[winner.playerId] ??= {};
       winStore[winner.playerId]!['chefflip'] = (winStore[winner.playerId]!['chefflip'] ?? 0) + 1;
+    }
+    syncLeaderboardAndHost();
+    broadcastHubState(true);
+    hudDirty = true;
+  };
+
+  const awardSimultaneousWin = (
+    sport: 'rafting' | 'sumo' | 'jetski',
+    winnerPlayerId: string | null,
+    isHumanWinner: boolean,
+  ) => {
+    if (matchWinAwarded || !winnerPlayerId) return;
+    matchWinAwarded = true;
+    if (isHumanWinner) {
+      winStore[winnerPlayerId] ??= {};
+      winStore[winnerPlayerId]![sport] = (winStore[winnerPlayerId]![sport] ?? 0) + 1;
     }
     syncLeaderboardAndHost();
     broadcastHubState(true);
@@ -2567,6 +2742,57 @@ async function bootstrap(): Promise<void> {
         }
         hudState.chefflipSnapshot = chefflipGame.getSnapshot();
       }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'rafting') {
+        const rf = raftingGame.getSnapshot();
+        const humanBoats = rf.boats.filter((b) => !b.isAi);
+        const hasPlaceholder = humanBoats.some((b) => b.playerId === 'p1') && players.length > 0;
+        if (hasPlaceholder || (rf.elapsedSec < 1.5 && players.length !== humanBoats.length)) {
+          raftingGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            raftingGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.raftingSnapshot = raftingGame.getSnapshot();
+      }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'sumo') {
+        const sm = sumoGame.getSnapshot();
+        const humanFighters = sm.fighters.filter((f) => !f.isAi);
+        const hasPlaceholder = humanFighters.some((f) => f.playerId === 'p1') && players.length > 0;
+        if (hasPlaceholder || (sm.round === 1 && sm.roundTimeLeft > 40.5 && players.length !== humanFighters.length)) {
+          sumoGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            sumoGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.sumoSnapshot = sumoGame.getSnapshot();
+      }
+      if (hudState.mode === 'game' && hudState.activeGameId === 'jetski') {
+        const js = jetskiGame.getSnapshot();
+        const humanRiders = js.riders.filter((r) => !r.isAi);
+        const hasPlaceholder = humanRiders.some((r) => r.playerId === 'p1') && players.length > 0;
+        if (hasPlaceholder || (js.elapsedSec < 1.5 && players.length !== humanRiders.length)) {
+          jetskiGame.reset({ players: buildRosterFromConnected(players) });
+        } else {
+          for (const p of players) {
+            jetskiGame.updatePlayerMetadata(p.playerId, {
+              name: p.name,
+              characterId: p.characterId,
+              themeColor: p.themeColor,
+            });
+          }
+        }
+        hudState.jetskiSnapshot = jetskiGame.getSnapshot();
+      }
       if (bowlingReady) {
         if (game.getSnapshot().throwLog.length === 0) {
           game.reset({ players: buildRosterFromConnected(players) });
@@ -2867,6 +3093,32 @@ async function bootstrap(): Promise<void> {
         });
         return;
       }
+      if (hudState.activeGameId === 'rafting') {
+        raftingGame.applyInput({
+          type: 'STEER',
+          playerId,
+          steer: pose.lateralOffset,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'sumo') {
+        sumoGame.applyInput({
+          type: 'MOVE',
+          playerId,
+          moveX: pose.lateralOffset,
+          moveZ: pose.aimY ?? 0,
+        });
+        return;
+      }
+      if (hudState.activeGameId === 'jetski') {
+        jetskiGame.applyInput({
+          type: 'STEER',
+          playerId,
+          steer: pose.lateralOffset,
+          throttle: pose.swingProgress > 0 ? pose.swingProgress : 0.9,
+        });
+        return;
+      }
       if (!bowlingReady) return;
       game.applyInput({
         type: 'AIM_UPDATE',
@@ -3137,6 +3389,21 @@ async function bootstrap(): Promise<void> {
         audio.unlock();
         chefflipGame.applyInput({ type: 'PAN_FLIP', playerId, flip: msg.flip });
         hudDirty = true;
+      } else if (msg.type === 'RAFTING_STROKE') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'rafting' || !isActiveController(playerId)) return;
+        audio.unlock();
+        raftingGame.applyInput({ type: 'STROKE', playerId, stroke: msg.stroke });
+        hudDirty = true;
+      } else if (msg.type === 'SUMO_SHOVE') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'sumo' || !isActiveController(playerId)) return;
+        audio.unlock();
+        sumoGame.applyInput({ type: 'SHOVE', playerId, shove: msg.shove });
+        hudDirty = true;
+      } else if (msg.type === 'JETSKI_ACTION') {
+        if (hudState.mode !== 'game' || hudState.activeGameId !== 'jetski' || !isActiveController(playerId)) return;
+        audio.unlock();
+        jetskiGame.applyInput({ type: 'ACTION', playerId, action: msg.action });
+        hudDirty = true;
       } else if (msg.type === 'BOWL_RELEASE') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !bowlingReady || !isActiveController(playerId)) return;
         audio.unlock();
@@ -3212,6 +3479,12 @@ async function bootstrap(): Promise<void> {
             dogfightGame.applyInput({ type: 'FLIGHT_INPUT', playerId, roll: 0, pitch: 0 });
           } else if (hudState.activeGameId === 'chefflip') {
             chefflipGame.applyInput({ type: 'PAN_TILT', playerId, tiltX: 0, tiltY: 0 });
+          } else if (hudState.activeGameId === 'rafting') {
+            raftingGame.applyInput({ type: 'STEER', playerId, steer: 0 });
+          } else if (hudState.activeGameId === 'sumo') {
+            sumoGame.applyInput({ type: 'MOVE', playerId, moveX: 0, moveZ: 0 });
+          } else if (hudState.activeGameId === 'jetski') {
+            jetskiGame.applyInput({ type: 'STEER', playerId, steer: 0, throttle: 0.9 });
           } else if (bowlingReady) {
             const snap = game.getSnapshot();
             game.applyInput({
@@ -3352,6 +3625,15 @@ async function bootstrap(): Promise<void> {
     } else if (hudState.activeGameId === 'chefflip') {
       chefflipGame.reset({ players: roster });
       hudState.chefflipSnapshot = chefflipGame.getSnapshot();
+    } else if (hudState.activeGameId === 'rafting') {
+      raftingGame.reset({ players: roster });
+      hudState.raftingSnapshot = raftingGame.getSnapshot();
+    } else if (hudState.activeGameId === 'sumo') {
+      sumoGame.reset({ players: roster });
+      hudState.sumoSnapshot = sumoGame.getSnapshot();
+    } else if (hudState.activeGameId === 'jetski') {
+      jetskiGame.reset({ players: roster });
+      hudState.jetskiSnapshot = jetskiGame.getSnapshot();
     } else if (bowlingReady) {
       game.applyInput({ type: 'RESET_GAME', players: roster });
       hudState.snapshot = game.getSnapshot();
@@ -4100,6 +4382,138 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (activeSceneSport === 'rafting' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      const raftingScene = activeScene as SportSceneMap['rafting'];
+      if (hudState.mode === 'game') {
+        raftingGame.step(dt);
+      }
+      const rfSnap = raftingGame.getSnapshot();
+      hudState.raftingSnapshot = rfSnap;
+      for (const ev of raftingGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'PADDLE_STROKE') {
+          if (!rfSnap.boats[ev.playerIndex]?.isAi) {
+            audio.playPaddleSplash(ev.rhythmBonus);
+          }
+        } else if (ev.type === 'GATE_CLEARED' || ev.type === 'RAPID_BOOST') {
+          audio.playWaterBoost();
+          const b = rfSnap.boats[ev.playerIndex];
+          if (b && !b.isAi) {
+            transport.sendCtrlToPeer(b.playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'spare' });
+          }
+        } else if (ev.type === 'ROCK_HIT') {
+          audio.playSumoBump(true);
+          raftingScene.triggerSplash(ev.x, ev.z);
+          const b = rfSnap.boats[ev.playerIndex];
+          if (b && !b.isAi) {
+            transport.sendCtrlToPeer(b.playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'fumble' });
+          }
+        } else if (ev.type === 'PLAYER_FINISHED' && ev.rank === 1) {
+          audio.playGoalHorn();
+        } else if (ev.type === 'GAME_OVER') {
+          const w = rfSnap.boats.find((b) => b.playerId === rfSnap.winnerPlayerId);
+          awardSimultaneousWin('rafting', rfSnap.winnerPlayerId, Boolean(w && !w.isAi));
+        }
+      }
+      raftingScene.setLeaderPlayerId(hudState.leaderPlayerId);
+      raftingScene.update(rfSnap, dt);
+      broadcastActiveTurnState();
+      const bSig = rfSnap.boats
+        .map((b) => `${b.rank}:${Math.round(b.z)}:${Math.round(b.vz)}:${b.gatesCleared}:${b.boostTimer > 0 ? 1 : 0}`)
+        .join('|');
+      const liveSig = `rafting|${hudState.mode}|${rfSnap.phase}|${Math.floor(rfSnap.elapsedSec * 2)}|${bSig}|${rfSnap.lastCallout ?? ''}|${rfSnap.winnerPlayerId ?? ''}`;
+      renderGameHudIfNeeded(dt, getSceneTelemetry(raftingScene), liveSig);
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (activeSceneSport === 'sumo' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      const sumoScene = activeScene as SportSceneMap['sumo'];
+      if (hudState.mode === 'game') {
+        sumoGame.step(dt);
+      }
+      const smSnap = sumoGame.getSnapshot();
+      hudState.sumoSnapshot = smSnap;
+      for (const ev of sumoGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'SUMO_SHOVE') {
+          audio.playSumoBump(false);
+        } else if (ev.type === 'FIGHTER_BUMP') {
+          audio.playSumoBump(ev.heavy);
+          if (ev.heavy) sumoScene.triggerBurst(ev.x, ev.z, false);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'pin_hit' });
+        } else if (ev.type === 'POWERUP_PICKUP') {
+          audio.playWaterBoost();
+          sumoScene.triggerBurst(ev.x, ev.z, false);
+        } else if (ev.type === 'RING_OUT') {
+          audio.playPaddleSplash(true);
+          sumoScene.triggerBurst(ev.x, ev.z, true);
+          transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
+        } else if (ev.type === 'ROUND_OVER') {
+          audio.playBellDing();
+        } else if (ev.type === 'GAME_OVER') {
+          const w = smSnap.fighters.find((f) => f.playerId === smSnap.winnerPlayerId);
+          awardSimultaneousWin('sumo', smSnap.winnerPlayerId, Boolean(w && !w.isAi));
+        }
+      }
+      sumoScene.setLeaderPlayerId(hudState.leaderPlayerId);
+      sumoScene.update(smSnap, dt);
+      broadcastActiveTurnState();
+      const fSig = smSnap.fighters
+        .map((f) => `${f.roundWins}:${f.kos}:${f.alive ? 1 : 0}:${f.dashCooldown <= 0.05 ? 1 : 0}:${f.turboTimer > 0 ? 1 : 0}`)
+        .join('|');
+      const liveSig = `sumo|${hudState.mode}|${smSnap.phase}|${smSnap.round}|${Math.ceil(smSnap.roundTimeLeft)}|${smSnap.shrinking ? 1 : 0}|${fSig}|${smSnap.lastCallout ?? ''}|${smSnap.winnerPlayerId ?? ''}`;
+      renderGameHudIfNeeded(dt, getSceneTelemetry(sumoScene), liveSig);
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (activeSceneSport === 'jetski' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
+      const jetskiScene = activeScene as SportSceneMap['jetski'];
+      if (hudState.mode === 'game') {
+        jetskiGame.step(dt);
+      }
+      const jsSnap = jetskiGame.getSnapshot();
+      hudState.jetskiSnapshot = jsSnap;
+      for (const ev of jetskiGame.drainEvents()) {
+        hudDirty = true;
+        if (ev.type === 'BUOY_GATE') {
+          audio.playWaterBoost();
+          const r = jsSnap.riders[ev.playerIndex];
+          if (r && !r.isAi) {
+            transport.sendCtrlToPeer(r.playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'pin_hit' });
+          }
+        } else if (ev.type === 'WAVE_JUMP') {
+          audio.playWaveJump(ev.trick);
+          jetskiScene.triggerSpray(ev.x, 0.5, ev.z);
+        } else if (ev.type === 'WAVE_LAND_BOOST' || ev.type === 'TURBO_BOOST') {
+          audio.playWaterBoost();
+          const r = jsSnap.riders[ev.playerIndex];
+          if (r) {
+            jetskiScene.triggerSpray(r.x, r.y, r.z);
+            if (!r.isAi) {
+              transport.sendCtrlToPeer(r.playerId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
+            }
+          }
+        } else if (ev.type === 'PLAYER_FINISHED' && ev.rank === 1) {
+          audio.playGoalHorn();
+        } else if (ev.type === 'GAME_OVER') {
+          const w = jsSnap.riders.find((r) => r.playerId === jsSnap.winnerPlayerId);
+          awardSimultaneousWin('jetski', jsSnap.winnerPlayerId, Boolean(w && !w.isAi));
+        }
+      }
+      jetskiScene.setLeaderPlayerId(hudState.leaderPlayerId);
+      jetskiScene.update(jsSnap, dt);
+      broadcastActiveTurnState();
+      const rSig = jsSnap.riders
+        .map((r) => `${r.rank}:${Math.round(r.z)}:${Math.round(r.vz)}:${Math.round(r.boostGauge / 5)}:${r.gatesCleared}:${r.jumpsLanded}`)
+        .join('|');
+      const liveSig = `jetski|${hudState.mode}|${jsSnap.phase}|${Math.floor(jsSnap.elapsedSec * 2)}|${rSig}|${jsSnap.lastCallout ?? ''}|${jsSnap.winnerPlayerId ?? ''}`;
+      renderGameHudIfNeeded(dt, getSceneTelemetry(jetskiScene), liveSig);
+      requestAnimationFrame(tick);
+      return;
+    }
+
     if (activeSceneSport === 'airhockey' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const airhockeyScene = activeScene as SportSceneMap['airhockey'];
       if (hudState.mode === 'game') {
@@ -4369,6 +4783,36 @@ async function bootstrap(): Promise<void> {
           source: flip?.source ?? 'keyboard',
           clientTimestampMs: performance.now(),
         },
+      });
+      hudDirty = true;
+    },
+    getRaftingSnapshot: () => raftingGame.getSnapshot(),
+    triggerRaftingStroke: (side: 'left' | 'right', playerId?: string, power = 0.9) => {
+      const pid = playerId ?? raftingGame.getSnapshot().boats[0]!.playerId;
+      raftingGame.applyInput({
+        type: 'STROKE',
+        playerId: pid,
+        stroke: { side, power, source: 'keyboard', clientTimestampMs: performance.now() },
+      });
+      hudDirty = true;
+    },
+    getSumoSnapshot: () => sumoGame.getSnapshot(),
+    triggerSumoShove: (dirX: number, dirZ: number, playerId?: string, power = 0.95) => {
+      const pid = playerId ?? sumoGame.getSnapshot().fighters[0]!.playerId;
+      sumoGame.applyInput({
+        type: 'SHOVE',
+        playerId: pid,
+        shove: { dirX, dirZ, power, source: 'keyboard', clientTimestampMs: performance.now() },
+      });
+      hudDirty = true;
+    },
+    getJetSkiSnapshot: () => jetskiGame.getSnapshot(),
+    triggerJetSkiAction: (kind: 'jump' | 'boost', playerId?: string, power = 0.95) => {
+      const pid = playerId ?? jetskiGame.getSnapshot().riders[0]!.playerId;
+      jetskiGame.applyInput({
+        type: 'ACTION',
+        playerId: pid,
+        action: { kind, power, source: 'keyboard', clientTimestampMs: performance.now() },
       });
       hudDirty = true;
     },

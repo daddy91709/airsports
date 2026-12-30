@@ -479,6 +479,9 @@ export function GameBriefing(props: GameBriefingProps) {
   const isCornhole = gameId === 'cornhole';
   const isDogfight = gameId === 'dogfight';
   const isChefFlip = gameId === 'chefflip';
+  const isRafting = gameId === 'rafting';
+  const isSumo = gameId === 'sumo';
+  const isJetSki = gameId === 'jetski';
 
   return (
     <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/84 p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
@@ -526,10 +529,16 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartAimIllustration /> : isGolf ? <GolfAimIllustration /> : isArchery ? <ArcheryAimIllustration /> : isBasketball ? <BasketballAimIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isCurling ? <CurlingHouseIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongTableIllustration /> : isShuffle ? <ShuffleboardDeckIllustration /> : <AimIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isAirHockey ? 'Steer Your Mallet!' : isTennis ? 'Pick Team & Position!' : isClay ? 'Track the Flying Clays!' : isCornhole ? 'Aim at the Board!' : isDogfight ? 'Tilt to Fly!' : isChefFlip ? 'Hold Like a Pan!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
+              {isDarts ? 'Aim the Crosshair' : isGolf ? 'Line Up Your Putt' : isArchery ? 'Check Wind & Aim' : isBasketball ? 'Place Your Money Rack' : isChambara ? 'Swing to Slash!' : isBaseball ? 'Watch the Pitch!' : isCurling ? 'Aim & Add Curl' : isFrisbee ? 'Read the Sea Breeze' : isBoxing ? 'Jab, Hook & Uppercut!' : isPingPong ? 'Serve & Rally!' : isAirHockey ? 'Steer Your Mallet!' : isTennis ? 'Pick Team & Position!' : isClay ? 'Track the Flying Clays!' : isCornhole ? 'Aim at the Board!' : isDogfight ? 'Tilt to Fly!' : isChefFlip ? 'Hold Like a Pan!' : isRafting ? 'Paddle Left & Right!' : isSumo ? 'Tilt to Scurry!' : isJetSki ? 'Lean & Carve Buoys!' : isShuffle ? 'Glide to the 10-Zone!' : 'Point & Adjust Lane'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              {isCornhole
+              {isRafting
+                ? 'Dip & row your phone on the left and right sides to sprint downstream! Alternate L-R-L strokes for a rhythm speed bonus.'
+                : isSumo
+                  ? 'Tilt your phone in any direction to steer your food wrestler across the tilting Smash Plate — fight the slope to stay centered!'
+                  : isJetSki
+                    ? 'Tilt your phone like handlebars to carve cleanly through red & green buoy gates and build your Turbo Boost gauge!'
+                    : isCornhole
                 ? 'Hold your thumb, aim at the hole, swing underhand and release! Sink it for +3 or slide onto the wood deck for +1.'
                 : isDogfight
                   ? 'Tilt your phone to bank and dive around the tropical island! Hold Fire to pop enemy tail balloons (watch the reload ring!).'
@@ -575,9 +584,21 @@ export function GameBriefing(props: GameBriefingProps) {
             <div class="w-full rounded-2xl bg-gradient-to-b from-amber-50 to-slate-100 border border-slate-200 p-2">
               {isBasketball ? <BasketballGrabIllustration /> : isChambara ? <ChambaraGuardIllustration /> : isBaseball ? <BaseballPitchIllustration /> : isBoxing ? <BoxingGuardIllustration /> : isPingPong ? <PingPongTableIllustration /> : <HoldLockIllustration />}
             </div>
-            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isBasketball ? 'Hold to Grab Ball' : isChambara ? 'Hold to Guard & Parry' : isBaseball ? 'Green Ring = Timing!' : isBoxing ? 'Guard & Weave!' : isPingPong ? 'Watch the Green Halo!' : 'Press & Hold Thumb'}</h3>
+            <h3 class="text-lg font-black text-slate-900 mt-3">{isArchery ? 'Hold to Draw Bow' : isBasketball ? 'Hold to Grab Ball' : isChambara ? 'Hold to Guard & Parry' : isBaseball ? 'Green Ring = Timing!' : isBoxing ? 'Guard & Weave!' : isPingPong ? 'Watch the Green Halo!' : isRafting ? 'Dodge Rocks & Eddies!' : isSumo ? 'Thrust Forward to Shove!' : isJetSki ? 'Flick Up on Wave Crests!' : 'Press & Hold Thumb'}</h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              {isGolf ? (
+              {isRafting ? (
+                <>
+                  Paddle on one side to steer away from <strong>canyon boulders</strong> &amp; swirling <strong>vortices</strong>, and aim through glowing slalom gates!
+                </>
+              ) : isSumo ? (
+                <>
+                  Flick your phone forward (or tap <strong>SHOVE</strong>) to charge into rivals! Grab the <strong>Golden Orb</strong> for massive knockback!
+                </>
+              ) : isJetSki ? (
+                <>
+                  Hit floating yellow <strong>wave ramps</strong> or flick your phone upward on wave crests to pull off aerial <strong>Tricks</strong>!
+                </>
+              ) : isGolf ? (
                 <>
                   Hold your thumb on the big pad before putting. Your <strong>aim locks automatically</strong> so every putt stays dead-on!
                 </>
@@ -626,10 +647,16 @@ export function GameBriefing(props: GameBriefingProps) {
               {isDarts ? <DartFlickIllustration /> : isGolf ? <GolfPuttIllustration /> : isArchery ? <ArcheryDrawIllustration /> : isBasketball ? <BasketballShootIllustration /> : isChambara ? <ChambaraSlashIllustration /> : isBaseball ? <BaseballSwingIllustration /> : isCurling ? <CurlingSweepIllustration /> : isFrisbee ? <FrisbeeGlideIllustration /> : isBoxing ? <BoxingPunchIllustration /> : isPingPong ? <PingPongPaddleIllustration /> : isShuffle ? <ShuffleboardSlideIllustration /> : <SwingIllustration />}
             </div>
             <h3 class="text-lg font-black text-slate-900 mt-3">
-              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Fill Groove -> RUSH TIME!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isCornhole ? 'Toss & Sink for +3!' : isDogfight ? 'Pop All 3 Balloons!' : isChefFlip ? 'Keep Pan Level to Catch!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
+              {isDarts ? 'Wrist Flick & Release' : isGolf ? 'Gentle Pendulum Putt' : isArchery ? 'Release for Gold 10!' : isBasketball ? 'Jump-Shot & Money Ball' : isChambara ? 'Splash for Victory!' : isBaseball ? 'Crush Outta the Park!' : isCurling ? 'Shake / Tap to Sweep!' : isFrisbee ? 'Backhand Flick to Bullseye!' : isBoxing ? 'Fill Groove -> RUSH TIME!' : isPingPong ? 'Spin Shots & Smashes!' : isAirHockey ? 'First to 7 Wins!' : isTennis ? '2v2 Doubles • First to 2!' : isClay ? '2 Shells • Zero Spread!' : isCornhole ? 'Toss & Sink for +3!' : isDogfight ? 'Pop All 3 Balloons!' : isChefFlip ? 'Keep Pan Level to Catch!' : isRafting ? 'Race to the Finish Arch!' : isSumo ? 'Last Food Standing Wins!' : isJetSki ? 'Land Tricks for Wave Boost!' : isShuffle ? 'Score 10 or 15pt Hanger!' : 'Swing & Release'}
             </h3>
             <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">
-              {isCornhole
+              {isRafting
+                ? 'Ride foaming whitewater chutes and clear green-gold gates for huge speed bursts! First kayak across the 360m alpine canyon arch wins!'
+                : isSumo
+                  ? "The floating Smash Plate tilts under everyone's weight and shrinks over time! Win 2 of 3 rounds to become Yokozuna Champion!"
+                  : isJetSki
+                    ? 'Stick your wave-crest landings for an instant Wave Boost and fire Turbo Jet when charged to cross the 420m bay finish arch first!'
+                    : isCornhole
                 ? 'Hold your thumb, aim at the hole, swing underhand and release! Sink it for +3 or slide onto the wood deck for +1.'
                 : isDogfight
                   ? 'Tilt your phone to bank and dive around the tropical island! Hold Fire to pop enemy tail balloons (watch the reload ring!).'
@@ -669,7 +696,13 @@ export function GameBriefing(props: GameBriefingProps) {
         {/* Touch Fallback & Keyboard Tip Strip */}
         <div class="flex flex-wrap items-center justify-center gap-3 text-xs font-extrabold">
           <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-sky-200">
-            {isDarts
+            {isRafting
+              ? '👆 Touch Mode: Tap Left & Right Paddle pads alternately to sprint • Tap one side to steer!'
+              : isSumo
+                ? '👆 Touch Mode: Drag stick pad to move across the tilting plate • Tap SHOVE to knock rivals off!'
+                : isJetSki
+                  ? '👆 Touch Mode: Drag Left/Right to carve buoys • Tap JUMP on waves & BOOST for Turbo Jet!'
+                  : isDarts
               ? '👆 Touch Mode: Drag crosshair • Tap or Swipe UP to throw'
               : isGolf
                 ? '👆 Touch Mode: Swipe UP for putt power • ◀/▶ to aim'

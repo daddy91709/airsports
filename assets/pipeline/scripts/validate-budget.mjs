@@ -154,6 +154,10 @@ async function main() {
     ['cornhole_bag.glb', 60 * 1024, 900],
     ['biplane.glb', 120 * 1024, 2200],
     ['frying_pan.glb', 60 * 1024, 900],
+    ['kayak_boat.glb', 90 * 1024, 1500],
+    ['kayak_paddle.glb', 60 * 1024, 900],
+    ['sumo_belt.glb', 90 * 1024, 1500],
+    ['jetski.glb', 100 * 1024, 1600],
   ]) {
     const fpath = path.join(ASSETS_DIR, fname);
     if (!fs.existsSync(fpath)) continue;

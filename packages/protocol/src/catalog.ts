@@ -144,15 +144,16 @@ export const DEFAULT_SLOT_THEME_COLORS: readonly ThemeColorId[] = [
   'amber',
 ] as const;
 
-const CHARACTER_ID_SET = new Set<string>(CHARACTER_CATALOG.map((c) => c.id));
-const THEME_COLOR_ID_SET = new Set<string>(THEME_COLOR_CATALOG.map((c) => c.id));
+const VALID_THEME_IDS: readonly string[] = [
+  'sky', 'coral', 'emerald', 'amber', 'violet', 'tangerine', 'mint', 'magenta',
+];
 
 export function isValidCharacterId(value: unknown): value is CharacterId {
-  return typeof value === 'string' && CHARACTER_ID_SET.has(value);
+  return typeof value === 'string' && CHARACTER_CATALOG.some((c) => c.id === value);
 }
 
 export function isValidThemeColorId(value: unknown): value is ThemeColorId {
-  return typeof value === 'string' && THEME_COLOR_ID_SET.has(value);
+  return typeof value === 'string' && VALID_THEME_IDS.includes(value);
 }
 
 export function getCharacterById(id: string | undefined | null): CharacterSpec {
@@ -181,7 +182,10 @@ export type MinigameId =
   | 'shuffleboard'
   | 'cornhole'
   | 'dogfight'
-  | 'chefflip';
+  | 'chefflip'
+  | 'rafting'
+  | 'sumo'
+  | 'jetski';
 
 export interface MinigameSpec {
   id: MinigameId;
@@ -396,12 +400,43 @@ export const MINIGAME_CATALOG: readonly MinigameSpec[] = [
     bgTo: '#be123c',
     playersLabel: '1–4 Players',
   },
+  {
+    id: 'rafting',
+    name: 'River Rafting',
+    emoji: '🛶',
+    playable: true,
+    tagline: 'Paddle rapids & dodge rocks!',
+    accentHex: '#2dd4bf',
+    bgFrom: '#0d9488',
+    bgTo: '#115e59',
+    playersLabel: '1–4 Players',
+  },
+  {
+    id: 'sumo',
+    name: 'Bumper Sumo',
+    emoji: '🤼',
+    playable: true,
+    tagline: 'Tilt, shove & ring-out rivals!',
+    accentHex: '#fb923c',
+    bgFrom: '#ea580c',
+    bgTo: '#7c2d12',
+    playersLabel: '1–4 Players',
+  },
+  {
+    id: 'jetski',
+    name: 'Jet Ski',
+    emoji: '🚤',
+    playable: true,
+    tagline: 'Carve buoys & jump crests!',
+    accentHex: '#38bdf8',
+    bgFrom: '#0284c7',
+    bgTo: '#0369a1',
+    playersLabel: '1–4 Players',
+  },
 ] as const;
 
-const MINIGAME_ID_SET = new Set<string>(MINIGAME_CATALOG.map((g) => g.id));
-
 export function isValidMinigameId(value: unknown): value is MinigameId {
-  return typeof value === 'string' && MINIGAME_ID_SET.has(value);
+  return typeof value === 'string' && MINIGAME_CATALOG.some((g) => g.id === value);
 }
 
 export function getMinigameById(id: string | undefined | null): MinigameSpec {

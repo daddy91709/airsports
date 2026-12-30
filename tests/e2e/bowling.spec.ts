@@ -2980,3 +2980,373 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   await c2Ctx.close();
   await hostContext.close();
 });
+
+test('River Rafting: 2P alpine canyon kayak race, alternating L/R paddling advances racer (< 35 DC)', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (m) => { if (m.type() === 'error') hostErrors.push(m.text()); });
+  hostPage.on('pageerror', (e) => hostErrors.push(e.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+  });
+  const controllerUrl = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
+  );
+
+  const c1Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c1 = await c1Ctx.newPage();
+  c1.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c1.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c1.goto(controllerUrl);
+  await c1.fill('#name-input', 'Elena');
+  await c1.click('[data-char-id="carrot"]');
+  await c1.click('#connect-touch-btn');
+  await c1.waitForSelector('#open-hub-btn');
+
+  const c2Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c2 = await c2Ctx.newPage();
+  c2.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c2.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c2.goto(controllerUrl);
+  await c2.fill('#name-input', 'Paolo');
+  await c2.click('[data-char-id="hotdog"]');
+  await c2.click('[data-theme-color="coral"]');
+  await c2.click('#connect-touch-btn');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getConnectedPlayers().length === 2;
+  });
+
+  await hostPage.evaluate(() => {
+    (window as unknown as Record<string, { launchGame: (g: string, skip: boolean) => void }>)['__AIRSPORTS_DEBUG__']!.launchGame('rafting', true);
+  });
+  await c1.waitForSelector('#rf-pad');
+  await c2.waitForSelector('#rf-pad');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getRaftingSnapshot: () => { phase: string; boats: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const rf = dbg.getRaftingSnapshot();
+    return dbg.getTelemetry().drawCalls > 0 && rf.phase === 'racing' && rf.boats.length >= 2 && !rf.boats[1]!.isAi;
+  }, undefined, { timeout: 10000 });
+
+  // Alternating L/R paddle strokes from P1 controller drive kayak forward
+  for (const side of ['left', 'right', 'left', 'right', 'left'] as const) {
+    await c1.evaluate((s) => {
+      (window as unknown as Record<string, { simulateRaftingStroke: (side: string, power?: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateRaftingStroke(s, 0.95);
+    }, side);
+    await hostPage.waitForTimeout(280);
+  }
+
+  await hostPage.waitForFunction(() => {
+    const b0 = (window as unknown as Record<string, { getRaftingSnapshot: () => { boats: Array<{ z: number; vz: number }> } }>)['__AIRSPORTS_DEBUG__']!.getRaftingSnapshot().boats[0]!;
+    return b0.z > 8 && b0.vz > 4;
+  }, undefined, { timeout: 6000 });
+
+  const rfSnap = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getRaftingSnapshot: () => { boats: Array<{ z: number; vz: number; rhythmCombo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getRaftingSnapshot(),
+  );
+  console.log('[e2e] River Rafting P1 state:', rfSnap.boats[0]);
+  expect(rfSnap.boats[0]!.z).toBeGreaterThan(8);
+  expect(rfSnap.boats[0]!.vz).toBeGreaterThan(4);
+
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-rafting.png') });
+  const telemetry = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry(),
+  );
+  console.log(`[e2e] River Rafting 2P telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await c1Ctx.close();
+  await c2Ctx.close();
+  await hostContext.close();
+});
+
+test('Bumper Sumo: 2P+2AI tilting Smash Plate, shove dash & arena shrink (< 35 DC)', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (m) => { if (m.type() === 'error') hostErrors.push(m.text()); });
+  hostPage.on('pageerror', (e) => hostErrors.push(e.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+  });
+  const controllerUrl = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
+  );
+
+  const c1Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c1 = await c1Ctx.newPage();
+  c1.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c1.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c1.goto(controllerUrl);
+  await c1.fill('#name-input', 'Kenji');
+  await c1.click('[data-char-id="onigiri"]');
+  await c1.click('#connect-touch-btn');
+  await c1.waitForSelector('#open-hub-btn');
+
+  const c2Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c2 = await c2Ctx.newPage();
+  c2.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c2.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c2.goto(controllerUrl);
+  await c2.fill('#name-input', 'Yuki');
+  await c2.click('[data-char-id="gyoza"]');
+  await c2.click('[data-theme-color="coral"]');
+  await c2.click('#connect-touch-btn');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getConnectedPlayers().length === 2;
+  });
+
+  await hostPage.evaluate(() => {
+    (window as unknown as Record<string, { launchGame: (g: string, skip: boolean) => void }>)['__AIRSPORTS_DEBUG__']!.launchGame('sumo', true);
+  });
+  await c1.waitForSelector('#sm-pad');
+  await c2.waitForSelector('#sm-pad');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSumoSnapshot: () => { phase: string; fighters: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const sm = dbg.getSumoSnapshot();
+    return dbg.getTelemetry().drawCalls > 0 && sm.phase === 'fighting' && sm.fighters.length === 4 && !sm.fighters[1]!.isAi && sm.fighters[2]!.isAi;
+  }, undefined, { timeout: 10000 });
+
+  // Trigger a shove from P1 controller and verify dash/cooldown engages
+  await c1.evaluate(() => {
+    (window as unknown as Record<string, { simulateSumoShove: (dx?: number, dz?: number, power?: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateSumoShove(0.6, -0.8, 0.95);
+  });
+  await hostPage.waitForFunction(() => {
+    const f0 = (window as unknown as Record<string, { getSumoSnapshot: () => { fighters: Array<{ dashCooldown: number; dashTimer: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSumoSnapshot().fighters[0]!;
+    return f0.dashCooldown > 0 || f0.dashTimer > 0;
+  }, undefined, { timeout: 5000 });
+
+  await hostPage.waitForTimeout(350);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-sumo.png') });
+
+  const smSnap = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getSumoSnapshot: () => { plateRadius: number; plateTiltX: number; plateTiltZ: number; fighters: Array<{ dashCooldown: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSumoSnapshot(),
+  );
+  console.log('[e2e] Bumper Sumo snapshot:', { plateRadius: smSnap.plateRadius, plateTiltX: smSnap.plateTiltX, plateTiltZ: smSnap.plateTiltZ });
+  expect(smSnap.plateRadius).toBeGreaterThan(0);
+
+  const telemetry = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry(),
+  );
+  console.log(`[e2e] Bumper Sumo 4-fighter telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await c1Ctx.close();
+  await c2Ctx.close();
+  await hostContext.close();
+});
+
+test('Jet Ski: 2P tropical bay wave slalom, wave jump & turbo boost (< 35 DC)', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (m) => { if (m.type() === 'error') hostErrors.push(m.text()); });
+  hostPage.on('pageerror', (e) => hostErrors.push(e.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+  });
+  const controllerUrl = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
+  );
+
+  const c1Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c1 = await c1Ctx.newPage();
+  c1.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c1.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c1.goto(controllerUrl);
+  await c1.fill('#name-input', 'Chiara');
+  await c1.click('[data-char-id="soda"]');
+  await c1.click('#connect-touch-btn');
+  await c1.waitForSelector('#open-hub-btn');
+
+  const c2Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c2 = await c2Ctx.newPage();
+  c2.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c2.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c2.goto(controllerUrl);
+  await c2.fill('#name-input', 'Diego');
+  await c2.click('[data-char-id="fries"]');
+  await c2.click('[data-theme-color="amber"]');
+  await c2.click('#connect-touch-btn');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getConnectedPlayers: () => unknown[] }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getConnectedPlayers().length === 2;
+  });
+
+  await hostPage.evaluate(() => {
+    (window as unknown as Record<string, { launchGame: (g: string, skip: boolean) => void }>)['__AIRSPORTS_DEBUG__']!.launchGame('jetski', true);
+  });
+  await c1.waitForSelector('#js-pad');
+  await c2.waitForSelector('#js-pad');
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getJetSkiSnapshot: () => { phase: string; riders: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const js = dbg.getJetSkiSnapshot();
+    return dbg.getTelemetry().drawCalls > 0 && js.phase === 'racing' && js.riders.length >= 2 && !js.riders[1]!.isAi;
+  }, undefined, { timeout: 10000 });
+
+  // Trigger wave jump and turbo boost from P1 controller
+  await c1.evaluate(() => {
+    (window as unknown as Record<string, { simulateJetSkiAction: (k: 'jump' | 'boost', p?: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateJetSkiAction('jump', 0.95);
+  });
+  await hostPage.waitForFunction(() => {
+    const r0 = (window as unknown as Record<string, { getJetSkiSnapshot: () => { riders: Array<{ airborne: boolean; y: number }> } }>)['__AIRSPORTS_DEBUG__']!.getJetSkiSnapshot().riders[0]!;
+    return r0.airborne || r0.y > 0.6;
+  }, undefined, { timeout: 5000 });
+
+  await hostPage.waitForTimeout(220);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-jetski.png') });
+
+  await c1.evaluate(() => {
+    (window as unknown as Record<string, { simulateJetSkiAction: (k: 'jump' | 'boost', p?: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateJetSkiAction('boost', 0.95);
+  });
+  await hostPage.waitForTimeout(400);
+
+  const jsSnap = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getJetSkiSnapshot: () => { riders: Array<{ z: number; vz: number; boostTimer: number; boostGauge: number }> } }>)['__AIRSPORTS_DEBUG__']!.getJetSkiSnapshot(),
+  );
+  console.log('[e2e] Jet Ski P1 state:', jsSnap.riders[0]);
+  expect(jsSnap.riders[0]!.z).toBeGreaterThan(10);
+  expect(jsSnap.riders[0]!.vz).toBeGreaterThan(10);
+
+  const telemetry = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry(),
+  );
+  console.log(`[e2e] Jet Ski 2P telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
+  expect(telemetry.drawCalls).toBeLessThan(35);
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await c1Ctx.close();
+  await c2Ctx.close();
+  await hostContext.close();
+});
+
+test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch disposal (< 35 DC)', async ({
+  browser,
+}) => {
+  const hostErrors: string[] = [];
+  const ctrlErrors: string[] = [];
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const hostPage = await hostContext.newPage();
+  hostPage.on('console', (m) => { if (m.type() === 'error') hostErrors.push(m.text()); });
+  hostPage.on('pageerror', (e) => hostErrors.push(e.message));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await hostPage.waitForFunction(() => {
+    const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+  });
+  const controllerUrl = await hostPage.evaluate(() =>
+    (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
+  );
+
+  const c1Ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const c1 = await c1Ctx.newPage();
+  c1.on('console', (m) => { if (m.type() === 'error') ctrlErrors.push(m.text()); });
+  c1.on('pageerror', (e) => ctrlErrors.push(e.message));
+  await c1.goto(controllerUrl);
+  await c1.fill('#name-input', 'Solo');
+  await c1.click('[data-char-id="pizza"]');
+  await c1.click('[data-theme-color="sky"]');
+  await c1.click('#connect-touch-btn');
+  await c1.waitForSelector('#open-hub-btn');
+  await c1.click('#open-hub-btn');
+
+  // Navigate to Party Hub Page 3 and verify all 3 Wave 3 game tiles render cleanly
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+  await c1.click('#hub-next-btn');
+  await hostPage.waitForTimeout(150);
+  await c1.click('#hub-next-btn');
+  await hostPage.waitForSelector('[data-hub-game="rafting"]');
+  await hostPage.waitForSelector('[data-hub-game="sumo"]');
+  await hostPage.waitForSelector('[data-hub-game="jetski"]');
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-party-hub-page3.png') });
+
+  // Launch 1P Jet Ski via briefing, verify translucent behind-the-back POV & real touch button tap
+  await c1.evaluate(() => {
+    (window as unknown as Record<string, { sendHostForceStart: (g: string) => void }>)['__AIRSPORTS_CONTROLLER__']!.sendHostForceStart('jetski');
+  });
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'briefing');
+  await c1.click('#briefing-ready-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
+  await c1.waitForSelector('#js-jmp');
+  await hostPage.waitForTimeout(350);
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-jetski-1p.png') });
+
+  // Tap real DOM touch jump button on controller
+  await c1.dispatchEvent('#js-jmp', 'pointerdown');
+  await hostPage.waitForFunction(() => {
+    const r0 = (window as unknown as Record<string, { getJetSkiSnapshot: () => { riders: Array<{ airborne: boolean; y: number }> } }>)['__AIRSPORTS_DEBUG__']!.getJetSkiSnapshot().riders[0]!;
+    return r0.airborne || r0.y > 0.6;
+  }, undefined, { timeout: 5000 });
+
+  // Verify clean scene dispose & switch: jetski -> sumo -> rafting -> hub with 0 errors
+  await hostPage.evaluate(() => {
+    (window as unknown as Record<string, { launchGame: (g: string, skip: boolean) => void }>)['__AIRSPORTS_DEBUG__']!.launchGame('sumo', true);
+  });
+  await c1.waitForSelector('#sm-shove');
+  await c1.dispatchEvent('#sm-shove', 'pointerdown');
+  await hostPage.waitForFunction(() => {
+    const f0 = (window as unknown as Record<string, { getSumoSnapshot: () => { fighters: Array<{ dashCooldown: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSumoSnapshot().fighters[0]!;
+    return f0.dashCooldown > 0;
+  }, undefined, { timeout: 5000 });
+
+  await hostPage.evaluate(() => {
+    (window as unknown as Record<string, { launchGame: (g: string, skip: boolean) => void }>)['__AIRSPORTS_DEBUG__']!.launchGame('rafting', true);
+  });
+  await c1.waitForSelector('#rf-l');
+  await c1.dispatchEvent('#rf-l', 'pointerdown');
+  await hostPage.waitForFunction(() => {
+    const b0 = (window as unknown as Record<string, { getRaftingSnapshot: () => { boats: Array<{ rhythmCombo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getRaftingSnapshot().boats[0]!;
+    return b0.rhythmCombo >= 1;
+  }, undefined, { timeout: 5000 });
+
+  await c1.click('#exit-menu-btn');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'hub');
+
+  expect(hostErrors).toEqual([]);
+  expect(ctrlErrors).toEqual([]);
+
+  await c1Ctx.close();
+  await hostContext.close();
+});
