@@ -81,13 +81,13 @@ export type CornholeEvent =
 // Board placement constants (shared with CornholeScene.ts)
 export const CORNHOLE_BOARD = {
   centerX: 0,
-  centerZ: -6.8,
-  width: 0.66,
-  length: 1.24,
-  tiltRad: (11.5 * Math.PI) / 180,
-  frontY: 0.08,
-  holeOffsetZ: -0.34, // toward back edge of board
-  holeRadius: 0.125,
+  centerZ: -5.8,
+  width: 0.96,
+  length: 1.72,
+  tiltRad: (13.5 * Math.PI) / 180,
+  frontY: 0.10,
+  holeOffsetZ: -0.46, // toward raised back edge of board
+  holeRadius: 0.12,
   bagRadius: 0.088,
   bagsPerRound: 4,
   gravity: -9.81,
@@ -197,9 +197,9 @@ export class CornholeSportModule
       const aim = clamp(t.aimAngleRad, -0.36, 0.36);
       const lat = clamp(t.lateralOffset, -0.35, 0.35);
 
-      // Tuned so power ~0.62, loft ~0.62 arcs squarely into the cornhole hole at z=-7.14!
-      const speedZ = -(4.4 + power * 4.6);
-      const speedY = 2.6 + loft * 2.0 + power * 0.5;
+      // Realistic wider ballistic range: p~0.35 falls short, p~0.50 lands board, p~0.62 sinks hole, p~0.88 overshoots!
+      const speedZ = -(3.0 + power * 6.4);
+      const speedY = 2.0 + loft * 2.4 + power * 0.5;
       const speedX = Math.sin(aim) * Math.abs(speedZ);
 
       const bag: CornholeBagState = {
@@ -288,7 +288,8 @@ export class CornholeSportModule
             const surfY = getCornholeBoardSurfaceY(bag.z) + CORNHOLE_BOARD.bagRadius * 0.35;
             if (bag.y <= surfY) {
               const distHole = Math.hypot(bag.x - holeX, bag.z - holeZ);
-              if (distHole <= CORNHOLE_BOARD.holeRadius) {
+              const horizSpeed = Math.hypot(bag.vx, bag.vz);
+              if (distHole <= CORNHOLE_BOARD.holeRadius * 0.92 && horizSpeed < 8.4) {
                 bag.state = 'hole';
                 bag.scoredPts = 3;
                 bag.vx = 0;
@@ -330,7 +331,7 @@ export class CornholeSportModule
           bag.rotZ *= damp;
 
           const distHole = Math.hypot(bag.x - holeX, bag.z - holeZ);
-          if (distHole <= CORNHOLE_BOARD.holeRadius * 0.96) {
+          if (distHole <= CORNHOLE_BOARD.holeRadius * 0.85) {
             bag.state = 'hole';
             bag.scoredPts = 3;
             bag.vx = 0;

@@ -84,7 +84,7 @@ export class CornholeScene {
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 80);
+    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 80);
 
     // Warm twilight lighting
     this.scene.add(new THREE.HemisphereLight('#fde68a', '#14532d', 0.95));
@@ -99,7 +99,7 @@ export class CornholeScene {
     const fbBoard = new THREE.BoxGeometry(CORNHOLE_BOARD.width, 0.12, CORNHOLE_BOARD.length);
     const boardMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
     this.boardMesh = new THREE.Mesh(fbBoard, boardMat);
-    this.boardMesh.position.set(CORNHOLE_BOARD.centerX, 0.25, CORNHOLE_BOARD.centerZ);
+    this.boardMesh.position.set(CORNHOLE_BOARD.centerX, 0.0, CORNHOLE_BOARD.centerZ);
     this.scene.add(this.boardMesh);
 
     // Beanbags instanced mesh (max 24 bags)
@@ -203,7 +203,7 @@ export class CornholeScene {
       if (found) {
         this.boardMesh.geometry.dispose();
         this.boardMesh.geometry = found;
-        this.boardMesh.position.set(CORNHOLE_BOARD.centerX, 0.16, CORNHOLE_BOARD.centerZ);
+        this.boardMesh.position.set(CORNHOLE_BOARD.centerX, 0.0, CORNHOLE_BOARD.centerZ);
       }
     });
     loader.load(resolvePublicAssetUrl('/assets/cornhole_bag.glb'), (gltf) => {
@@ -357,6 +357,7 @@ export class CornholeScene {
       this.tmpPos.set(b.x, b.y, b.z);
       this.tmpEuler.set(b.rotX, 0, b.rotZ);
       this.tmpQuat.setFromEuler(this.tmpEuler);
+      this.tmpScale.setScalar(1.12);
       this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
       this.bagsInstanced.setMatrixAt(i, this.tmpMat);
       this.tmpColor.set(getThemeColorById(b.themeColor).hex);
@@ -365,15 +366,15 @@ export class CornholeScene {
     this.bagsInstanced.instanceMatrix.needsUpdate = true;
     if (this.bagsInstanced.instanceColor) this.bagsInstanced.instanceColor.needsUpdate = true;
 
-    // Arc aim guide (visible during aiming)
+    // Short directional launch guide (NOT a full landing preview!)
     this.aimLine.visible = snap.phase === 'aiming';
     if (this.aimLine.visible) {
       const p = 0.62;
-      const vz = -(4.4 + p * 4.6);
-      const vy = 2.6 + 0.62 * 2.0 + p * 0.5;
+      const vz = -(3.0 + p * 6.4);
+      const vy = 2.0 + 0.62 * 2.4 + p * 0.5;
       const vx = Math.sin(snap.aimAngleRad) * Math.abs(vz);
       for (let i = 0; i < 20; i++) {
-        const t = (i / 19) * 0.96;
+        const t = (i / 19) * 0.36;
         this.aimPos[i * 3] = snap.lateralOffset + vx * t;
         this.aimPos[i * 3 + 1] = 0.92 + vy * t + 0.5 * -9.81 * t * t;
         this.aimPos[i * 3 + 2] = vz * t;
@@ -401,8 +402,8 @@ export class CornholeScene {
     // Choreographed camera: behind hero when aiming, smoothly tracks flying bag onto the board
     const activeBag = snap.activeBagId ? snap.bags.find((b) => b.id === snap.activeBagId) : null;
     const tCamX = activeBag ? activeBag.x * 0.35 : snap.lateralOffset * 0.45;
-    const tCamY = activeBag ? 2.6 : 1.95;
-    const tCamZ = activeBag ? Math.max(-2.6, activeBag.z * 0.45 + 2.2) : 2.15;
+    const tCamY = activeBag ? 2.4 : 2.05;
+    const tCamZ = activeBag ? Math.max(-2.1, activeBag.z * 0.42 + 2.0) : 1.85;
     const tLookX = activeBag ? activeBag.x * 0.6 : 0;
     const tLookY = activeBag ? Math.max(0.25, activeBag.y * 0.5) : 0.45;
     const tLookZ = CORNHOLE_BOARD.centerZ;

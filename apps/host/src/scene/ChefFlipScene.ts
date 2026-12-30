@@ -304,14 +304,14 @@ export class ChefFlipScene {
         this.crownMesh.rotation.y = this.clock * 1.4;
       }
 
-      // Pan over burner with handle pointing back (-Z) toward chef; tilted live & snapped upward on flip!
-      pm.position.set(sx, 1.44 + c.panFlipAnim * 0.24, PAN_Z);
+      // Pan over burner with handle pointing back (-Z) toward chef; moves & tilts live with player's phone!
+      pm.position.set(sx + c.panX, 1.44 + c.panFlipAnim * 0.24, PAN_Z + c.panZ);
       pm.scale.setScalar(1.08);
       pm.rotation.set(c.tiltY * 0.55 - c.panFlipAnim * 0.38, 0, -c.tiltX * 0.55);
       (pm.material as THREE.MeshStandardMaterial).color.set(getThemeColorById(c.themeColor).hex);
 
-      // Flipping sizzling food item
-      dm.position.set(sx + c.tiltX * 0.14, 1.54 + Math.max(-0.2, c.foodY), PAN_Z + c.tiltY * 0.14);
+      // Flipping sizzling food item tracks directional launch & fall
+      dm.position.set(sx + c.foodX, 1.54 + Math.max(-0.25, c.foodY), PAN_Z + c.foodZ);
       dm.scale.setScalar(1.12);
       dm.rotation.set(c.foodRotX, 0, 0);
       (dm.material as THREE.MeshStandardMaterial).color.set(DISH_COLOR[c.dishKind]);

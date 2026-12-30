@@ -227,9 +227,9 @@ const pingpongEngine = new PingPongPaddleEngine({
 const airhockeyEngine = new AirHockeyMalletEngine();
 const tennisEngine = new TennisSwingEngine({ platform, rotationRateOrder });
 const clayEngine = new ClayShootingEngine();
-const cornholeEngine = new CornholeMotionEngine();
-const dogfightEngine = new DogfightMotionEngine();
-const chefflipEngine = new ChefFlipMotionEngine();
+const cornholeEngine = new CornholeMotionEngine({ platform, rotationRateOrder });
+const dogfightEngine = new DogfightMotionEngine({ platform, rotationRateOrder });
+const chefflipEngine = new ChefFlipMotionEngine({ platform, rotationRateOrder });
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
 let charPreview: CharacterPreview3D | null = null;
@@ -665,6 +665,7 @@ const transport = new ControllerTransport({
         state.screen === 'play' &&
         (prevMode !== msg.mode || prevGame !== msg.activeGameId || prevIsHost !== msg.isHost)
       ) {
+        state.holding = false;
         if (msg.mode === 'hub') {
           pointerTracker.recenter();
         } else if (msg.mode === 'game' && msg.activeGameId === 'darts') {
@@ -1214,7 +1215,7 @@ function attachMotionListener(): void {
       const nowDf = performance.now();
       if (nowDf - lastImuSendMs >= 24 && state.canThrow) {
         lastImuSendMs = nowDf;
-        emitAimPose(dfo.roll, 0, dfo.pitch, 0, dfo.firing ? 1 : 0);
+        emitAimPose(dfo.roll, 0, dfo.pitch);
       }
       return;
     }
@@ -2684,32 +2685,35 @@ function render(): void {
   }
 
   if (state.hub.activeGameId === 'cornhole') {
-    root.innerHTML = sportShell(topbarHtml, [['Round', 'stat-frame', `R${state.frame || 1}/3`], ['Bags', 'stat-roll', `${state.roll}`], ['Pts', 'stat-score', `${state.totalScore}`]], state.callout, 'ch-pad', '🫘', state.canThrow ? 'HOLD &amp; TOSS' : 'WAIT', 'Drag • Hold &amp; lift', 'ch-c', 'ch-m');
+    root.innerHTML = sportShell(topbarHtml, [['Round', 'stat-frame', `R${state.frame || 1}/3`], ['Bags', 'stat-roll', `${state.roll}`], ['Pts', 'stat-score', `${state.totalScore}`]], state.callout, 'ch-pad', '🫘', state.canThrow ? 'HOLD &amp; TOSS' : 'WAIT', state.inputMode === 'imu' ? 'Swing low' : 'Swipe up', 'ch-c', 'ch-m');
     bindExitButton();
     bindCenterMode('ch-c', 'ch-m', () => cornholeEngine.recenter(), () => cornholeEngine.recenter());
     const p = $('ch-pad');
     if (p) {
-      let sy = 0, st = 0, dr = false;
+      let sx = 0, sy = 0, st = 0, dr = false;
       p.addEventListener('pointerdown', (e) => {
         e.preventDefault(); haptics.unlock(); p.setPointerCapture(e.pointerId);
-        state.holding = true; dr = true; sy = e.clientY; st = performance.now();
+        state.holding = true; dr = true; sx = e.clientX; sy = e.clientY; st = performance.now();
       });
       p.addEventListener('pointermove', (e) => {
         if (!dr || state.inputMode !== 'touch') return;
         const r = p.getBoundingClientRect();
-        const ax = clamp((((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1) * 0.34, -0.36, 0.36);
+        const ax = clamp((((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1) * 0.36, -0.38, 0.38);
         cornholeEngine.setManualAim(ax, 0);
         const n = performance.now();
         if (n - lastImuSendMs >= 28 && state.canThrow) { lastImuSendMs = n; emitAimPose(0, ax, 0, 0.55, 0, 'backswing'); }
       });
       p.addEventListener('pointerup', (e) => {
         state.holding = false; if (!dr) return; dr = false;
-        if (!state.canThrow) return;
-        const dy = Math.max(0, sy - e.clientY);
-        const dur = Math.max(100, performance.now() - st);
-        const pwr = clamp(0.42 + (dy / dur) * 0.25 + (dy < 16 ? 0.2 : 0), 0.32, 0.96);
+        if (!state.canThrow || state.inputMode === 'imu') return;
+        const dy = sy - e.clientY;
+        if (dy < 24) return;
+        const dx = e.clientX - sx;
+        const dur = Math.max(90, performance.now() - st);
+        const pwr = clamp(0.24 + (dy / dur) * 0.42 + dy / 520, 0.24, 1);
+        const ax = clamp((dx / 150) * 0.36, -0.38, 0.38);
         haptics.trigger('release');
-        transport.sendCtrl({ type: 'CORNHOLE_TOSS', v: PROTOCOL_VERSION, toss: cornholeEngine.createTouchToss(pwr) });
+        transport.sendCtrl({ type: 'CORNHOLE_TOSS', v: PROTOCOL_VERSION, toss: cornholeEngine.createTouchToss(pwr, ax) });
       });
       p.addEventListener('pointercancel', () => { state.holding = false; dr = false; });
     }
@@ -2719,7 +2723,7 @@ function render(): void {
 
   if (state.hub.activeGameId === 'dogfight') {
     const br = state.callout.includes('BRACKET') && state.hub.isHost;
-    root.innerHTML = sportShell(topbarHtml, [['Balloons', 'stat-score', `${state.totalScore}/3`]], state.callout, 'df-pad', '✈️', br ? 'START' : 'HOLD TO FIRE', 'Tilt/drag • Hold to shoot', 'df-c', 'df-m');
+    root.innerHTML = sportShell(topbarHtml, [['Balloons', 'stat-score', `${state.totalScore}/3`]], state.callout, 'df-pad', '✈️', br ? 'START' : 'HOLD TO FIRE', state.inputMode === 'imu' ? 'Tilt • Hold' : 'Drag • Hold', 'df-c', 'df-m');
     bindExitButton();
     bindCenterMode('df-c', 'df-m', () => dogfightEngine.recenter(), () => dogfightEngine.recenter());
     const p = $('df-pad');
@@ -2727,9 +2731,13 @@ function render(): void {
       let dr = false;
       const sendDf = (e: PointerEvent) => {
         const r = p.getBoundingClientRect();
-        const o = dogfightEngine.setManualInput(((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, 1 - ((e.clientY - r.top) / Math.max(1, r.height)) * 2, true);
+        const o = dogfightEngine.setManualInput(((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, 1 - ((e.clientY - r.top) / Math.max(1, r.height)) * 2);
         const n = performance.now();
-        if (n - lastImuSendMs >= 24 && state.canThrow) { lastImuSendMs = n; emitAimPose(o.roll, 0, o.pitch, 0, 1); }
+        if (n - lastImuSendMs >= 24 && state.canThrow) { lastImuSendMs = n; emitAimPose(o.roll, 0, o.pitch); }
+      };
+      const stop = () => {
+        if (!dr) return; dr = false; state.holding = false;
+        transport.sendCtrl({ type: 'DOGFIGHT_FIRE', v: PROTOCOL_VERSION, firing: false });
       };
       p.addEventListener('pointerdown', (e) => {
         e.preventDefault(); haptics.unlock();
@@ -2739,25 +2747,23 @@ function render(): void {
         if (state.inputMode === 'touch') sendDf(e);
       });
       p.addEventListener('pointermove', (e) => { if (dr && state.inputMode === 'touch') sendDf(e); });
-      const stop = () => {
-        if (!dr) return; dr = false; state.holding = false;
-        transport.sendCtrl({ type: 'DOGFIGHT_FIRE', v: PROTOCOL_VERSION, firing: false });
-      };
       p.addEventListener('pointerup', stop);
       p.addEventListener('pointercancel', stop);
+      p.addEventListener('lostpointercapture', stop);
+      window.addEventListener('blur', stop, { once: true });
     }
     updateDynamicHud();
     return;
   }
 
   if (state.hub.activeGameId === 'chefflip') {
-    root.innerHTML = sportShell(topbarHtml, [['Dishes', 'stat-frame', `${state.frame}`], ['Combo', 'stat-roll', `x${state.roll}`], ['Pts', 'stat-score', `${state.totalScore}`]], state.callout, 'cf-pad', '🍳', 'FLIP!', 'Flat pan • 3 = Dish', 'cf-c', 'cf-m');
+    root.innerHTML = sportShell(topbarHtml, [['Dishes', 'stat-frame', `${state.frame}`], ['Combo', 'stat-roll', `x${state.roll}`], ['Pts', 'stat-score', `${state.totalScore}`]], state.callout, 'cf-pad', '🍳', state.inputMode === 'imu' ? 'FLICK UP' : 'SWIPE UP', 'Tilt pan', 'cf-c', 'cf-m');
     bindExitButton();
     bindCenterMode('cf-c', 'cf-m', () => chefflipEngine.recenter(), () => chefflipEngine.recenter());
     const p = $('cf-pad');
     if (p) {
-      let sy = 0, dr = false;
-      p.addEventListener('pointerdown', (e) => { e.preventDefault(); haptics.unlock(); p.setPointerCapture(e.pointerId); dr = true; sy = e.clientY; });
+      let sx = 0, sy = 0, st = 0, dr = false;
+      p.addEventListener('pointerdown', (e) => { e.preventDefault(); haptics.unlock(); p.setPointerCapture(e.pointerId); dr = true; sx = e.clientX; sy = e.clientY; st = performance.now(); });
       p.addEventListener('pointermove', (e) => {
         if (!dr || state.inputMode !== 'touch') return;
         const r = p.getBoundingClientRect();
@@ -2769,11 +2775,15 @@ function render(): void {
       });
       p.addEventListener('pointerup', (e) => {
         if (!dr) return; dr = false;
-        const dy = Math.max(0, sy - e.clientY);
-        const sb = dy > 110 ? 3 : dy > 55 ? 2 : 1;
-        const pw = clamp(0.58 + dy / 280, 0.55, 0.98);
+        if (state.inputMode === 'imu' || !state.canThrow) return;
+        const dy = sy - e.clientY;
+        if (dy < 42) return;
+        const dx = e.clientX - sx;
+        const dur = Math.max(90, performance.now() - st);
+        const pw = clamp(0.40 + (dy / dur) * 0.45 + dy / 520, 0.40, 1);
+        const sb = pw >= 0.85 ? 3 : pw >= 0.65 ? 2 : 1;
         haptics.trigger('release');
-        transport.sendCtrl({ type: 'CHEFFLIP_FLIP', v: PROTOCOL_VERSION, flip: chefflipEngine.createTouchFlip(pw, sb) });
+        transport.sendCtrl({ type: 'CHEFFLIP_FLIP', v: PROTOCOL_VERSION, flip: chefflipEngine.createTouchFlip(pw, sb, clamp(dx / 150, -1, 1), -0.2) });
       });
       p.addEventListener('pointercancel', () => { dr = false; });
     }
@@ -2782,7 +2792,7 @@ function render(): void {
   }
 
   if (state.hub.activeGameId === 'clayshooting') {
-    root.innerHTML = sportShell(topbarHtml, [['Round', 'stat-frame', `R${state.frame || 1}/3`], ['Shells', 'stat-roll', `${state.roll} left`], ['Score', 'stat-score', `${state.totalScore}`]], state.callout, 'clay-pad', '🎯', 'AIM &amp; TAP TO FIRE!', 'Drag/tilt reticle • Zero spread • Tap shoots!', 'cs-center', 'cs-mode');
+    root.innerHTML = sportShell(topbarHtml, [['Round', 'stat-frame', `R${state.frame || 1}/3`], ['Shells', 'stat-roll', `${state.roll}`], ['Pts', 'stat-score', `${state.totalScore}`]], state.callout, 'clay-pad', '🎯', 'AIM &amp; FIRE', 'Zero spread • Tap fires', 'cs-center', 'cs-mode');
     bindExitButton();
     bindCenterMode('cs-center', 'cs-mode', () => clayEngine.recenter(), () => clayEngine.recenter());
     const cPad = $('clay-pad');
@@ -2819,7 +2829,7 @@ function render(): void {
   }
 
   if (state.hub.activeGameId === 'airhockey') {
-    root.innerHTML = sportShell(topbarHtml, [['Goals', 'stat-score', `${state.totalScore}/7`]], state.callout, 'airhockey-pad', '🏒', '🏒 MOVE MALLET', 'Drag finger to smash the puck!', 'ah-center', 'ah-mode');
+    root.innerHTML = sportShell(topbarHtml, [['Goals', 'stat-score', `${state.totalScore}/7`]], state.callout, 'airhockey-pad', '🏒', 'MALLET', 'Drag or tilt', 'ah-center', 'ah-mode');
     bindExitButton();
     bindCenterMode('ah-center', 'ah-mode', () => airhockeyEngine.recenter(), () => airhockeyEngine.recenter());
     const aPad = $('airhockey-pad');
@@ -2846,7 +2856,7 @@ function render(): void {
 
   if (state.hub.activeGameId === 'tennis') {
     if (state.turnPhase === 'picking') {
-      root.innerHTML = `<div class="screen">${topbarHtml}<div class="callout" style="color:#d9f99d;font-weight:900">🎾 Point at a grey box &amp; tap!</div><div id="pointer-pad" class="pointer-pad" style="position:relative;overflow:hidden"><div id="hub-cursor-dot" style="position:absolute;width:18px;height:18px;border-radius:999px;background:#bef264;transform:translate(-50%,-50%);left:50%;top:50%;pointer-events:none;box-shadow:0 0 12px #bef264"></div><div class="pad-big" style="font-size:19px">PICK TEAM &amp; SIDE</div><div class="pad-hint">Drag hand • Tap to lock slot</div></div>${state.hub.isHost ? '<button id="tn-start" class="btn" style="background:#84cc16;color:#0f172a;font-weight:900">Start 2v2 Match →</button>' : ''}</div>`;
+      root.innerHTML = `<div class="screen">${topbarHtml}<div class="callout" style="color:#d9f99d;font-weight:900">Tap a box on TV</div><div id="pointer-pad" class="pointer-pad" style="position:relative;overflow:hidden"><div id="hub-cursor-dot" style="position:absolute;width:18px;height:18px;border-radius:999px;background:#bef264;transform:translate(-50%,-50%);left:50%;top:50%;pointer-events:none;box-shadow:0 0 12px #bef264"></div><div class="pad-big" style="font-size:19px">PICK TEAM</div><div class="pad-hint">Drag &amp; tap</div></div>${state.hub.isHost ? '<button id="tn-start" class="btn" style="background:#84cc16;color:#0f172a;font-weight:900">Start 2v2</button>' : ''}</div>`;
       bindExitButton();
       $('tn-start')?.addEventListener('click', () => { haptics.unlock(); transport.sendCtrl({ type: 'TENNIS_START_MATCH', v: PROTOCOL_VERSION }); });
       const pPad = $('pointer-pad');
@@ -2859,7 +2869,7 @@ function render(): void {
       updateDynamicHud();
       return;
     }
-    root.innerHTML = sportShell(topbarHtml, [['Rally', 'stat-roll', `x${state.frame}`], ['Games', 'stat-score', `${state.totalScore}/2`]], state.callout, 'tennis-pad', '🎾', 'SWIPE TO SWING!', 'Swipe L/R Drive • Up Lob • Tap/Down Smash', 'tn-center', 'tn-mode');
+    root.innerHTML = sportShell(topbarHtml, [['Rally', 'stat-roll', `x${state.frame}`], ['Games', 'stat-score', `${state.totalScore}/2`]], state.callout, 'tennis-pad', '🎾', 'SWING', 'L/R Drive • Up Lob • Down Smash', 'tn-center', 'tn-mode');
     bindExitButton();
     bindCenterMode('tn-center', 'tn-mode', () => tennisEngine.recenter(), () => tennisEngine.recenter());
     const tPad = $('tennis-pad');
@@ -3514,15 +3524,8 @@ function render(): void {
         <div class="screen">
           ${topbarHtml}
           <div id="callout-text" class="callout">Point at a rolling cart on TV &amp; place your Money Rack!</div>
-          <div id="bb-pick-pad" class="pointer-pad" role="button" aria-label="Money Rack Pointer Pad">
-            <div id="hub-cursor-dot" style="position:absolute;left:50%;top:50%;width:18px;height:18px;border-radius:999px;background:#fde047;border:2px solid #fff;box-shadow:0 0 14px #facc15;transform:translate(-50%,-50%);pointer-events:none;"></div>
-            <div style="font-size:44px;line-height:1;margin-bottom:8px;">💰</div>
-            <div class="pad-big" style="font-size:20px;">POINT &amp; PLACE MONEY RACK</div>
-            <div class="pad-hint">Drag here (or point phone) to steer the gloved hand on TV!</div>
-          </div>
-          <button id="bb-confirm-rack-btn" class="btn" style="background:linear-gradient(90deg,#f59e0b,#facc15);color:#0f172a;font-weight:900;">
-            💰 PLACE MONEY RACK HERE!
-          </button>
+          <div id="bb-pick-pad" class="pointer-pad" role="button"><div id="hub-cursor-dot" style="position:absolute;left:50%;top:50%;width:18px;height:18px;border-radius:999px;background:#fde047;border:2px solid #fff;box-shadow:0 0 14px #facc15;transform:translate(-50%,-50%);pointer-events:none"></div><div style="font-size:44px;margin-bottom:8px">💰</div><div class="pad-big" style="font-size:20px">PLACE MONEY RACK</div><div class="pad-hint">Drag hand to cart</div></div>
+          <button id="bb-confirm-rack-btn" class="btn" style="background:linear-gradient(90deg,#f59e0b,#facc15);color:#0f172a;font-weight:900;">PLACE RACK</button>
           <div class="nudge-row" style="grid-template-columns:repeat(5,1fr);gap:6px;">
             <button data-bb-rack="0" class="btn secondary small">1 LC</button>
             <button data-bb-rack="1" class="btn secondary small">2 LW</button>

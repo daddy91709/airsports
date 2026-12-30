@@ -2940,6 +2940,8 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
       i + 1,
       { timeout: 6000 },
     );
+    // Respect the 0.32s anti-spam sizzle cooldown before the next flip
+    await hostPage.waitForTimeout(420);
   }
 
   const servedSnap = await hostPage.evaluate(() =>

@@ -67,4 +67,20 @@ describe('CornholeSportModule', () => {
     expect(mod.getSnapshot().players[0]!.totalScore).toBeGreaterThan(0);
     expect(mod.getSnapshot().players[1]!.totalScore).toBe(0);
   });
+
+  it('requires real power calibration: short toss misses, overshoot misses, calibrated center sinks', async () => {
+    const mod = new CornholeSportModule();
+    for (const [power, expectState] of [[0.32, 'ground'], [0.62, 'hole'], [0.92, 'ground']] as const) {
+      await mod.init({ players: [{ playerId: 'p1', name: 'Luca' }], rounds: 1 });
+      mod.applyInput({
+        type: 'CORNHOLE_TOSS',
+        toss: { aimAngleRad: 0, power, loft: 0.62, lateralOffset: 0, source: 'keyboard', clientTimestampMs: 0 },
+      });
+      for (let i = 0; i < 200; i++) {
+        mod.step(0.025);
+        if (mod.getSnapshot().phase === 'aiming') break;
+      }
+      expect(mod.getSnapshot().bags[0]!.state).toBe(expectState);
+    }
+  });
 });

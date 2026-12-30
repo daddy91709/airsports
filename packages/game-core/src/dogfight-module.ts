@@ -303,7 +303,7 @@ export class DogfightSportModule
     this.timeLeft = Math.max(0, this.timeLeft - clamped);
     this.aiPhase += clamped;
 
-    // 1. Update AI pilot if fighter 1 is AI
+    // 1. Update AI pilot if fighter 1 is AI (fun & beatable weave, no aimbot!)
     if (this.fighters[1].isAi) {
       const me = this.fighters[1];
       const foe = this.fighters[0];
@@ -314,10 +314,12 @@ export class DogfightSportModule
       let yawErr = desiredYaw - me.yaw;
       while (yawErr > Math.PI) yawErr -= Math.PI * 2;
       while (yawErr < -Math.PI) yawErr += Math.PI * 2;
-      me.inputRoll = clamp(yawErr * 1.4 + Math.sin(this.aiPhase * 0.7) * 0.25, -0.9, 0.9);
-      me.inputPitch = clamp(dy * 0.08, -0.65, 0.65);
+      // Since yaw -= bank * k * dt, negative bank turns left (+yaw) and positive bank turns right (-yaw)
+      me.inputRoll = clamp(-yawErr * 0.62 + Math.sin(this.aiPhase * 0.85) * 0.42, -0.58, 0.58);
+      me.inputPitch = clamp(dy * 0.055, -0.45, 0.45);
       const dist = Math.hypot(dx, dy, dz);
-      me.firing = Math.abs(yawErr) < 0.34 && dist < 52 && !me.overheated;
+      const burstWindow = Math.sin(this.aiPhase * 1.35) > 0.35;
+      me.firing = burstWindow && Math.abs(yawErr) < 0.19 && dist < 40 && !me.overheated;
     }
 
     // 2. Integrate flight physics, shield cooldown, overheat/reload ring, and weapon firing
@@ -337,17 +339,20 @@ export class DogfightSportModule
         let diff = toCenter - f.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        effectiveRoll = clamp(diff * 1.6, -1, 1);
+        // yaw decreases to turn right (+bank), so negate diff
+        effectiveRoll = clamp(-diff * 1.5, -1, 1);
       }
 
       f.bank += (effectiveRoll * 0.85 - f.bank) * Math.min(1, 6.5 * clamped);
       f.pitch += (f.inputPitch * 0.58 - f.pitch) * Math.min(1, 5.5 * clamped);
-      f.yaw += f.bank * 1.75 * clamped;
+      // Decreasing yaw rotates +Z nose toward -X (RIGHT), matching visual bank-right (-f.bank)!
+      f.yaw -= f.bank * 1.55 * clamped;
 
       const fx = Math.sin(f.yaw) * Math.cos(f.pitch);
       const fy = Math.sin(f.pitch);
       const fz = Math.cos(f.yaw) * Math.cos(f.pitch);
-      f.speed = 21 + (f.pitch < -0.1 ? 5 : 0) - (f.pitch > 0.25 ? 3 : 0);
+      const baseSpeed = f.isAi ? 18.2 : 21.5;
+      f.speed = baseSpeed + (f.pitch < -0.1 ? 4.5 : 0) - (f.pitch > 0.25 ? 2.8 : 0);
 
       f.x += fx * f.speed * clamped;
       f.y = clamp(f.y + fy * f.speed * clamped, 11.5, 44);
@@ -364,26 +369,28 @@ export class DogfightSportModule
           f.heat = 0;
         }
       } else if (f.firing && this.fireCooldowns[pIdx] <= 0) {
-        this.fireCooldowns[pIdx] = FIRE_INTERVAL_SEC;
+        this.fireCooldowns[pIdx] = f.isAi ? 0.28 : FIRE_INTERVAL_SEC;
         const bSpeed = 95;
         const bx = f.x + fx * 2.8;
         const by = f.y + fy * 2.8;
         const bz = f.z + fz * 2.8;
-        // Slight generous cone aim assist toward opponent if already lined up
-        const foe = this.fighters[pIdx === 0 ? 1 : 0];
+        // Generous cone aim assist for HUMAN players only (AI fires straight along its nose!)
         let dirX = fx;
         let dirY = fy;
         let dirZ = fz;
-        const tdx = foe.x - bx;
-        const tdy = foe.y - by;
-        const tdz = foe.z - bz;
-        const tLen = Math.hypot(tdx, tdy, tdz);
-        if (tLen > 1 && tLen < 68) {
-          const dot = (tdx * fx + tdy * fy + tdz * fz) / tLen;
-          if (dot > 0.94) {
-            dirX = tdx / tLen;
-            dirY = tdy / tLen;
-            dirZ = tdz / tLen;
+        if (!f.isAi) {
+          const foe = this.fighters[pIdx === 0 ? 1 : 0];
+          const tdx = foe.x - bx;
+          const tdy = foe.y - by;
+          const tdz = foe.z - bz;
+          const tLen = Math.hypot(tdx, tdy, tdz);
+          if (tLen > 1 && tLen < 68) {
+            const dot = (tdx * fx + tdy * fy + tdz * fz) / tLen;
+            if (dot > 0.93) {
+              dirX = tdx / tLen;
+              dirY = tdy / tLen;
+              dirZ = tdz / tLen;
+            }
           }
         }
         this.bullets.push({

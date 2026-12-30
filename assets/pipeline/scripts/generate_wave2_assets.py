@@ -119,40 +119,37 @@ def export_bm(bm, name: str, out_path: str, roughness=0.38, metallic=0.1):
 
 
 def build_cornhole_board(out_path: str):
-    """Sloped wooden cornhole board (0.66m wide x 1.24m long, deck centered at origin facing +Y Blender / -Z Three)."""
+    """Sloped wooden cornhole board (0.96m wide x 1.72m long, deck facing player at -Y Blender / +Z Three)."""
     clear_scene()
     bm = bmesh.new()
     col = bm.loops.layers.color.new("Color")
 
-    # Board frame & painted deck in local board coordinates (flat on XY, tilted around X by -12 deg)
-    # Build deck with dark recessed hole ring visually punched via surrounding planks
-    w = 0.66
-    l = 1.24
-    thick = 0.04
+    w = 0.96
+    l = 1.72
+    thick = 0.05
     # Outer wood skirt walls
-    add_box(bm, col, 0.045, l, 0.09, loc=(-w / 2 + 0.0225, 0, -0.025), color="#78350f")
-    add_box(bm, col, 0.045, l, 0.09, loc=(w / 2 - 0.0225, 0, -0.025), color="#78350f")
-    add_box(bm, col, w, 0.045, 0.09, loc=(0, -l / 2 + 0.0225, -0.025), color="#78350f")
-    add_box(bm, col, w, 0.045, 0.09, loc=(0, l / 2 - 0.0225, -0.025), color="#78350f")
+    add_box(bm, col, 0.06, l, 0.12, loc=(-w / 2 + 0.03, 0, -0.035), color="#78350f")
+    add_box(bm, col, 0.06, l, 0.12, loc=(w / 2 - 0.03, 0, -0.035), color="#78350f")
+    add_box(bm, col, w, 0.06, 0.12, loc=(0, -l / 2 + 0.03, -0.035), color="#78350f")
+    add_box(bm, col, w, 0.06, 0.12, loc=(0, l / 2 - 0.03, -0.035), color="#78350f")
 
-    # Top deck slab built as clean radial/strip plates leaving an exact circular hole at y = +0.34, r = 0.105
-    hole_y = 0.34
-    hole_r = 0.105
-    # Lower deck (below hole)
+    # Top deck slab built as clean plates leaving an exact circular hole at y = +0.46, r = 0.12
+    hole_y = 0.46
+    hole_r = 0.12
     lower_len = (hole_y - hole_r) - (-l / 2)
     lower_cy = -l / 2 + lower_len / 2
-    add_box(bm, col, w - 0.01, lower_len, thick, loc=(0, lower_cy, 0), color="#d97706")
-    # Painted diagonal V-stripes on deck
-    add_box(bm, col, 0.055, 0.56, 0.008, loc=(-0.15, -0.18, 0.021), rot=(0, 0, 0.32), color="#fef3c7")
-    add_box(bm, col, 0.055, 0.56, 0.008, loc=(0.15, -0.18, 0.021), rot=(0, 0, -0.32), color="#fef3c7")
-    add_box(bm, col, 0.032, 0.42, 0.008, loc=(0, -0.36, 0.021), color="#ef4444")
+    add_box(bm, col, w - 0.015, lower_len, thick, loc=(0, lower_cy, 0), color="#d97706")
+    # Bold painted diagonal V-stripes & center stripe facing the player
+    add_box(bm, col, 0.075, 0.80, 0.010, loc=(-0.22, -0.24, 0.026), rot=(0, 0, 0.34), color="#fef3c7")
+    add_box(bm, col, 0.075, 0.80, 0.010, loc=(0.22, -0.24, 0.026), rot=(0, 0, -0.34), color="#fef3c7")
+    add_box(bm, col, 0.046, 0.62, 0.010, loc=(0, -0.48, 0.026), color="#ef4444")
 
     # Upper deck strip (above hole)
     upper_len = (l / 2) - (hole_y + hole_r)
     upper_cy = l / 2 - upper_len / 2
-    add_box(bm, col, w - 0.01, upper_len, thick, loc=(0, upper_cy, 0), color="#d97706")
+    add_box(bm, col, w - 0.015, upper_len, thick, loc=(0, upper_cy, 0), color="#d97706")
     # Left & right strips flanking hole
-    side_w = (w / 2 - hole_r) - 0.005
+    side_w = (w / 2 - hole_r) - 0.006
     add_box(bm, col, side_w, hole_r * 2, thick, loc=(-hole_r - side_w / 2, hole_y, 0), color="#d97706")
     add_box(bm, col, side_w, hole_r * 2, thick, loc=(hole_r + side_w / 2, hole_y, 0), color="#d97706")
 
@@ -160,19 +157,19 @@ def build_cornhole_board(out_path: str):
     segs = 24
     for i in range(segs):
         a = (i / segs) * math.tau
-        tx = math.cos(a) * (hole_r + 0.012)
-        ty = hole_y + math.sin(a) * (hole_r + 0.012)
-        add_box(bm, col, 0.032, 0.035, 0.012, loc=(tx, ty, 0.019), rot=(0, 0, a), color="#fef3c7")
-    add_cyl(bm, col, hole_r - 0.002, hole_r - 0.002, 0.065, segs=24, loc=(0, hole_y, -0.02), color="#111827")
+        tx = math.cos(a) * (hole_r + 0.014)
+        ty = hole_y + math.sin(a) * (hole_r + 0.014)
+        add_box(bm, col, 0.038, 0.040, 0.014, loc=(tx, ty, 0.024), rot=(0, 0, a), color="#fef3c7")
+    add_cyl(bm, col, hole_r - 0.003, hole_r - 0.003, 0.085, segs=24, loc=(0, hole_y, -0.025), color="#111827")
 
-    # Rear folding support legs
-    add_box(bm, col, 0.055, 0.055, 0.28, loc=(-0.23, 0.45, -0.14), rot=(0.22, 0, 0), color="#92400e")
-    add_box(bm, col, 0.055, 0.055, 0.28, loc=(0.23, 0.45, -0.14), rot=(0.22, 0, 0), color="#92400e")
+    # Rear folding support legs (under raised +Y back end)
+    add_box(bm, col, 0.075, 0.075, 0.42, loc=(-0.34, 0.62, -0.21), rot=(-0.22, 0, 0), color="#92400e")
+    add_box(bm, col, 0.075, 0.075, 0.42, loc=(0.34, 0.62, -0.21), rot=(-0.22, 0, 0), color="#92400e")
 
-    # Tilt entire board by 11.5 deg (front lower, back higher) around X
+    # POSITIVE +13.5 deg around X lifts +Y (hole/rear) UP and lowers -Y (front) DOWN toward the player!
     bmesh.ops.transform(
         bm,
-        matrix=Matrix.Translation((0, 0, 0.16)) @ Euler((math.radians(-11.5), 0, 0), "XYZ").to_matrix().to_4x4(),
+        matrix=Matrix.Translation((0, 0, 0.30)) @ Euler((math.radians(13.5), 0, 0), "XYZ").to_matrix().to_4x4(),
         verts=bm.verts,
     )
     export_bm(bm, "cornhole_board", out_path, roughness=0.45, metallic=0.04)

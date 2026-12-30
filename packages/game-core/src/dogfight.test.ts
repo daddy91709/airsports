@@ -65,4 +65,21 @@ describe('DogfightSportModule', () => {
     mod.applyInput({ type: 'ADVANCE_BRACKET' });
     expect(mod.getSnapshot().phase).toBe('fighting');
   });
+
+  it('turns RIGHT (decreases yaw) on positive roll and never auto-fires from FLIGHT_INPUT without firing', async () => {
+    const mod = new DogfightSportModule();
+    await mod.init({
+      players: [
+        { playerId: 'p1', name: 'Luca' },
+        { playerId: 'p2', name: 'Elena' },
+      ],
+    });
+    const startYaw = mod.getSnapshot().fighters[0].yaw;
+    mod.applyInput({ type: 'FLIGHT_INPUT', playerId: 'p1', roll: 0.8, pitch: 0 });
+    for (let i = 0; i < 20; i++) mod.step(0.03);
+    const after = mod.getSnapshot();
+    expect(after.fighters[0].yaw).toBeLessThan(startYaw - 0.15);
+    expect(after.fighters[0].firing).toBe(false);
+    expect(after.bullets).toHaveLength(0);
+  });
 });

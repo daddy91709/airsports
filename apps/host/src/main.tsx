@@ -2855,7 +2855,6 @@ async function bootstrap(): Promise<void> {
           playerId,
           roll: pose.lateralOffset,
           pitch: pose.aimY ?? 0,
-          firing: pose.spinHint > 0.5,
         });
         return;
       }

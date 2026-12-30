@@ -234,6 +234,10 @@ export interface ChefFlipActionPayload {
   power: number;
   /** Flip spin multiplier hint (1..3). */
   spinBoost: number;
+  /** Optional directional throw vector X (-1..1, left/right). */
+  dirX?: number;
+  /** Optional directional throw vector Y (-1..1, back/forward). */
+  dirY?: number;
   source: 'imu' | 'touch' | 'keyboard';
   clientTimestampMs: number;
 }
