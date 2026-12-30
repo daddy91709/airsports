@@ -111,7 +111,7 @@ describe('BoxingSportModule', () => {
     for (let i = 0; i < 15; i++) game.step(0.05);
     expect(game.drainEvents().some((e) => e.type === 'BEAT_TICK')).toBe(true);
 
-    // 5 perfect light jabs fill Groove (+24 each => >= 100) before P2 drops (5*13 = 65 dmg < 100 HP)
+    // 8 perfect light jabs fill Groove (+14 each => >= 100) before P2 drops (8*5 = 40 dmg < 100 HP)
     let rushTriggered = false;
     for (let t = 0; t < 200; t++) {
       const snap = game.getSnapshot();
@@ -138,7 +138,7 @@ describe('BoxingSportModule', () => {
           });
           const hitEv = game.drainEvents().find((e) => e.type === 'PUNCH_HIT');
           expect(hitEv && hitEv.type === 'PUNCH_HIT' ? hitEv.guardBreak : false).toBe(true);
-          expect(hpBefore - game.getSnapshot().boxers[1].hp).toBeGreaterThanOrEqual(24);
+          expect(hpBefore - game.getSnapshot().boxers[1].hp).toBeGreaterThanOrEqual(10);
           break;
         }
       }
@@ -177,7 +177,7 @@ describe('BoxingSportModule', () => {
     }
     const rec = game.getSnapshot();
     expect(rec.phase).toBe('fighting');
-    expect(rec.boxers[1].hp).toBe(85);
+    expect(rec.boxers[1].hp).toBe(90);
     expect(rec.boxers[1].knockedDown).toBe(false);
     expect(rec.lastCallout).toBe('RHYTHM GET-UP!');
   });

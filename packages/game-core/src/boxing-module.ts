@@ -16,12 +16,12 @@ import {
 } from './tournament.js';
 
 export const BOXING_CONSTANTS = {
-  MATCH_TIME_S: 45,
+  MATCH_TIME_S: 60,
   MAX_HP: 100,
   KNOCKDOWNS_FOR_TKO: 2,
   PUNCH_ANIM_S: 0.26,
-  PUNCH_COOLDOWN_S: 0.28,
-  RUSH_PUNCH_COOLDOWN_S: 0.18,
+  PUNCH_COOLDOWN_S: 0.34,
+  RUSH_PUNCH_COOLDOWN_S: 0.20,
   DODGE_WINDOW_S: 0.42,
   COUNTER_WINDOW_S: 1.25,
   KD_RECOVERY_S: 2.2,
@@ -323,10 +323,10 @@ export class BoxingSportModule
         b.kdRecoveryHits = Math.min(BOXING_CONSTANTS.KD_RHYTHM_HITS_NEEDED, b.kdRecoveryHits + 1);
         if (b.kdRecoveryHits >= BOXING_CONSTANTS.KD_RHYTHM_HITS_NEEDED) {
           b.knockedDown = false;
-          b.hp = 85;
+          b.hp = 90;
           b.stamina = 100;
           b.kdRecoveryHits = 0;
-          this.addGroove(idx, 35);
+          this.addGroove(idx, 25);
           this.phase = 'fighting';
           this.setCallout('RHYTHM GET-UP!', 0.75);
         }
@@ -389,7 +389,7 @@ export class BoxingSportModule
       def.counterWindowTimer = BOXING_CONSTANTS.COUNTER_WINDOW_S;
       def.lastTiming = onBeat ? 'perfect' : 'good';
       def.lastTimingTimer = 0.55;
-      this.addGroove(defenderIdx, onBeat ? 38 : 30);
+      this.addGroove(defenderIdx, onBeat ? 24 : 18);
       this.setCallout(onBeat ? 'PERFECT SLIP!' : 'SLIP! COUNTER!', 0.45);
       this.events.push({ type: 'WEAVE_DODGE', boxerIndex: defenderIdx, onBeat });
       return;
@@ -398,9 +398,9 @@ export class BoxingSportModule
     const isCounter = atk.counterWindowTimer > 0;
     if (isCounter) atk.counterWindowTimer = 0;
 
-    const beatMult = timing === 'perfect' ? 1.15 : timing === 'good' ? 1.08 : 1.0;
-    const baseDmg = kind === 'uppercut' ? 20 : kind === 'hook_right' ? 15 : 11;
-    let dmg = Math.round(baseDmg * (0.75 + power * 0.45) * beatMult * (isCounter ? 1.65 : 1.0));
+    const beatMult = timing === 'perfect' ? 1.18 : timing === 'good' ? 1.08 : 1.0;
+    const baseDmg = kind === 'uppercut' ? 8.5 : kind === 'hook_right' ? 6.5 : 4.5;
+    let dmg = Math.round(baseDmg * (0.78 + power * 0.34) * beatMult * (isCounter ? 1.5 : 1.0));
     let blocked = def.guarding;
     let guardBreak = false;
 
@@ -410,19 +410,19 @@ export class BoxingSportModule
       guardBreak = true;
       def.guarding = false;
       def.hitTimer = 0.28;
-      dmg = Math.round(dmg * 1.25);
+      dmg = Math.round(dmg * 1.2);
       atk.punchesLanded++;
       this.setCallout('GUARD BREAK!', 0.8);
     } else if (blocked) {
-      dmg = Math.max(2, Math.round(dmg * 0.22));
+      dmg = Math.max(1, Math.round(dmg * 0.2));
       const defOnBeat = this.judgeBeat() !== 'off';
-      this.addGroove(defenderIdx, defOnBeat ? 14 : 6);
-      this.addGroove(attackerIdx, timing === 'perfect' ? 12 : timing === 'good' ? 8 : 2);
+      this.addGroove(defenderIdx, defOnBeat ? 10 : 5);
+      this.addGroove(attackerIdx, timing === 'perfect' ? 7 : timing === 'good' ? 5 : 1);
       this.setCallout('BLOCKED!');
     } else {
       atk.punchesLanded++;
       def.hitTimer = 0.22;
-      this.addGroove(attackerIdx, timing === 'perfect' ? 24 : timing === 'good' ? 15 : 4);
+      this.addGroove(attackerIdx, timing === 'perfect' ? 14 : timing === 'good' ? 9 : 3);
       if (isCounter) {
         this.setCallout('COUNTER SMASH!', 0.55);
       } else if (kind === 'uppercut') {
@@ -585,7 +585,7 @@ export class BoxingSportModule
         for (const b of this.boxers) {
           if (b.knockedDown) {
             b.knockedDown = false;
-            b.hp = 65;
+            b.hp = 75;
             b.stamina = 100;
             b.kdRecoveryHits = 0;
           }
