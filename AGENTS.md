@@ -19,7 +19,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 
 ## 2. Art Direction, Characters & Environments
 
-- **Food-themed characters (12 total):** Smooth-sculpted, friendly low-to-mid-poly Blender `.glb` models (`pizza`, `burger`, `nigiri`, `gyoza`, `carrot`, `hotdog`, `broccoli`, `onigiri`, `fries`, `soda`, `bacon`, `tomato`).
+- **Food-themed characters (14 total):** Smooth-sculpted, friendly low-to-mid-poly Blender `.glb` models (`pizza`, `burger`, `nigiri`, `gyoza`, `carrot`, `hotdog`, `broccoli`, `onigiri`, `fries`, `soda`, `bacon`, `tomato`, `toast`, `strawberry`).
   - Solid black cylindrical stylized arms and legs, large expressive eyes (with blink where supported).
   - **Character uniqueness per room:** A character already claimed by another player cannot be selected.
   - **Theme color tinting:** Each player picks a theme color that tints their equipment (bowling ball, wrist badge, pointer outline, paddles/stones/etc.).
@@ -87,7 +87,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 
 Every architectural choice below is measured and enforced so AirSports runs smoothly on low-end TV hardware (Fire Stick, Android TV) while staying crisp on desktop and 4K displays:
 
-1. **Draw-call budget:** Every 3D scene must stay strictly **`< 35` draw calls** (verified by Playwright E2E across all 15 sports).
+1. **Draw-call budget:** Every 3D scene must stay strictly **`< 35` draw calls** (verified by Playwright E2E across all 21 sports).
 2. **Zero `backdrop-blur-*` anywhere in `apps/host/src/ui/`:** Real-time `backdrop-filter: blur()` over a 60 FPS WebGL canvas kills TV GPUs. Use crisp semi-opaque backgrounds (`bg-slate-950/90`–`/92`, `bg-white/95`) instead. Avoid giant `blur-3xl` blobs and full-screen alpha-blend stripes.
 3. **Mandatory lazy-loading & code-splitting:**
    - **Never statically import** any `*Scene.ts` file into `apps/host/src/main.tsx`. Always load via [`sceneRegistry.ts`](apps/host/src/scene/sceneRegistry.ts) (`createSportScene`) and dispose cleanly on `enterHub()` or sport switch.
@@ -126,6 +126,7 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
 - **Branching workflow:**
   - Do all local development and testing on **`develop`**.
   - Merge/push to **`main`** **only when publishing to production** (or explicitly requested by the user). Always leave the local workspace checked out on `develop` afterward.
+  - **Mandatory release docs update on every merge to `main`:** Whenever merging/publishing to `main`, **always update [`README.md`](README.md)** (sport count, characters, feature highlights, showcase screenshots, test counts) and **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (new architectural changes, TV/Fire Stick optimizations, mobile/iOS workarounds) **before** merging.
 - **Automatic CI/CD on `main`:**
   - **GitHub Pages** (`.github/workflows/deploy-pages.yml`): Builds and deploys TV Host (`/airsports/`) and Controller (`/airsports/controller/`), injecting `VITE_SIGNALING_URL`.
   - **Render (`airsports-signaling`)** (`render.yaml`): Auto-deploys signaling WebSocket server from `main`. Note: requires `npm ci --include=dev` because `NODE_ENV=production` skips `@types/node` / `@types/ws`.
@@ -138,5 +139,5 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   grep -rni "wii" apps/*/src packages/*/src        # must return 0 matches
   grep -rn "backdrop-blur" apps/host/src/ui/       # must return 0 matches
   # Verify apps/controller/dist/assets/*.{js,css} total gzipped < 45 KB
-  npx playwright test                              # 24/24 E2E, < 35 DC, 0 errors
+  npx playwright test                              # 31/31 E2E, < 35 DC, 0 errors
   ```
