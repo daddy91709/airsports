@@ -120,6 +120,8 @@ export class AirHockeySportModule
   private lastCallout: string | null = 'PLAY!';
   private winnerPlayerId: string | null = null;
   private events: AirHockeyEvent[] = [];
+  private aiCornerStuckTimer = 0;
+  private aiBackoffTimer = 0;
 
   constructor() {
     this.reset();
@@ -175,11 +177,15 @@ export class AirHockeySportModule
     this.physicsAccum = 0;
     this.pauseTimer = 0;
     this.lastScorerIndex = null;
+    this.aiCornerStuckTimer = 0;
+    this.aiBackoffTimer = 0;
   }
 
   private resetPuck(towardIdx: 0 | 1): void {
     this.puckPos = { x: 0, z: towardIdx === 0 ? 0.35 : -0.35 };
     this.puckVel = { x: 0, z: 0 };
+    this.aiCornerStuckTimer = 0;
+    this.aiBackoffTimer = 0;
   }
 
   public reset(config?: AirHockeyConfig): void {
@@ -330,20 +336,60 @@ export class AirHockeySportModule
     while (this.physicsAccum >= fixedDt) {
       this.physicsAccum -= fixedDt;
 
-      // 1. AI mallet tracking on Player 1 half (-Z)
+      // 1. AI mallet tracking on Player 1 half (-Z) with anti-pin escape & active clearance
       const ai = this.players[1];
       if (ai.isAi) {
+        const puckSpeed = Math.hypot(this.puckVel.x, this.puckVel.z);
         const puckInAiHalf = this.puckPos.z < 0.08;
-        const desiredX = clamp(this.puckPos.x, -(hw - mr - 0.06), hw - mr - 0.06);
-        let desiredZ = -1.36;
-        if (puckInAiHalf) {
-          desiredZ = clamp(
-            this.puckVel.z < -0.5 ? this.puckPos.z - 0.24 : this.puckPos.z - 0.14,
-            -(hl - mr - 0.06),
-            -(mr + 0.06),
-          );
+        if (this.aiBackoffTimer > 0) {
+          this.aiBackoffTimer = Math.max(0, this.aiBackoffTimer - fixedDt);
         }
-        const aiSpeed = puckInAiHalf ? 3.2 : 2.3;
+        if (this.puckPos.z < -0.02 && puckSpeed < 0.75) {
+          this.aiCornerStuckTimer += fixedDt;
+        } else {
+          this.aiCornerStuckTimer = 0;
+        }
+        if (this.aiCornerStuckTimer >= 0.45) {
+          this.aiCornerStuckTimer = 0;
+          this.aiBackoffTimer = 0.38;
+          if (Math.abs(this.puckPos.x) > hw - 0.34 || this.puckPos.z < -(hl - 0.34)) {
+            const inwardSign = this.puckPos.x === 0 ? 1 : -Math.sign(this.puckPos.x);
+            this.puckVel.x += inwardSign * 1.9;
+            this.puckVel.z = Math.max(this.puckVel.z, 2.5);
+          }
+        }
+
+        let desiredX = clamp(this.puckPos.x * 0.65, -(hw - mr - 0.12), hw - mr - 0.12);
+        let desiredZ = -1.36;
+        let aiSpeed = 2.4;
+
+        if (this.aiBackoffTimer > 0) {
+          desiredX = -Math.sign(this.puckPos.x || 1) * 0.22;
+          desiredZ = -0.82;
+          aiSpeed = 3.6;
+        } else if (puckInAiHalf) {
+          const inDeepCorner =
+            this.puckPos.z < -(hl - mr - pr - 0.14) ||
+            (Math.abs(this.puckPos.x) > hw - 0.32 && this.puckPos.z < -1.15);
+          if (inDeepCorner) {
+            desiredX = clamp(
+              this.puckPos.x - Math.sign(this.puckPos.x || 1) * 0.18,
+              -(hw - mr - 0.08),
+              hw - mr - 0.08,
+            );
+            desiredZ = clamp(this.puckPos.z + 0.12, -(hl - mr - 0.06), -(mr + 0.06));
+            aiSpeed = 2.9;
+          } else if (puckSpeed < 2.2 && ai.malletZ <= this.puckPos.z + 0.04) {
+            desiredX = clamp(this.puckPos.x, -(hw - mr - 0.06), hw - mr - 0.06);
+            desiredZ = clamp(this.puckPos.z + 0.16, -(hl - mr - 0.06), -(mr + 0.06));
+            aiSpeed = 3.8;
+          } else {
+            desiredX = clamp(this.puckPos.x, -(hw - mr - 0.06), hw - mr - 0.06);
+            desiredZ = clamp(this.puckPos.z - 0.18, -(hl - mr - 0.06), -(mr + 0.06));
+            aiSpeed = 3.2;
+          }
+        }
+
         const dx = desiredX - this.targetPos[1].x;
         const dz = desiredZ - this.targetPos[1].z;
         const dLen = Math.hypot(dx, dz) || 1;

@@ -2949,8 +2949,8 @@ async function bootstrap(): Promise<void> {
         hudDirty = true;
       }
 
-      if (changedHover && (hit.hoveredGameId || hit.hoveredTarget)) {
-        audio.playUiHover();
+      if (changedHover) {
+        if (hit.hoveredGameId || hit.hoveredTarget) audio.playUiHover();
         broadcastHubState();
       }
     },
@@ -3816,6 +3816,20 @@ async function bootstrap(): Promise<void> {
         render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
         if (hudState.mode === 'hub') {
           invalidateHubHitRects();
+          let anyHoverChanged = false;
+          for (const [, ptr] of pointerMap) {
+            if (!ptr.visible) continue;
+            const hit = hitTestHubPoint(ptr.x, ptr.y);
+            if (ptr.hoveredGameId !== hit.hoveredGameId || ptr.hoveredTarget !== hit.hoveredTarget) {
+              ptr.hoveredGameId = hit.hoveredGameId;
+              ptr.hoveredTarget = hit.hoveredTarget;
+              anyHoverChanged = true;
+            }
+          }
+          if (anyHoverChanged) {
+            syncPointersView();
+            broadcastHubState();
+          }
           refreshHubHandEls();
           applyHubPointerTransforms(dt, true);
         }

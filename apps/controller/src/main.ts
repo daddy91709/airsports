@@ -724,6 +724,8 @@ const transport = new ControllerTransport({
   onCtrlMessage: (msg: CtrlMessage) => {
     if (msg.type === 'HUB_STATE') {
       const { mode: prevMode, activeGameId: prevGame, isHost: prevIsHost, myVote: prevMyVote } = state.hub;
+      if (msg.mode !== 'hub' || prevMode !== 'hub') lastHoveredGameId = null;
+      if (msg.hoveredGameId) lastHoveredGameId = msg.hoveredGameId;
       state.hub = {
         ...msg,
         postGamePlayAgainCount: msg.postGamePlayAgainCount ?? 0,
@@ -1264,8 +1266,9 @@ function updatePointerCursorDom(): void {
   }
 }
 
+let lastHoveredGameId: MinigameId | null = null;
 function getHostLaunchTargetGame(): MinigameId {
-  return state.hub.hoveredGameId ?? state.hub.myVote ?? 'bowling';
+  return state.hub.hoveredGameId ?? lastHoveredGameId ?? state.hub.myVote ?? 'bowling';
 }
 
 function updateDynamicHud(): void {
@@ -1309,10 +1312,9 @@ function updateDynamicHud(): void {
         sub.textContent = `Votes: ${state.hub.votedCount}/${state.hub.totalPlayers}${myVote ? ` • Vote: ${myVote.name}` : ''} • Pg ${state.hub.page + 1}/${state.hub.totalPages}`;
       }
     }
-    const hostLaunchBtn = $('host-launch-btn');
-    if (hostLaunchBtn) {
+    if ($('host-launch-lbl')) {
       const target = gameInfo(getHostLaunchTargetGame());
-      hostLaunchBtn.innerHTML = `<span>👑 HOST LAUNCH: ${escapeHtml(target.name.toUpperCase())}</span><small>Start now</small>`;
+      setTxt('host-launch-lbl', `👑 HOST LAUNCH: ${target.name.toUpperCase()}`);
     }
     updatePointerCursorDom();
     return;
@@ -1582,7 +1584,7 @@ function render(): void {
   if (state.hub.mode === 'hub') {
     const ptr = pointerTracker.getPosition();
     const targetGame = gameInfo(getHostLaunchTargetGame());
-    root.innerHTML = `<div class="screen">${topbarHtml}<div id="hub-banner" class="hub-banner"><div id="hub-status-big" class="hub-status-big">Point at a game &amp; tap!</div><div id="hub-status-sub" class="hub-status-sub">Votes: ${state.hub.votedCount}/${state.hub.totalPlayers} • Pg ${state.hub.page + 1}/${state.hub.totalPages}</div></div><div id="pointer-pad" class="pointer-pad" role="button" aria-label="Pointer Pad"><div id="hub-cursor-dot" class="pointer-cursor-dot" style="left:${ptr.x * 100}%;top:${ptr.y * 100}%"></div><div style="font-size:40px;line-height:1;margin-bottom:8px">👆</div><div class="pad-big" style="font-size:22px">${state.inputMode === 'imu' ? 'POINT &amp; TAP' : 'DRAG &amp; TAP'}</div><div class="pad-hint">${state.inputMode === 'imu' ? 'Aim phone at TV &amp; tap' : 'Slide thumb &amp; tap'}</div></div><div class="nudge-row"><button id="hub-prev-btn" class="btn secondary small">&#9664; Page</button><button id="hub-center-btn" class="btn secondary small">Center</button><button id="hub-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button><button id="hub-next-btn" class="btn secondary small">Page &#9654;</button></div>${state.hub.isHost ? `<button id="host-launch-btn" class="host-launch-btn"><span>👑 HOST LAUNCH: ${escapeHtml(targetGame.name.toUpperCase())}</span><small>Start now</small></button>` : ''}</div>`;
+    root.innerHTML = `<div class="screen">${topbarHtml}<div id="hub-banner" class="hub-banner"><div id="hub-status-big" class="hub-status-big">Point at a game &amp; tap!</div><div id="hub-status-sub" class="hub-status-sub">Votes: ${state.hub.votedCount}/${state.hub.totalPlayers} • Pg ${state.hub.page + 1}/${state.hub.totalPages}</div></div><div id="pointer-pad" class="pointer-pad" role="button" aria-label="Pointer Pad"><div id="hub-cursor-dot" class="pointer-cursor-dot" style="left:${ptr.x * 100}%;top:${ptr.y * 100}%"></div><div style="font-size:40px;line-height:1;margin-bottom:8px">👆</div><div class="pad-big" style="font-size:22px">${state.inputMode === 'imu' ? 'POINT &amp; TAP' : 'DRAG &amp; TAP'}</div><div class="pad-hint">${state.inputMode === 'imu' ? 'Aim phone at TV &amp; tap' : 'Slide thumb &amp; tap'}</div></div><div class="nudge-row"><button id="hub-prev-btn" class="btn secondary small">&#9664; Page</button><button id="hub-center-btn" class="btn secondary small">Center</button><button id="hub-mode-btn" class="btn secondary small">${state.inputMode === 'imu' ? 'Touch' : 'IMU'}</button><button id="hub-next-btn" class="btn secondary small">Page &#9654;</button></div>${state.hub.isHost ? `<button id="host-launch-btn" class="host-launch-btn"><span id="host-launch-lbl">👑 HOST LAUNCH: ${escapeHtml(targetGame.name.toUpperCase())}</span><small>Start now</small></button>` : ''}</div>`;
     onClick('hub-prev-btn', () => { haptics.unlock(); haptics.trigger('hold'); sendUi('HUB_PREV_PAGE'); });
     onClick('hub-next-btn', () => { haptics.unlock(); haptics.trigger('hold'); sendUi('HUB_NEXT_PAGE'); });
     onClick('hub-center-btn', () => { haptics.unlock(); haptics.trigger('calibrated'); pointerTracker.recenter(); sendPointerPoseNow(); });
