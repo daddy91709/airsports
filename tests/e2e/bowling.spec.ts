@@ -7,6 +7,8 @@ import zlib from 'node:zlib';
 const ROOT = process.cwd();
 const SCREENSHOT_DIR = path.join(ROOT, 'tests/e2e/screenshots');
 
+const VITE_BIN = path.join(ROOT, 'node_modules/vite/bin/vite.js');
+
 const SIGNALING_PORT = 18787;
 const HOST_PORT = 15173;
 const CONTROLLER_PORT = 15174;
@@ -31,7 +33,7 @@ test.beforeAll(async () => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
   // Start signaling server (built dist)
-  const sig = spawn('node', ['apps/signaling/dist/index.js'], {
+  const sig = spawn(process.execPath, ['apps/signaling/dist/index.js'], {
     cwd: ROOT,
     env: { ...process.env, SIGNALING_PORT: String(SIGNALING_PORT) },
     stdio: 'pipe',
@@ -40,8 +42,8 @@ test.beforeAll(async () => {
 
   // Start Host preview server (built dist)
   const host = spawn(
-    'npx',
-    ['vite', 'preview', '--host', '127.0.0.1', '--port', String(HOST_PORT), '--strictPort'],
+    process.execPath,
+    [VITE_BIN, 'preview', '--host', '127.0.0.1', '--port', String(HOST_PORT), '--strictPort'],
     {
       cwd: path.join(ROOT, 'apps/host'),
       stdio: 'pipe',
@@ -51,8 +53,8 @@ test.beforeAll(async () => {
 
   // Start Controller preview server (built dist)
   const ctrl = spawn(
-    'npx',
-    ['vite', 'preview', '--host', '127.0.0.1', '--port', String(CONTROLLER_PORT), '--strictPort'],
+    process.execPath,
+    [VITE_BIN, 'preview', '--host', '127.0.0.1', '--port', String(CONTROLLER_PORT), '--strictPort'],
     {
       cwd: path.join(ROOT, 'apps/controller'),
       stdio: 'pipe',
@@ -106,7 +108,7 @@ test('Host 3D Bowling renders with 0 console errors, < 35 draw calls, and pairs 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
 
   // Wait for room code & WebGL scene to initialize
@@ -230,7 +232,7 @@ test('Controller recovers from invalid room code retry and falls back to WS rela
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
 
   await hostPage.waitForFunction(() => {
@@ -346,7 +348,7 @@ test('2-player local multiplayer gates turns strictly and rotates between two co
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
 
   await hostPage.waitForFunction(() => {
@@ -496,7 +498,7 @@ test('Character uniqueness, theme color selection, and mid-match reconnect on ow
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
 
   await hostPage.waitForFunction(() => {
@@ -726,7 +728,7 @@ test('All 8 food characters and distinct reaction animations render cleanly with
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&autostart=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
 
   await hostPage.waitForFunction(
@@ -792,7 +794,7 @@ test('Party Hub: Lobby -> Page Arrows -> Pointer Hands -> Briefing -> Vote-to-Ex
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
 
   await hostPage.waitForFunction(() => {
@@ -1026,7 +1028,7 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1151,7 +1153,7 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1247,7 +1249,7 @@ test('Archery: Royal Orchard Festival, wind & 10-ring scoring, briefing, < 35 DC
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1333,7 +1335,7 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1451,7 +1453,7 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1549,7 +1551,7 @@ test('Baseball: Starlight Snack Stadium Home Run Derby, sweet-spot HR, briefing,
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1642,7 +1644,7 @@ test('Curling: Alpine Cozy Ice Hall, slide & live broom sweep, briefing, < 35 DC
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1728,7 +1730,7 @@ test('Frisbee: Tropical Beach Cove disc glide & floating sandbar target, briefin
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1806,7 +1808,7 @@ test('Boxing: Neon Candy Boxing Arena, gloves, punches & HP damage, briefing, < 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1884,7 +1886,7 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -1999,7 +2001,7 @@ test('Shuffleboard: Sunset Cruise Lido Deck, puck GLB & 10-zone glide, briefing,
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2079,7 +2081,7 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2243,7 +2245,7 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2363,7 +2365,7 @@ test('Air Hockey: Neon top-down table, overhead food players & mallets, puck str
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2445,7 +2447,7 @@ test('Tennis 2v2: overhead 4-box pointer pick with bot autofill, single-camera d
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2539,7 +2541,7 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2717,7 +2719,7 @@ test('Cornhole: twilight backyard, behind-the-back POV, toss scores on board/hol
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2797,7 +2799,7 @@ test('Sky Dogfight: 2P split-screen, overheat reload ring, balloon pop & shield 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -2898,7 +2900,7 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -3007,7 +3009,7 @@ test('River Rafting: 2P alpine canyon kayak race, alternating L/R paddling advan
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -3099,7 +3101,7 @@ test('Bumper Sumo: 2P+2AI tilting Smash Plate, shove dash & arena shrink (< 35 D
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -3188,7 +3190,7 @@ test('Jet Ski: 2P tropical bay wave slalom, wave jump & turbo boost (< 35 DC)', 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
@@ -3283,7 +3285,7 @@ test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch 
   const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
   const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
   await hostPage.goto(
-    `http://127.0.0.1:${HOST_PORT}/?sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];

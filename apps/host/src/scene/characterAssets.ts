@@ -15,7 +15,7 @@ export function resolvePublicAssetUrl(url: string): string {
 }
 
 /**
- * Shared singleton cache of all 8 smooth Blender `.glb` food character body geometries
+ * Shared singleton cache of all 12 smooth Blender `.glb` food character body geometries
  * so switching between Bowling, Darts, and Mini Golf is instant with zero duplicate fetches.
  */
 export class CharacterAssetCache {

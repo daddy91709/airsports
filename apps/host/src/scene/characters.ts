@@ -448,7 +448,7 @@ export function createGoldenCrownGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Builds the 8 distinct cute low-poly food character body geometries.
+ * Builds the 12 distinct cute low-poly food character body geometries.
  */
 export function createFoodBodyGeometry(id: CharacterId): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
@@ -1941,7 +1941,7 @@ export function composeLimbSegmentMatrix(
 }
 
 /**
- * Builds and caches all 8 low-poly food body geometries once at startup.
+ * Builds and caches all 12 low-poly food body geometries once at startup.
  */
 export function createAllFoodGeometries(): Record<CharacterId, THREE.BufferGeometry> {
   const map = {} as Record<CharacterId, THREE.BufferGeometry>;

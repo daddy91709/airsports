@@ -185,6 +185,7 @@ interface AppState {
   moneyRackIndex: number | null;
   isMoneyBall: boolean;
   callout: string;
+  bracket: boolean;
   errorText: string;
   lateralOffsetM: number;
   aimYaw: number;
@@ -427,7 +428,7 @@ function setBracketPad(
   overBig = 'MATCH DONE!',
 ): void {
   const pad = $(padId);
-  const br = state.callout.includes('TOURNAMENT BRACKET');
+  const br = state.bracket;
   const spec = !state.canThrow && state.turnPhase !== 'game_over' && state.turnPhase !== 'resetting';
   if (pad) {
     pad.classList.toggle('active', state.holding);
@@ -505,6 +506,7 @@ const state: AppState = {
   moneyRackIndex: null,
   isMoneyBall: false,
   callout: '',
+  bracket: false,
   errorText: '',
   lateralOffsetM: 0,
   aimYaw: 0,
@@ -723,7 +725,7 @@ const transport = new ControllerTransport({
   },
   onCtrlMessage: (msg: CtrlMessage) => {
     if (msg.type === 'HUB_STATE') {
-      const { mode: prevMode, activeGameId: prevGame, isHost: prevIsHost, myVote: prevMyVote } = state.hub;
+      const { mode: prevMode, activeGameId: prevGame, isHost: prevIsHost } = state.hub;
       if (msg.mode !== 'hub' || prevMode !== 'hub') lastHoveredGameId = null;
       if (msg.hoveredGameId) lastHoveredGameId = msg.hoveredGameId;
       state.hub = {
@@ -770,8 +772,6 @@ const transport = new ControllerTransport({
           if (msg.activeGameId) resetters[msg.activeGameId]?.();
         }
         render();
-      } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
-        updateDynamicHud();
       } else {
         updateDynamicHud();
       }
@@ -789,6 +789,7 @@ const transport = new ControllerTransport({
       state.moneyRackIndex = msg.moneyRackIndex ?? null;
       state.isMoneyBall = Boolean(msg.isMoneyBall);
       state.callout = msg.lastCallout ?? '';
+      state.bracket = Boolean(msg.bracket);
       if (
         state.hub.activeGameId === 'golf' &&
         msg.phase === 'aiming' &&
@@ -1361,7 +1362,6 @@ function updateDynamicHud(): void {
   const simpleHud: Partial<Record<MinigameId, [string?, string?, string?]>> = {
     clayshooting: [`R${state.frame || 1}/3`, `${state.roll} shell${state.roll === 1 ? '' : 's'}`, `${state.totalScore}`],
     cornhole: [`R${state.frame || 1}/3`, `${state.roll} bag${state.roll === 1 ? '' : 's'}`, `${state.totalScore}`],
-    dogfight: [undefined, undefined, `${state.totalScore}/3`],
     chefflip: [`${state.frame}`, `x${state.roll}`, `${state.totalScore}`],
     rafting: [`#${state.frame || 1}`, `${state.roll}G`, `${state.totalScore}m`],
     sumo: [`R${state.frame || 1}/3`, `${state.roll}W`, `${state.totalScore} KO`],
@@ -1390,6 +1390,7 @@ function updateDynamicHud(): void {
   }
   if (g === 'tennis') { if (state.turnPhase === 'picking') { updatePointerCursorDom(); return; } setTxt('stat-score', `${state.totalScore}/2`); setTxt('stat-roll', `x${state.frame}`); setTxt('callout-text', state.callout); return; }
   const setStats = (f?: string, r?: string, s?: string) => { if (f) setTxt('stat-frame', f); if (r) setTxt('stat-roll', r); if (s) setTxt('stat-score', s); };
+  if (g === 'dogfight') { setStats(undefined, undefined, `${state.totalScore}/3`); setBracketPad('df-pad', 'HOLD TO FIRE', 'Tilt or drag'); return; }
   if (g === 'airhockey') { setStats(undefined, undefined, `${state.totalScore}/7`); setBracketPad('airhockey-pad', 'MOVE MALLET', 'Drag or tilt'); return; }
   if (g === 'shuffleboard') { setStats(`Rd ${state.frame || 1}/2`, `${state.roll}`, `${state.totalScore}`); setTurnPad('shuffle-pad', 'SLIDE PUCK', 'Drag & lift', undefined, undefined, 'DECK DONE!'); return; }
   if (g === 'pingpong') { setStats(`x${state.frame}`, undefined, `${state.totalScore}/11`); setBracketPad('pingpong-pad', (state.inputMode === 'imu' ? state.holding : state.ppPowerMode) ? 'POWER SWING' : 'MOVE & SWIPE', 'Hold+swing for Spin/Smash'); return; }
@@ -1701,8 +1702,7 @@ function render(): void {
   }
 
   if (g === 'dogfight') {
-    const br = state.callout.includes('BRACKET') && state.hub.isHost;
-    const p = mountSport(root, topbarHtml, [['Balloons', 'stat-score', `${state.totalScore}/3`]], 'df-pad', '✈️', br ? 'START' : 'HOLD TO FIRE', state.inputMode === 'imu' ? 'Tilt • Hold' : 'Drag • Hold', () => dogfightEngine.recenter());
+    const p = mountSport(root, topbarHtml, [['Balloons', 'stat-score', `${state.totalScore}/3`]], 'df-pad', '✈️', 'HOLD TO FIRE', state.inputMode === 'imu' ? 'Tilt • Hold' : 'Drag • Hold', () => dogfightEngine.recenter());
     if (p) {
       let dr = false;
       const sendDf = (e: PointerEvent) => {
@@ -1713,7 +1713,7 @@ function render(): void {
       const stop = () => { if (!dr) return; dr = state.holding = false; sendC({ type: 'DOGFIGHT_FIRE', firing: false }); };
       p.onpointerdown = (e) => {
         e.preventDefault(); haptics.unlock();
-        if (br) { sendUi('START_GAME'); return; }
+        if (state.bracket) { if (state.hub.isHost) sendUi('START_GAME'); return; }
         p.setPointerCapture(e.pointerId); state.holding = dr = true;
         sendC({ type: 'DOGFIGHT_FIRE', firing: true });
         if (state.inputMode === 'touch') sendDf(e);
@@ -1810,7 +1810,7 @@ function render(): void {
     if (p) {
       let dr = false;
       const push = (e: PointerEvent) => { const [x, y] = padNorm(p, e); const o = airhockeyEngine.setManualPosition(x, -y); if (state.canThrow) sendPoseThrottle(20, o.normX, 0, o.normY); };
-      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) { sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); dr = true; if (state.inputMode === 'touch') push(e); };
+      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.bracket && state.hub.isHost) { sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); dr = true; if (state.inputMode === 'touch') push(e); };
       p.onpointermove = (e) => { if (dr && state.inputMode === 'touch') push(e); };
       p.onpointerup = p.onpointercancel = () => { dr = false; };
     }
@@ -1877,7 +1877,7 @@ function render(): void {
       p.onpointerdown = (e) => {
         e.preventDefault(); haptics.unlock();
         if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; }
-        if (state.callout.includes('TOURNAMENT BRACKET')) { if (state.hub.isHost) sendUi('START_GAME'); return; }
+        if (state.bracket) { if (state.hub.isHost) sendUi('START_GAME'); return; }
         p.setPointerCapture(e.pointerId);
         if (state.inputMode === 'imu') { state.holding = true; haptics.trigger('hold'); updateDynamicHud(); return; }
         dn = true; sx = e.clientX; sy = e.clientY; lx = clamp(padNorm(p, e)[0], -0.95, 0.95); sendPose(lx, 0, state.ppPowerMode);
@@ -1913,7 +1913,7 @@ function render(): void {
     }
     if (p) {
       let sx = 0, sy = 0, dn = false;
-      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; } if (state.callout.includes('TOURNAMENT BRACKET')) { if (state.hub.isHost) sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); if (state.inputMode === 'imu') state.holding = true; else { dn = true; sx = e.clientX; sy = e.clientY; } };
+      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; } if (state.bracket) { if (state.hub.isHost) sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); if (state.inputMode === 'imu') state.holding = true; else { dn = true; sx = e.clientX; sy = e.clientY; } };
       p.onpointerup = (e) => { if (state.inputMode === 'imu') { state.holding = false; return; } if (!dn) return; dn = false; const dx = e.clientX - sx, dy = sy - e.clientY; haptics.trigger('release'); sendBox({ kind: dy > 28 ? 'uppercut' : dx > 22 ? 'hook_right' : 'jab_left', power: 0.92, source: 'touch', clientTimestampMs: nowMs() }); };
       p.onpointercancel = () => { dn = state.holding = false; };
     }
@@ -1979,7 +1979,7 @@ function render(): void {
       p.onpointerdown = (e) => {
         e.preventDefault(); haptics.unlock();
         if (state.turnPhase === 'game_over') { activeTouchGuardAngle = null; sendUi('RESET_GAME'); return; }
-        if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) { activeTouchGuardAngle = null; sendUi('START_GAME'); return; }
+        if (state.bracket && state.hub.isHost) { activeTouchGuardAngle = null; sendUi('START_GAME'); return; }
         p.setPointerCapture(e.pointerId);
         if (state.inputMode === 'imu') state.holding = true; else { dn = true; sx = lx = e.clientX; sy = ly = e.clientY; }
         updateDynamicHud();

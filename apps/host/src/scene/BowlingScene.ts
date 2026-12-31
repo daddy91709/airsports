@@ -232,7 +232,7 @@ function createPinsetterTableGeometry(): THREE.BufferGeometry {
 
 /**
  * High-performance 60fps stylized Three.js Bowling Renderer.
- * Features all 8 cute low-poly food characters with stylized black limbs & expressive eyes,
+ * Features all 12 cute low-poly food characters with stylized black limbs & expressive eyes,
  * themed player bowling balls, 5-lane real bowling alley with live simulated neighbor games,
  * ambient food NPCs, and < 35 draw calls.
  */

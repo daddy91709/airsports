@@ -592,6 +592,8 @@ export type CtrlMessage =
       distanceToCupM?: number;
       moneyRackIndex?: number;
       isMoneyBall?: boolean;
+      /** A tournament bracket is on the TV; the party host can start the next match. */
+      bracket?: boolean;
     }
   | {
       type: 'HAPTIC';

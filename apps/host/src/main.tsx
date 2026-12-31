@@ -1127,31 +1127,20 @@ async function bootstrap(): Promise<void> {
     return bowlingReady && playerId === game.getSnapshot().activePlayerId;
   };
 
+  /** The party host, or whoever is alone in the room. */
+  const canLeadParty = (playerId: string): boolean =>
+    playerId === hudState.partyHostId || hudState.connectedPlayers.length <= 1;
+
+  const isBracketOnScreen = (): boolean => {
+    if (!isSportPhysicsReady(hudState.activeGameId)) return false;
+    const { phase } = sportModules[hudState.activeGameId].getSnapshot();
+    return phase === 'bracket_intro' || phase === 'bracket_between';
+  };
+
   const sendHapticToActive = (pattern: 'pin_hit' | 'strike' | 'spare' | 'gutter') => {
-    const activeId =
-      hudState.activeGameId === 'darts'
-        ? dartsGame.getSnapshot().activePlayerId
-        : hudState.activeGameId === 'golf'
-          ? golfReady
-            ? golfGame.getSnapshot().activePlayerId
-            : ''
-          : hudState.activeGameId === 'archery'
-            ? archeryGame.getSnapshot().activePlayerId
-            : hudState.activeGameId === 'basketball'
-              ? basketballGame.getSnapshot().activePlayerId
-              : hudState.activeGameId === 'baseball'
-                ? baseballGame.getSnapshot().activePlayerId
-                : hudState.activeGameId === 'curling'
-                  ? curlingGame.getSnapshot().activePlayerId
-                  : hudState.activeGameId === 'frisbee'
-                    ? frisbeeGame.getSnapshot().activePlayerId
-                    : hudState.activeGameId === 'shuffleboard'
-                      ? shuffleboardGame.getSnapshot().activePlayerId
-                      : hudState.activeGameId === 'cornhole'
-                        ? cornholeGame.getSnapshot().activePlayerId
-                        : bowlingReady
-                        ? game.getSnapshot().activePlayerId
-                        : '';
+    if (!isSportPhysicsReady(hudState.activeGameId)) return;
+    const snap = sportModules[hudState.activeGameId].getSnapshot();
+    const activeId = 'activePlayerId' in snap ? snap.activePlayerId : '';
     if (hudState.connectedPlayers.some((p) => p.playerId === activeId && p.connected)) {
       transport.sendCtrlToPeer(activeId, { type: 'HAPTIC', v: PROTOCOL_VERSION, pattern });
     } else {
@@ -1212,7 +1201,8 @@ async function bootstrap(): Promise<void> {
               ? 'resetting'
               : 'aiming',
       totalScore: me.balloons,
-      lastCallout: dfSnap.lastCallout ?? undefined,
+      lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (dfSnap.lastCallout ?? undefined),
+      bracket: isBracket,
     });
   };
 
@@ -1356,6 +1346,7 @@ async function bootstrap(): Promise<void> {
               : 'resetting',
       totalScore: me.score,
       lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (ahSnap.lastCallout ?? undefined),
+      bracket: isBracket,
     });
   };
 
@@ -1450,6 +1441,7 @@ async function bootstrap(): Promise<void> {
               : 'resetting',
       totalScore: me.score,
       lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (ppSnap.lastCallout ?? undefined),
+      bracket: isBracket,
     });
   };
 
@@ -1478,6 +1470,7 @@ async function bootstrap(): Promise<void> {
               : 'resetting',
       totalScore: me.hp,
       lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (bxSnap.lastCallout ?? undefined),
+      bracket: isBracket,
     });
   };
 
@@ -1597,6 +1590,7 @@ async function bootstrap(): Promise<void> {
       phase: mappedPhase,
       totalScore: me.roundsWon,
       lastCallout: isBracket ? 'TOURNAMENT BRACKET — WATCH TV!' : (cSnap.lastCallout ?? undefined),
+      bracket: isBracket,
     });
   };
 
@@ -2502,9 +2496,8 @@ async function bootstrap(): Promise<void> {
     onCtrlMessage: (playerId, msg) => {
       if (msg.type === 'CALIBRATED') {
         pushHubStateToPeer(playerId);
-        if (bowlingReady) {
-          pushTurnStateToPeer(playerId, game.getSnapshot());
-        }
+        lastTurnBroadcastKey = '';
+        broadcastActiveTurnState();
         hudDirty = true;
       } else if (msg.type === 'HUB_CLICK') {
         if (
@@ -2731,7 +2724,7 @@ async function bootstrap(): Promise<void> {
         hudDirty = true;
       } else if (msg.type === 'TENNIS_START_MATCH') {
         if (hudState.mode !== 'game' || hudState.activeGameId !== 'tennis') return;
-        if (playerId !== hudState.partyHostId && hudState.connectedPlayers.length > 1) return;
+        if (!canLeadParty(playerId)) return;
         audio.unlock();
         tennisGame.applyInput({ type: 'START_MATCH' });
         hudDirty = true;
@@ -2782,7 +2775,7 @@ async function bootstrap(): Promise<void> {
         hudDirty = true;
       } else if (msg.type === 'UI_ACTION') {
         if (msg.action === 'OPEN_HUB') {
-          if (playerId === hudState.partyHostId || hudState.connectedPlayers.length <= 1) {
+          if (canLeadParty(playerId)) {
             enterHub();
           }
         } else if (msg.action === 'START_FROM_BRIEFING') {
@@ -2798,7 +2791,7 @@ async function bootstrap(): Promise<void> {
         } else if (msg.action === 'HUB_NEXT_PAGE') {
           flipHubPage(1);
         } else if (msg.action === 'NUDGE_LEFT' || msg.action === 'NUDGE_RIGHT') {
-          if (hudState.mode !== 'game' || !bowlingReady || !isActiveController(playerId)) return;
+          if (hudState.mode !== 'game' || hudState.activeGameId !== 'bowling' || !bowlingReady || !isActiveController(playerId)) return;
           const snap = game.getSnapshot();
           if (typeof msg.value === 'number' && Number.isFinite(msg.value)) {
             game.applyInput({
@@ -2873,38 +2866,14 @@ async function bootstrap(): Promise<void> {
             launchGame(hudState.activeGameId);
           } else if (hudState.mode === 'briefing' && playerId === hudState.partyHostId) {
             startActiveGame();
-          } else if (hudState.mode === 'game' && hudState.activeGameId === 'chambara') {
-            const cPhase = chambaraGame.getSnapshot().phase;
-            if (cPhase === 'bracket_intro' || cPhase === 'bracket_between') {
-              chambaraGame.applyInput({ type: 'ADVANCE_BRACKET' });
-              hudDirty = true;
-            }
-          } else if (hudState.mode === 'game' && hudState.activeGameId === 'pingpong') {
-            const ppPhase = pingpongGame.getSnapshot().phase;
-            if (ppPhase === 'bracket_intro' || ppPhase === 'bracket_between') {
-              pingpongGame.applyInput({ type: 'ADVANCE_BRACKET' });
-              hudDirty = true;
-            }
-          } else if (hudState.mode === 'game' && hudState.activeGameId === 'boxing') {
-            const bxPhase = boxingGame.getSnapshot().phase;
-            if (bxPhase === 'bracket_intro' || bxPhase === 'bracket_between') {
-              boxingGame.applyInput({ type: 'ADVANCE_BRACKET' });
-              hudDirty = true;
-            }
-          } else if (hudState.mode === 'game' && hudState.activeGameId === 'airhockey') {
-            const ahPhase = airhockeyGame.getSnapshot().phase;
-            if (ahPhase === 'bracket_intro' || ahPhase === 'bracket_between') {
-              airhockeyGame.applyInput({ type: 'ADVANCE_BRACKET' });
-              hudDirty = true;
-            }
-          } else if (hudState.mode === 'game' && hudState.activeGameId === 'dogfight') {
-            const dfPhase = dogfightGame.getSnapshot().phase;
-            if (dfPhase === 'bracket_intro' || dfPhase === 'bracket_between') {
-              dogfightGame.applyInput({ type: 'ADVANCE_BRACKET' });
-              hudDirty = true;
-            }
+          } else if (hudState.mode === 'game' && isBracketOnScreen()) {
+            if (!canLeadParty(playerId)) return;
+            (sportModules[hudState.activeGameId] as { applyInput(input: { type: 'ADVANCE_BRACKET' }): void }).applyInput({
+              type: 'ADVANCE_BRACKET',
+            });
+            hudDirty = true;
           } else if (hudState.mode === 'game' && hudState.activeGameId === 'tennis') {
-            if (tennisGame.getSnapshot().phase === 'pick_slots') {
+            if (tennisGame.getSnapshot().phase === 'pick_slots' && canLeadParty(playerId)) {
               tennisGame.applyInput({ type: 'START_MATCH' });
               hudDirty = true;
             }
@@ -3900,7 +3869,7 @@ async function bootstrap(): Promise<void> {
           .join(';');
       }
       broadcastActiveTurnState();
-      const liveSig = `ten|${hudState.mode}|${tSnap.phase}|${tSnap.teamGames.join(',')}|${tSnap.teamPointLabels.join(',')}|${tSnap.pickAssignments.join(',')}|${Object.entries(tSnap.hoveredSlots).map(([k, v]) => `${k}:${v}`).join(',')}|${slotPosSig}|${tSnap.lastCallout ?? ''}|${tSnap.winnerTeam ?? ''}`;
+      const liveSig = `ten|${hudState.mode}|${tSnap.phase}|${tSnap.teamGames.join(',')}|${tSnap.teamPointLabels.join(',')}|${tSnap.pickAssignments.map((slot) => slot?.playerId ?? '').join(',')}|${Object.entries(tSnap.hoveredSlots).map(([k, v]) => `${k}:${v}`).join(',')}|${slotPosSig}|${tSnap.lastCallout ?? ''}|${tSnap.winnerTeam ?? ''}`;
       renderGameHudIfNeeded(
         dt,
         tennisScene.getTelemetry(),
@@ -4010,10 +3979,8 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  // Expose debug hook for automated Playwright E2E verification
-  // Keep global broadcast helper accessible for Bowling flow
-  void broadcastTurnState;
-  (window as unknown as Record<string, unknown>)['__AIRSPORTS_DEBUG__'] = {
+  // Hook for the Playwright E2E tests, which run on the production build with `?debug=1`
+  const debugHook = {
     getMode: () => hudState.mode,
     enterHub: () => enterHub(),
     returnToHub: () => abandonToHub(),
@@ -4371,6 +4338,9 @@ async function bootstrap(): Promise<void> {
       }
     },
   };
+  if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('debug')) {
+    (window as unknown as Record<string, unknown>)['__AIRSPORTS_DEBUG__'] = debugHook;
+  }
 
   // In ?autostart=1 mode, eagerly load the requested sport so frame 1 is ready immediately.
   // In default Lobby mode, 0 sport scenes and 0 Rapier3D WASM are loaded until a game is chosen!
