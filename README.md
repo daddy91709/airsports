@@ -131,7 +131,7 @@ npm run dev:https
 
 ```bash
 npm run typecheck       # Strict TypeScript check across all 6 workspaces
-npm test                # Vitest suite (27 files, 150 tests)
+npm test                # Vitest suite (31 files, 186 tests)
 npm run build           # Production build of all packages and apps
 npm run assets:validate # GLB size, triangle, COLOR_0 & bounding-box budgets
 npm run check:rules     # Project rules (naming, blur, lazy imports, controller < 45 KB)

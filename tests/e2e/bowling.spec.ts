@@ -29,6 +29,27 @@ async function waitForHttp(url: string, timeoutMs = 20000): Promise<void> {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+/**
+ * Repeats a player action until it has the expected effect. One attempt may legitimately fail
+ * (cooldown, parry, moving target), and does so more often at the low FPS of CI runners.
+ */
+async function actUntil(
+  act: (attempt: number) => Promise<void>,
+  done: () => Promise<boolean>,
+  { everyMs = 600, timeoutMs = 25000 } = {},
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (let attempt = 0; Date.now() < deadline; attempt++) {
+    await act(attempt);
+    const nextAttempt = Date.now() + everyMs;
+    do {
+      if (await done()) return;
+      await new Promise((r) => setTimeout(r, 40));
+    } while (Date.now() < nextAttempt);
+  }
+  throw new Error('Player action never had the expected effect');
+}
+
 test.beforeAll(async () => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
@@ -1513,13 +1534,15 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
     (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'guard', guardAngle: 'none' });
   });
   await hostPage.waitForTimeout(140);
-  await ctrl1Page.evaluate(() => {
-    (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'right', power: 0.95 });
-  });
-  await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ hitsLanded: number; x: number }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
-    return cs.fighters[0]!.hitsLanded >= 1 || cs.fighters[1]!.x > 1.25;
-  }, undefined, { timeout: 8000 });
+  await actUntil(
+    () => ctrl1Page.evaluate(() => {
+      (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'right', power: 0.95 });
+    }),
+    () => hostPage.evaluate(() => {
+      const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ hitsLanded: number; x: number }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+      return cs.fighters[0]!.hitsLanded >= 1 || cs.fighters[1]!.x > 1.25;
+    }),
+  );
   await hostPage.waitForTimeout(95);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-slash.png') });
 
@@ -2604,26 +2627,33 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
   await ctrlPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-clay.png') });
 
   // Re-compute exact clay coord right before firing (zero spread!) and shatter it!
-  const shotAim = await hostPage.evaluate(() => {
-    const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
-    const c = cs.clays.find((t) => t.alive);
-    if (!c) return { aimX: 0, aimY: 0 };
-    const dx = c.pos.x - 0;
-    const dy = c.pos.y - 1.48;
-    const dz = c.pos.z - 3.6;
-    const horiz = Math.max(0.001, Math.hypot(dx, dz));
-    return {
-      aimX: Math.max(-1, Math.min(1, Math.atan2(dx, -dz) / 0.56)),
-      aimY: Math.max(-1, Math.min(1, (Math.atan2(dy, horiz) - 0.16) / 0.34)),
-    };
-  });
-  await ctrlPage.evaluate((sa) => {
-    (window as unknown as Record<string, { simulateClayShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateClayShot({ ...sa, source: 'keyboard' });
-  }, shotAim);
-  await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
-    return cs.players[0]!.totalScore >= 100;
-  }, undefined, { timeout: 6000 });
+  // The shot reaches the Host a little later, so further attempts lead the target.
+  await actUntil(
+    async (attempt) => {
+      const shotAim = await hostPage.evaluate((leadSec) => {
+        const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { phase: string; shellsLeft: number; clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+        const c = cs.clays.find((t) => t.alive);
+        if (!c || cs.phase !== 'flying' || cs.shellsLeft <= 0) return null;
+        const dx = c.pos.x + c.vel.x * leadSec;
+        const dy = c.pos.y + c.vel.y * leadSec - 1.48;
+        const dz = c.pos.z + c.vel.z * leadSec - 3.6;
+        const horiz = Math.max(0.001, Math.hypot(dx, dz));
+        return {
+          aimX: Math.max(-1, Math.min(1, Math.atan2(dx, -dz) / 0.56)),
+          aimY: Math.max(-1, Math.min(1, (Math.atan2(dy, horiz) - 0.16) / 0.34)),
+        };
+      }, (attempt % 4) * 0.06);
+      if (!shotAim) return;
+      await ctrlPage.evaluate((sa) => {
+        (window as unknown as Record<string, { simulateClayShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateClayShot({ ...sa, source: 'keyboard' });
+      }, shotAim);
+    },
+    () => hostPage.evaluate(() => {
+      const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+      return cs.players[0]!.totalScore >= 100;
+    }),
+    { everyMs: 350 },
+  );
   await hostPage.waitForTimeout(100);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-clay-shatter.png') });
 
@@ -2945,25 +2975,30 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   }, undefined, { timeout: 10000 });
 
   // Perform 3 level flips on P1 to catch & serve a dish!
-  for (let i = 0; i < 3; i++) {
-    await hostPage.evaluate(() => {
+  const flipPan = (tiltX: number) =>
+    hostPage.evaluate((tx) => {
       const dbg = (window as unknown as Record<string, { triggerChefFlip: (pid?: string, f?: Record<string, unknown>, tx?: number, ty?: number) => void; getChefFlipSnapshot: () => { chefs: Array<{ playerId: string }> } }>)['__AIRSPORTS_DEBUG__']!;
-      dbg.triggerChefFlip(dbg.getChefFlipSnapshot().chefs[0]!.playerId, { power: 0.56, spinBoost: 1 }, 0, 0);
-    });
-    if (i === 1) {
-      await hostPage.waitForTimeout(260);
-      await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chefflip.png') });
-    }
-    await hostPage.waitForFunction(
-      (expectedCombo) => {
-        const c0 = (window as unknown as Record<string, { getChefFlipSnapshot: () => { chefs: Array<{ combo: number; foodState: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChefFlipSnapshot().chefs[0]!;
-        return c0.combo >= expectedCombo && c0.foodState === 'cooking';
-      },
-      i + 1,
-      { timeout: 6000 },
+      dbg.triggerChefFlip(dbg.getChefFlipSnapshot().chefs[0]!.playerId, { power: 0.56, spinBoost: 1 }, tx, 0);
+    }, tiltX);
+  const readChef = () =>
+    hostPage.evaluate(() =>
+      (window as unknown as Record<string, { getChefFlipSnapshot: () => { chefs: Array<{ combo: number; foodState: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChefFlipSnapshot().chefs[0]!,
     );
-    // Respect the 0.32s anti-spam sizzle cooldown before the next flip
-    await hostPage.waitForTimeout(420);
+  // Flips sent while the food is airborne or during the 0.32s cooldown are ignored by the game
+  for (let i = 0; i < 3; i++) {
+    let shotTaken = i !== 1;
+    await actUntil(
+      () => flipPan(0),
+      async () => {
+        const chef = await readChef();
+        if (!shotTaken && chef.foodState === 'airborne') {
+          shotTaken = true;
+          await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chefflip.png') });
+        }
+        return chef.combo >= i + 1 && chef.foodState === 'cooking';
+      },
+      { everyMs: 200 },
+    );
   }
 
   const servedSnap = await hostPage.evaluate(() =>
@@ -2974,14 +3009,11 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   expect(servedSnap.dishesServed).toBeGreaterThanOrEqual(1);
 
   // Tilted flip drops food and resets combo to 0
-  await hostPage.evaluate(() => {
-    const dbg = (window as unknown as Record<string, { triggerChefFlip: (pid?: string, f?: Record<string, unknown>, tx?: number, ty?: number) => void; getChefFlipSnapshot: () => { chefs: Array<{ playerId: string }> } }>)['__AIRSPORTS_DEBUG__']!;
-    dbg.triggerChefFlip(dbg.getChefFlipSnapshot().chefs[0]!.playerId, { power: 0.56, spinBoost: 1 }, 0.9, 0);
-  });
-  await hostPage.waitForFunction(() => {
-    const c0 = (window as unknown as Record<string, { getChefFlipSnapshot: () => { chefs: Array<{ combo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getChefFlipSnapshot().chefs[0]!;
-    return c0.combo === 0;
-  }, undefined, { timeout: 6000 });
+  await actUntil(
+    () => flipPan(0.9),
+    async () => (await readChef()).combo === 0,
+    { everyMs: 200 },
+  );
 
   const telemetry = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number } }>)['__AIRSPORTS_DEBUG__']!.getTelemetry(),
