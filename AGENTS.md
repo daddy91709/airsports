@@ -138,5 +138,5 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   npm test
   npm run assets:validate
   npm run check:rules      # no "wii", no backdrop-blur, no static scene/Rapier imports, controller < 45 KB gz
-  npx playwright test                              # 32/32 E2E, < 35 DC, 0 errors (open the host with ?debug=1)
+  npx playwright test                              # 33/33 E2E, < 35 DC, 0 errors (open the host with ?debug=1)
   ```

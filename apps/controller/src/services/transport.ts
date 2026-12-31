@@ -32,6 +32,8 @@ export interface ControllerTransportCallbacks {
   onDisconnect: (reason: string, final?: boolean) => void;
 }
 
+export const REPLACED_MESSAGE = 'Playing in another tab. Join to play here.';
+
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -128,7 +130,7 @@ export class ControllerTransport {
         this.ws = null;
         if (ev.code === WS_CLOSE_REPLACED) {
           this.disconnect();
-          this.cb.onDisconnect('Playing in another tab. Join to play here.', true);
+          this.cb.onDisconnect(REPLACED_MESSAGE, true);
           return;
         }
         // The P2P link is healthy: keep playing and rejoin signaling in the background

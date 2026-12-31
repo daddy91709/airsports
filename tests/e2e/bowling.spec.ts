@@ -3466,6 +3466,7 @@ test('Sessions: TV and phone reloads resume the party, a second window or tab ta
   const secondTab = await phoneContext.newPage();
   await secondTab.goto(phone.url());
   await secondTab.click('#connect-touch-btn');
+  await expect.poll(async () => phoneState(secondTab), { timeout: 15000 }).toMatchObject({ screen: 'play', playerId });
   await expect.poll(async () => (await phoneState(phone)).screen, { timeout: 15000 }).toBe('join');
   await expect(phone.getByText('Playing in another tab')).toBeVisible();
   await phone.waitForTimeout(4000);
@@ -3486,4 +3487,50 @@ test('Sessions: TV and phone reloads resume the party, a second window or tab ta
   expect(errors).toEqual([]);
   await phoneContext.close();
   await hostContext.close();
+});
+
+test('Sessions: a tab that was reconnecting does not take the seat back from a newer tab', async ({ browser }) => {
+  type Phone = {
+    getState: () => { screen: string; playerId: string; roomCode: string };
+    forceDisconnect: () => void;
+  };
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const onPhone = <T,>(page: Page, fn: (c: Phone) => T) =>
+    page.evaluate(`(${fn.toString()})(window.__AIRSPORTS_CONTROLLER__)`) as Promise<T>;
+
+  // A bare socket stands in for the TV: rendering it would slow the tabs past the reconnect delay
+  const tvPage = await context.newPage();
+  await tvPage.goto(`http://127.0.0.1:${CONTROLLER_PORT}/`);
+  const roomCode = await tvPage.evaluate(
+    (url) =>
+      new Promise<string>((resolve) => {
+        const ws = new WebSocket(url);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'CREATE_ROOM', v: 1 }));
+        ws.onmessage = (e) => {
+          const msg = JSON.parse(String(e.data));
+          if (msg.type === 'ROOM_CREATED') resolve(msg.roomCode);
+        };
+      }),
+    sigUrl,
+  );
+
+  const openTab = async () => {
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${CONTROLLER_PORT}/?room=${roomCode}&sig=${encodeURIComponent(sigUrl)}`);
+    return page;
+  };
+  const older = await openTab();
+  const newer = await openTab();
+  await older.click('#connect-touch-btn');
+  await expect.poll(() => onPhone(older, (c) => c.getState().screen)).toBe('play');
+  const playerId = await onPhone(older, (c) => c.getState().playerId);
+
+  await onPhone(older, (c) => c.forceDisconnect());
+  await newer.evaluate(() => document.getElementById('connect-touch-btn')!.click());
+
+  await expect(older.getByText('Playing in another tab')).toBeVisible();
+  await newer.waitForTimeout(1500);
+  expect(await onPhone(newer, (c) => c.getState())).toMatchObject({ screen: 'play', playerId });
+  await context.close();
 });

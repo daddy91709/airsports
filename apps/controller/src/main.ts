@@ -113,7 +113,7 @@ import {
   saveUserPreferences,
 } from './services/preferences.js';
 import { WakeLockService } from './services/wakelock.js';
-import { ControllerTransport } from './services/transport.js';
+import { ControllerTransport, REPLACED_MESSAGE } from './services/transport.js';
 import { CharacterPreview3D } from './services/characterPreview3d.js';
 
 interface DeviceMotionConstructorWithPermission {
@@ -325,7 +325,11 @@ function sendC(msg: Record<string, unknown>): void {
 function sendUi(action: UiActionKind, value?: number): void {
   sendC({ type: 'UI_ACTION', action, ...(value !== undefined ? { value } : {}) });
 }
+// The tab that connected last owns the seat; older ones must not take it back by themselves
+const TAB_KEY = 'airsports_tab';
+const tabId = String(Math.random());
 function connectTransport(): void {
+  try { localStorage.setItem(TAB_KEY, tabId); } catch {}
   transport.connect(state.signalingUrl, state.roomCode, state.playerName, guestId, state.characterId, state.themeColor);
 }
 function sendPoseThrottle(
@@ -676,6 +680,10 @@ function saveActiveRoom(on: boolean): void {
   } catch {}
 }
 
+function replacedByOtherTab(): boolean {
+  try { return (localStorage.getItem(TAB_KEY) ?? tabId) !== tabId; } catch { return false; }
+}
+
 function leaveSession(message = ''): void {
   sessionActive = false;
   stopAutoReconnect();
@@ -714,6 +722,7 @@ function scheduleAutoReconnect(): void {
   autoReconnectTimer = window.setTimeout(() => {
     autoReconnectTimer = null;
     if (!sessionActive || state.screen !== 'play' || transport.isSocketOpen()) return;
+    if (replacedByOtherTab()) { leaveSession(REPLACED_MESSAGE); return; }
     connectTransport();
   }, delayMs);
 }

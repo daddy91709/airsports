@@ -135,5 +135,5 @@ npm test                # Vitest suite (31 files, 190 tests)
 npm run build           # Production build of all packages and apps
 npm run assets:validate # GLB size, triangle, COLOR_0 & bounding-box budgets
 npm run check:rules     # Project rules (naming, blur, lazy imports, controller < 45 KB)
-npm run test:e2e        # Playwright E2E suite (32 tests, 0 errors, <35 DC, <45 KB controller)
+npm run test:e2e        # Playwright E2E suite (33 tests, 0 errors, <35 DC, <45 KB controller)
 ```
