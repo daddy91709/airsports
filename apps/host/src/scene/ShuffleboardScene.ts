@@ -52,6 +52,7 @@ export class ShuffleboardScene {
   private aimPositions: Float32Array;
 
   private foodMat: THREE.MeshStandardMaterial;
+  private heroFoodMat: THREE.MeshStandardMaterial;
   private heroBodyMesh: THREE.Mesh;
   private heroCrownMesh: THREE.Mesh;
   private activeHeroCharId: CharacterId = 'pizza';
@@ -67,9 +68,11 @@ export class ShuffleboardScene {
 
   private clock = 0;
   private cheerTimer = 0;
-  private camCurrentLook = new THREE.Vector3(0, 0.85, -3.5);
-  private camTargetPos = new THREE.Vector3(0, 2.55, 7.85);
-  private camTargetLook = new THREE.Vector3(0, 0.85, -3.5);
+  private prevPhase: ShuffleboardSnapshot['phase'] = 'aiming';
+  private pushAnimTimer = 0;
+  private camCurrentLook = new THREE.Vector3(0, 0.95, -2.6);
+  private camTargetPos = new THREE.Vector3(0, 2.45, 9.15);
+  private camTargetLook = new THREE.Vector3(0, 0.95, -2.6);
 
   private lastDrawCalls = 0;
   private lastTriangles = 0;
@@ -136,7 +139,14 @@ export class ShuffleboardScene {
     this.scene.add(this.aimLine);
 
     this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.foodMat);
+    this.heroFoodMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.44,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.76,
+    });
+    this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroFoodMat);
     this.scene.add(this.heroBodyMesh);
 
     this.heroCrownMesh = new THREE.Mesh(
@@ -193,7 +203,7 @@ export class ShuffleboardScene {
     this.camera.updateProjectionMatrix();
   }
 
-  private writeShared(slot: number, pose: CharacterFrameOutput): void {
+  private writeShared(slot: number, pose: CharacterFrameOutput, hideEyes = false): void {
     const lb = slot * 8;
     for (let i = 0; i < 8; i++) {
       const s = pose.segments[i]!;
@@ -207,15 +217,28 @@ export class ShuffleboardScene {
       this.sharedExtremities.setMatrixAt(eb + i, this.tmpMat);
     }
     const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.sharedEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    if (hideEyes) {
+      this.tmpMat.makeScale(0, 0, 0);
+      this.sharedEyes.setMatrixAt(yb, this.tmpMat);
+      this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    } else {
+      this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
+      this.sharedEyes.setMatrixAt(yb, this.tmpMat);
+      this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
+      this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    }
   }
 
   public update(snap: ShuffleboardSnapshot, dt: number): void {
     this.clock += dt;
     if (this.cheerTimer > 0) this.cheerTimer = Math.max(0, this.cheerTimer - dt);
+    if (this.prevPhase === 'aiming' && snap.phase === 'sliding') {
+      this.pushAnimTimer = 0.65;
+    }
+    this.prevPhase = snap.phase;
+    if (this.pushAnimTimer > 0) {
+      this.pushAnimTimer = Math.max(0, this.pushAnimTimer - dt);
+    }
 
     const active = snap.players[snap.activePlayerIndex];
     const desiredChar = active?.characterId ?? 'pizza';
@@ -247,15 +270,30 @@ export class ShuffleboardScene {
       this.previewMat.color.set(getThemeColorById(active.themeColor).hex);
     }
 
+    const lungeZ =
+      this.pushAnimTimer > 0
+        ? Math.sin(Math.min(1, (1 - this.pushAnimTimer / 0.65) * 1.4) * Math.PI) * 0.38
+        : snap.phase === 'aiming'
+          ? -snap.powerPreview * 0.16
+          : 0;
+    const heroReaction =
+      snap.phase === 'game_over' || (snap.phase === 'round_summary' && this.cheerTimer > 0)
+        ? 'strike'
+        : this.pushAnimTimer > 0
+          ? 'follow_through'
+          : snap.phase === 'sliding'
+            ? 'watching'
+            : 'aiming';
+
     this.poseSolver.solve(
       {
         characterId: this.activeHeroCharId,
-        rootX: -0.45,
-        rootY: 0,
-        rootZ: SHUFFLEBOARD_CONSTANTS.LAUNCH_Z + 0.85,
+        rootX: -0.14,
+        rootY: 0.36,
+        rootZ: SHUFFLEBOARD_CONSTANTS.LAUNCH_Z + 0.92 - lungeZ,
         baseYaw: Math.PI - snap.aimAngleRad,
-        reaction: snap.phase === 'game_over' ? 'strike' : 'curling_slide',
-        reactionTime: this.clock,
+        reaction: heroReaction,
+        reactionTime: this.pushAnimTimer > 0 ? 0.65 - this.pushAnimTimer : this.clock,
         clock: this.clock,
         swingProgress: snap.powerPreview,
         seedOffset: 0,
@@ -265,7 +303,7 @@ export class ShuffleboardScene {
     this.heroBodyMesh.position.copy(this.heroPose.bodyPos);
     this.heroBodyMesh.quaternion.copy(this.heroPose.bodyQuat);
     this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
-    this.writeShared(0, this.heroPose);
+    this.writeShared(0, this.heroPose, true);
 
     const showCrown = Boolean(this.leaderPlayerId && active?.playerId === this.leaderPlayerId);
     this.heroCrownMesh.visible = showCrown;
@@ -324,9 +362,9 @@ export class ShuffleboardScene {
     this.sharedExtremities.instanceMatrix.needsUpdate = true;
     this.sharedEyes.instanceMatrix.needsUpdate = true;
 
-    if (snap.phase === 'aiming') {
-      this.camTargetPos.set(0, 2.55, 7.85);
-      this.camTargetLook.set(0, 0.85, -3.5);
+    if (snap.phase === 'aiming' || (snap.phase === 'sliding' && this.pushAnimTimer > 0.40)) {
+      this.camTargetPos.set(0, 2.45, 9.15);
+      this.camTargetLook.set(0, 0.95, -2.6);
     } else if (snap.phase === 'sliding' && activePuck) {
       this.camTargetPos.set(0.95, 2.75, Math.max(-1.6, activePuck.z + 3.6));
       this.camTargetLook.set(0, 0.85, Math.min(activePuck.z - 1.5, -4.4));
@@ -362,6 +400,7 @@ export class ShuffleboardScene {
 
   public dispose(): void {
     this.unsubChars();
+    this.heroFoodMat.dispose();
     for (const d of this.envBuild.disposables) d.dispose();
   }
 }

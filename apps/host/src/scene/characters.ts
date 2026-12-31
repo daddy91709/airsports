@@ -239,6 +239,34 @@ const CHARACTER_ANCHORS: Readonly<Record<CharacterId, CharacterAnchorSpec>> = {
     legLength: 0.33,
     crownY: 0.48,
   },
+  toast: {
+    eyeY: 0.30,
+    eyeZ: 0.100,
+    eyeSpacing: 0.088,
+    cheekY: 0.235,
+    cheekX: 0.115,
+    cheekZ: 0.088,
+    shoulderY: 0.23,
+    shoulderX: 0.228,
+    hipY: 0.04,
+    hipX: 0.10,
+    legLength: 0.33,
+    crownY: 0.50,
+  },
+  strawberry: {
+    eyeY: 0.285,
+    eyeZ: 0.228,
+    eyeSpacing: 0.084,
+    cheekY: 0.220,
+    cheekX: 0.112,
+    cheekZ: 0.182,
+    shoulderY: 0.23,
+    shoulderX: 0.216,
+    hipY: 0.05,
+    hipX: 0.082,
+    legLength: 0.33,
+    crownY: 0.52,
+  },
 };
 
 export function getCharacterAnchor(id: CharacterId): CharacterAnchorSpec {
@@ -858,6 +886,30 @@ export function createFoodBodyGeometry(id: CharacterId): THREE.BufferGeometry {
         makeColoredPart(new THREE.CylinderGeometry(0.02, 0.025, 0.12, 8), '#15803d', {
           pos: [0, 0.45, 0],
         }),
+      );
+      break;
+    }
+
+    case 'toast': {
+      parts.push(
+        makeColoredPart(new THREE.BoxGeometry(0.42, 0.42, 0.16), '#b45309', { pos: [0, 0.24, 0] }),
+        makeColoredPart(new THREE.BoxGeometry(0.35, 0.35, 0.175), '#f5deb3', { pos: [0, 0.24, 0] }),
+        makeColoredPart(new THREE.BoxGeometry(0.46, 0.34, 0.04), '#fb7185', { pos: [0, 0.25, 0.008] }),
+        makeColoredPart(new THREE.BoxGeometry(0.44, 0.32, 0.035), '#facc15', {
+          pos: [0, 0.22, -0.008],
+          rot: [0, 0, 0.14],
+        }),
+      );
+      break;
+    }
+
+    case 'strawberry': {
+      parts.push(
+        makeColoredPart(new THREE.ConeGeometry(0.23, 0.44, 14), '#ef4444', {
+          pos: [0, 0.23, 0],
+          rot: [Math.PI, 0, 0],
+        }),
+        makeColoredPart(new THREE.CylinderGeometry(0.14, 0.03, 0.06, 7), '#22c55e', { pos: [0, 0.45, 0] }),
       );
       break;
     }

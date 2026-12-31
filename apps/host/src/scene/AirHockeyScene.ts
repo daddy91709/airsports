@@ -60,6 +60,13 @@ export class AirHockeyScene {
   private trailPositions: Float32Array;
   private trailHistory: THREE.Vector3[] = [];
 
+  private scoreCanvas: HTMLCanvasElement;
+  private scoreCtx: CanvasRenderingContext2D | null;
+  private scoreTex: THREE.CanvasTexture;
+  private scoreBoardMesh: THREE.Mesh;
+  private lastScoreSig = '';
+  private leaderPlayerId: string | null = null;
+
   private sparksPoints: THREE.Points;
   private sparkPositions: Float32Array;
   private sparks: Array<{ x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }> = [];
@@ -210,9 +217,81 @@ export class AirHockeyScene {
     );
     this.sparksPoints.visible = false;
     this.scene.add(this.sparksPoints);
+
+    // 3D Integrated LED Side Scoreboard mounted on left table console
+    this.scoreCanvas = document.createElement('canvas');
+    this.scoreCanvas.width = 256;
+    this.scoreCanvas.height = 512;
+    this.scoreCtx = this.scoreCanvas.getContext('2d');
+    this.scoreTex = new THREE.CanvasTexture(this.scoreCanvas);
+    this.scoreTex.colorSpace = THREE.SRGBColorSpace;
+    this.scoreBoardMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.72, 2.02),
+      new THREE.MeshBasicMaterial({ map: this.scoreTex }),
+    );
+    this.scoreBoardMesh.rotation.x = -Math.PI / 2;
+    this.scoreBoardMesh.position.set(
+      -(AIRHOCKEY_CONSTANTS.TABLE_HALF_W + 0.72),
+      AIRHOCKEY_CONSTANTS.TABLE_Y + 0.106,
+      0,
+    );
+    this.scene.add(this.scoreBoardMesh);
   }
 
-  public setLeaderPlayerId(_id: string | null): void {}
+  private drawSideScoreboard(snap: AirHockeySnapshot): void {
+    const [p0, p1] = snap.players;
+    const c0 = getThemeColorById(p0.themeColor).hex;
+    const c1 = getThemeColorById(p1.themeColor).hex;
+    const sig = `${p0.score}:${p1.score}:${p0.name}:${p1.name}:${c0}:${c1}:${this.leaderPlayerId ?? ''}`;
+    if (sig === this.lastScoreSig || !this.scoreCtx) return;
+    this.lastScoreSig = sig;
+
+    const ctx = this.scoreCtx;
+    const w = 256;
+    const h = 512;
+    ctx.fillStyle = '#070b1a';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle LED scanline grid
+    ctx.fillStyle = 'rgba(148,163,184,0.06)';
+    for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2);
+
+    // Top half: Player 1 (-Z end, pink/rival end)
+    ctx.fillStyle = c1;
+    ctx.fillRect(14, 14, w - 28, 10);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 22px system-ui, sans-serif';
+    const n1 = `${this.leaderPlayerId === p1.playerId ? '★ ' : ''}${p1.name.slice(0, 10)}`;
+    ctx.fillText(n1.toUpperCase(), w / 2, 58);
+    ctx.fillStyle = c1;
+    ctx.font = '900 132px ui-monospace, monospace';
+    ctx.fillText(String(p1.score), w / 2, 186);
+
+    // Center divider & goal target
+    ctx.fillStyle = 'rgba(56,189,248,0.28)';
+    ctx.fillRect(20, h / 2 - 22, w - 40, 44);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = '900 18px system-ui, sans-serif';
+    ctx.fillText('FIRST TO 7', w / 2, h / 2 + 6);
+
+    // Bottom half: Player 0 (+Z end, near end)
+    ctx.fillStyle = c0;
+    ctx.font = '900 132px ui-monospace, monospace';
+    ctx.fillText(String(p0.score), w / 2, h - 98);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 22px system-ui, sans-serif';
+    const n0 = `${this.leaderPlayerId === p0.playerId ? '★ ' : ''}${p0.name.slice(0, 10)}`;
+    ctx.fillText(n0.toUpperCase(), w / 2, h - 42);
+    ctx.fillStyle = c0;
+    ctx.fillRect(14, h - 24, w - 28, 10);
+
+    this.scoreTex.needsUpdate = true;
+  }
+
+  public setLeaderPlayerId(id: string | null): void {
+    this.leaderPlayerId = id;
+  }
 
   public triggerSparks(x: number, z: number, count = 20): void {
     this.sparksActive = true;
@@ -264,6 +343,7 @@ export class AirHockeyScene {
     this.clock += dt;
     if (this.cheerTimer > 0) this.cheerTimer = Math.max(0, this.cheerTimer - dt);
 
+    this.drawSideScoreboard(snap);
     const ty = AIRHOCKEY_CONSTANTS.TABLE_Y;
     for (let idx = 0 as 0 | 1; idx < 2; idx = (idx + 1) as 0 | 1) {
       const p = snap.players[idx]!;
@@ -399,5 +479,8 @@ export class AirHockeyScene {
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
+    this.scoreBoardMesh.geometry.dispose();
+    (this.scoreBoardMesh.material as THREE.Material).dispose();
+    this.scoreTex.dispose();
   }
 }

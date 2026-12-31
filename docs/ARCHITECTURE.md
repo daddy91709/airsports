@@ -1,6 +1,8 @@
 # AirSports Architecture
 
-AirSports is a zero-install, Wii Sports-style party/sports web platform where a Smart TV or desktop browser acts as the **Host** (3D renderer + authoritative physics + audio + TV HUD) and smartphones act as wireless **Motion Controllers** paired via QR code.
+AirSports is a zero-install motion party-sports web platform where a Smart TV or desktop browser acts as the **Host** (3D renderer + authoritative physics + audio + TV HUD) and smartphones act as wireless **Motion Controllers** paired via QR code.
+
+---
 
 ## 1. System Topology
 
@@ -9,86 +11,138 @@ AirSports is a zero-install, Wii Sports-style party/sports web platform where a 
 |  SMARTPHONE CONTROLLER            | <=======================================> +------------------------------------+
 |  apps/controller (<45 KB gz)      |   - `imu` (unordered, maxRetransmits: 0)  |  TV / DESKTOP HOST                 |
 |                                   |   - `ctrl` (ordered, reliable)            |  apps/host (Three.js + Preact)     |
-|  - iOS/Android Sensor Permissions |                                           |                                    |
-|  - @airsports/motion DSP & FSM    |       WSS / WS Signaling + Fallback       |  - @airsports/game-core (Rapier3D) |
-|  - WakeLock & HapticsService      | <----------------> [ apps/signaling ] <--->  - Instanced 60fps Renderer (<35dc)|
-|  - Touch-Swipe Fallback           |      Room codes (4-char), ICE/SDP,        |  - Procedural Web Audio Engine     |
-+-----------------------------------+      automatic 2.5s WS relay fallback     |  - TV Scoreboard & QR Lobby HUD    |
+|  - Raw WebGL2 3D Char Carousel    |                                           |                                    |
+|  - iOS/Android Sensor Permissions |       WSS / WS Signaling + Fallback       |  - 21 Lazy-Loaded Sport Scenes     |
+|  - Fullscreen + Portrait Lock     | <----------------> [ apps/signaling ] <--->  - @airsports/game-core (Rapier3D) |
+|  - iOS Shake-to-Undo Prevention   |      Room codes (4-char), ICE/SDP,        |  - Instanced 60fps Renderer (<35dc)|
+|  - @airsports/motion DSP & FSM    |      non-destructive 2.5s WS fallback     |  - DRS & Fire Stick/Silk Profile   |
+|  - WakeLock & HapticsService      |      (15s late ICE auto-upgrade to P2P)   |  - Procedural Web Audio Engine     |
++-----------------------------------+                                           |  - Silk-safe SVG Hub & Briefings   |
                                                                                 +------------------------------------+
 ```
+
+---
 
 ## 2. Monorepo Layout
 
 | Package / App | Responsibility | Key Dependencies |
 |---|---|---|
-| `packages/protocol` | Wire schemas, room codes, dual-channel message types, `SequenceGuard` for monotonic IMU ordering | Zero runtime deps |
-| `packages/motion` | Cross-platform IMU axis normalization (iOS/Android), 0.6s calibration, EMA + complementary filter, Hold-to-Bowl anti-fumble FSM, throw parameter extraction | `@airsports/protocol` |
-| `packages/game-core` | Headless `SportModule` contract + Rapier3D 120Hz bowling physics + USBC dimensions + piecewise oil/dry hook model + 10-frame scoring | `@dimforge/rapier3d-compat` |
-| `apps/signaling` | Lightweight WebSocket room broker, WebRTC SDP/ICE relay, and transparent WS fallback relay | `ws`, `@airsports/protocol` |
-| `apps/host` | WebGL2-first Three.js 60fps stylized alley renderer, procedural audio, Preact + Tailwind TV HUD & QR lobby, keyboard/mouse debug controls | `three`, `preact`, `qrcode`, `@airsports/game-core`, `@airsports/protocol` |
-| `apps/controller` | Ultra-lightweight (<45 KB gzipped, zero Three.js) mobile web controller with QR auto-join, iOS permission flow, calibration, Hold-to-Bowl, WakeLock, haptics, touch fallback | `@airsports/motion`, `@airsports/protocol` |
-| `assets/pipeline` | Headless Blender (`bpy`) generator script, procedural GLB generator, `gltf-transform` optimizer, and automated geometry/budget validator | `@gltf-transform/core`, `@gltf-transform/functions` |
-| `tests/e2e` | Playwright end-to-end tests verifying 0 console errors, `<35` draw calls, visual screenshots, and Host <-> Controller pairing + throw flow | `@playwright/test` |
+| `packages/protocol` | Wire schemas for **21 sports** & **14 characters**, room codes, dual-channel message types, `SequenceGuard` for monotonic IMU ordering | Zero runtime deps |
+| `packages/motion` | Cross-platform IMU axis normalization (iOS/Android), 0.6s calibration, EMA + complementary filter, sport-specific motion DSP & anti-fumble FSMs | `@airsports/protocol` |
+| `packages/game-core` | Headless `SportModule` contract for all **21 sports**, single-elimination tournament brackets, party leaderboard, lazy Rapier3D 120Hz bowling physics | `@dimforge/rapier3d-compat` (lazy) |
+| `apps/signaling` | Lightweight WebSocket room broker, WebRTC SDP/ICE relay, and transparent WS fallback relay (Render auto-deploy) | `ws`, `@airsports/protocol` |
+| `apps/host` | Shared `WebGLRenderer`, dynamic `sceneRegistry.ts` code-splitting, procedural audio, Preact + Tailwind TV HUD, Silk-safe SVG artwork & 21 custom animated briefings | `three`, `preact`, `qrcode`, `@airsports/game-core`, `@airsports/protocol` |
+| `apps/controller` | Ultra-lightweight (**< 45 KB gzipped**, zero Three.js) mobile controller with raw WebGL2 3D `.glb` turntable, QR auto-join, fullscreen/portrait lock, iOS Shake-to-Undo workaround, WakeLock, haptics, touch fallback | `@airsports/motion`, `@airsports/protocol` |
+| `assets/pipeline` | Headless Blender (`bpy`) generator script for 14 food characters & sport props, `gltf-transform` optimizer, sync into controller `public/characters/`, and automated budget validator | `@gltf-transform/core`, `@gltf-transform/functions` |
+| `tests/e2e` | Playwright E2E suite (**31 tests**) verifying 0 console/page errors, `< 35` draw calls per scene, `< 45 KB` controller budget, pairing, briefings, and visual screenshots | `@playwright/test` |
 
-## 3. Networking & Dual-Channel Transport
+---
+
+## 3. Networking & Low-Latency P2P Resilience
 
 1. **Room Pairing**: Host connects to `apps/signaling` and requests `CREATE_ROOM`, receiving a 4-character unambiguous code (alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`). Host renders a QR code encoding `<controller-origin>/?room=XXXX&sig=<ws-url>`.
-2. **Dual-Channel WebRTC**:
+2. **Dual-Channel WebRTC + 3 STUN Servers**:
+   - Both `HostTransport` and `ControllerTransport` configure **3 STUN servers** (Google ×2 + Cloudflare) for reliable LAN/NAT traversal.
    - **`imu` DataChannel**: `{ ordered: false, maxRetransmits: 0 }`, streaming 30–60Hz live pose/aim packets with strictly monotonic `seq` numbers. `SequenceGuard` drops stale/out-of-order packets so visual aim never jitters backward.
-   - **`ctrl` DataChannel**: `{ ordered: true }`, carrying reliable gameplay/lifecycle events (`CALIBRATED`, `BOWL_RELEASE`, `UI_ACTION`, `TURN_STATE`, `HAPTIC`, `PING`/`PONG`).
-3. **Automatic 2.5s WebSocket Fallback**: Both peers race WebRTC DataChannel open against a 2500ms timer. If NAT/firewall/corporate Wi-Fi prevents P2P ICE completion, both peers transparently route `ctrl` and `imu` payloads over the existing signaling WebSocket (`RELAY_CTRL` / `RELAY_IMU`) with zero user intervention.
-4. **HTTPS for Mobile Sensors**: iOS Safari and Android Chrome restrict `DeviceMotionEvent` / `DeviceOrientationEvent` to secure contexts. `scripts/gen-certs.sh` generates SAN self-signed certificates for `localhost` and the host's LAN IP so `npm run dev:https` runs all three services over HTTPS/WSS.
+   - **`ctrl` DataChannel**: `{ ordered: true }`, carrying reliable gameplay/lifecycle events (`CALIBRATED`, `BOWL_RELEASE`, `HUB_*`, `TURN_STATE`, `HAPTIC`, `PING`/`PONG`).
+3. **Non-Destructive 2.5s WebSocket Fallback**:
+   - Both peers race WebRTC DataChannel open against a 2500ms timer. If ICE stalls on restrictive Wi-Fi, traffic transparently falls back to signaling WS relay (`RELAY_CTRL` / `RELAY_IMU`).
+   - Crucially, **`RTCPeerConnection` stays alive for 15 seconds** after fallback triggers so late ICE completion automatically upgrades the session back to direct low-latency `P2P` (`2–6 ms` over LAN).
+4. **Mid-Match Disconnect & Seamless Rejoin**:
+   - Persistent `guestId` binds returning phones back to their original seat (`P1..P4`), resets the monotonic `SequenceGuard` so fresh IMU frames are accepted immediately, and resyncs turn/hub state.
+5. **Party Voting & Override Rules**:
+   - Clicking an already-voted channel in the Party Hub toggles the vote off; returning to the Hub clears stale votes.
+   - **Host Launch Override priority**: `myVote ?? hoveredGameId ?? lastHoveredGameId ?? 'bowling'` (same server-side order in `HUB_HOST_START`). Once the Party Host casts a vote, **HOST LAUNCH** locks to that voted game; when unvoted, it tracks the pointed card and retains `lastHoveredGameId` so tilting the phone down to tap the button never drops the selection.
+   - Post-game split vote (**Play Again** vs **Main Menu**) with Host override, plus in-game non-host unanimous **Exit Vote** (uncounted match).
+6. **HTTPS for Mobile Sensors**: iOS Safari and Android Chrome require secure contexts for `DeviceMotionEvent` / `DeviceOrientationEvent`. `scripts/gen-certs.sh` generates SAN self-signed certificates for `localhost` and LAN IP so `npm run dev:https` runs all three services over HTTPS/WSS.
 
-## 4. Physics & `SportModule` Extensibility
+---
 
-`packages/game-core` defines a generic `SportModule<TConfig, TInput, TState, TEvent>` interface completely decoupled from Three.js, DOM, and networking:
+## 4. Smart TV / Fire Stick / Amazon Silk Optimizations
 
-- `init(config)` / `reset()`
-- `applyInput(input)`
-- `step(dtSeconds)` (runs internal fixed-timestep accumulator at 120Hz)
-- `getSnapshot()` (immutable renderable snapshot for any view layer)
-- `drainEvents()` (typed gameplay/audio/haptic events such as `PIN_IMPACT`, `BALL_GUTTER`, `FRAME_SCORED`)
+AirSports is specifically engineered to run smoothly on low-end TV browsers (Amazon Fire Stick / Silk, Android TV, Tizen, Web0S) while staying sharp on desktop:
 
-Future sports (Tennis, Golf, Darts, Archery) implement `SportModule` and plug into the same Host lobby, Controller transport, and multi-player turn manager.
+1. **Strict `< 35` Draw-Call Budget Across All 21 Sports**:
+   - Static & emissive venue geometries are merged via `mergeGeometries` into 2–3 meshes per arena (e.g., **Jet Ski**'s full 840m coastal island + village + castle + lighthouse + volcano renders in 3 DC; **Air Hockey**'s neon table + integrated 3D side-rail arcade scoreboard bezel merges into the arena with 0 extra DC, using a single dirty-checked `CanvasTexture` plane for crisp live scores).
+   - Characters' cylindrical limbs, spherical extremities, and eyeballs share `THREE.InstancedMesh` buffers across heroes and crowds; props (buoys, detailed multi-part floating Jet Ski ramps, beanbags, boulders, slalom gates, pucks) are instanced into 1 DC each.
+2. **Zero `backdrop-blur-*` in TV UI (`apps/host/src/ui/`)**:
+   - Real-time CSS `backdrop-filter: blur()` over a 60 FPS WebGL canvas severely throttles Fire Stick GPUs. All HUD overlays use crisp semi-opaque solid fills (`bg-slate-950/90`–`/92`, `bg-white/95`) and borderless `ArcadeCallout` typography.
+3. **Amazon Silk-Safe Flat Inline SVGs & Exhaustive Briefings**:
+   - Fire Stick's Silk browser lacks glyphs for several modern OS emojis. Party Hub channel cards, food avatars (`FoodIcon`), mini win chips, crown, trophy, and navigation arrows use flat inline SVGs in `HubArtwork.tsx` with **zero `<filter>`** primitives.
+   - `GameBriefing.tsx` enforces a **compile-time exhaustive `Record<MinigameId, BriefingGameSpec>`**, guaranteeing every single one of the **21 sports** has its own custom 3-step animated flat inline SVG infographic (zero Bowling/generic fallback).
+4. **Mandatory Lazy-Loading, Code-Splitting & Safe Disposal**:
+   - Zero static imports of `*Scene.ts` files in `apps/host/src/main.tsx`. Scenes load dynamically via `sceneRegistry.ts` (`createSportScene`) during briefing/launch and dispose cleanly on `enterHub()` or sport switch.
+   - `@dimforge/rapier3d-compat` (`~2 MB` raw WASM) is never statically imported; `ensureRapierInitialized()` keeps it completely out of the initial Lobby/Hub download.
+   - Shared resources (`sharedRenderer`, `charCache` geometries) are never disposed by individual scenes; scenes unsubscribe from `charCache` in `dispose()`.
+5. **Paused WebGL in Opaque UI Modes**:
+   - `scene.update()` is completely skipped behind opaque Lobby and Party Hub UIs (`0` draw calls, `0` loaded scenes).
+6. **Cached Hit-Testing & Direct DOM Pointer Hands**:
+   - `[data-hub-target]` and `[data-hub-game]` rectangles are cached in `cachedHubRects` (invalidated only on resize, page flip, or Hub render) — never calling `getBoundingClientRect()` at 60Hz.
+   - Gloved pointer hands ("manine") across Party Hub, Basketball rack picker, and Tennis 2v2 slot picker update exclusively via GPU-composited `transform: translate3d(x, y, 0) rotate(r)` directly on DOM nodes, bypassing Preact re-renders.
+7. **Event/Signature-Driven HUD Rendering**:
+   - `renderGameHudIfNeeded(dt, telemetry, liveSig)` triggers Preact renders only when a visible HUD state signature actually changes (no fixed periodic re-render timers during gameplay).
+8. **Dynamic Resolution Scaling (DRS) & Device Profile (`performanceProfile.ts`)**:
+   - Auto-detects Fire Stick / Android TV / Smart TV (`Silk`, `AFT*`, `Android TV`, `Tizen`, `Web0S`; manual override via `?perf=low` / `?perf=high`).
+   - Low-power TV profile disables MSAA and steps DPR cleanly through `[1.0, 0.85, 0.72]` to sustain playable frame rates.
 
-### Bowling Physics Model (USBC Fidelity + Arcade Playability)
-- **Lane**: `18.29m` (foul line `z = 0` to headpin `z = -18.29m`) × `1.05m` (`x ∈ [-0.525, +0.525]`), bounded by recessed parabolic/channeled gutters (`0.235m` wide) preventing unrealistic gutter bounce-outs.
-- **Ball**: `0.1085m` radius, `6.8kg`, Rapier CCD enabled to prevent tunneling at high throw speeds.
-- **Pins**: `0.381m` height, `0.1206m` max diameter, `1.53kg`, compound collider (weighted base + belly + neck) with lowered center of mass for rock-solid resting stability and authentic domino scatter.
-- **Piecewise Oil / Dry Hook**:
-  - `0m` to `12.2m` (oiled heads/midlane): low kinetic friction; ball skids while conserving side-spin (`spinRpm`).
-  - `12.2m` to `18.29m` (dry backend): elevated lateral grip converts `spinRpm` into a smooth lateral hook force ("skid → hook → roll").
+---
 
-## 5. Motion DSP Pipeline (`packages/motion`)
+## 5. Mobile Controller Architecture & iOS / Android Workarounds
 
-1. **Axis Normalization**: Aligns iOS Safari inverted `accelerationIncludingGravity` signs and `rotationRate` units with Android Chrome into a unified controller coordinate frame (`+X` right, `+Y` top of phone, `+Z` out of screen).
-2. **Calibration (0.6s)**: Samples stationary gyro bias `(bx, by, bz)` and gravity vector; validates low motion variance before locking reference orientation.
-3. **Filtering**: Exponential Moving Average (EMA) on accelerometer/gyro + complementary filter fusing gyro rate with gravity tilt for drift-free pitch/roll and smooth aim yaw.
-4. **Hold-to-Bowl Anti-Fumble FSM**:
-   - Holding the Bowling button enters `AIMING`.
-   - Backward pendulum arc enters `BACKSWING`; forward acceleration spike enters `DOWNSWING`.
-   - Releasing during/after `DOWNSWING` (with sufficient swing energy) emits `BOWL_RELEASE` with extracted `speedMps`, `aimAngleRad`, `lateralOffsetM`, `spinRpm`, and `loft`.
-   - Releasing accidentally without a genuine swing cancels harmlessly back to `IDLE`.
+1. **Strict `< 45 KB` Gzipped Bundle Budget (Zero Three.js)**:
+   - Production JS + CSS in `apps/controller/dist/assets` totals **`~43.9 KB` gzipped** (`level: 9`), verified automatically by Playwright E2E.
+   - The frameless 3D character turntable (`characterPreview3d.ts`) uses a custom raw **WebGL2** `.glb` loader/renderer sharing the exact same Blender-exported characters synced to `apps/controller/public/characters/`, complete with Y-axis drag spin, greeting wave on selection, and a **7×2** quick-select emoji dot grid (14 characters).
+   - Lean DOM updates (`setTxt` / targeted node edits instead of innerHTML thrashing on buttons like `#host-launch-lbl`) prevent swallowed touch events during live broadcasts.
+2. **Fullscreen & Portrait Orientation Lock**:
+   - Ships [`apps/controller/public/manifest.webmanifest`](../apps/controller/public/manifest.webmanifest) (`display: "fullscreen"`, `orientation: "portrait"`), `mobile-web-app-capable`, `apple-mobile-web-app-capable`, and `height: 100dvh` so mobile browser bars never clip controls.
+   - Clicking **Connect** triggers a **non-blocking** `enterFsLock()` (`requestFullscreen({ navigationUI: 'hide' })` with `webkitRequestFullscreen` fallback + `screen.orientation.lock('portrait-primary')` fallback to `'portrait'`). Running it non-blocking preserves iOS Safari's direct user-gesture stack for `DeviceMotionEvent.requestPermission()`.
+   - A delegated `#fs-btn` toggle in the topbar lets players re-enter or exit fullscreen manually across every screen without duplicating listeners.
+   - For browsers where programmatic orientation locking is unsupported (e.g., iOS Safari browser tabs), a zero-JS CSS guard (`@media (orientation: landscape) and (max-height: 460px) and (pointer: coarse)`) displays a portrait-rotate overlay via `#app::after`.
+3. **iOS Safari "Shake to Undo" (`NSUndoManager`) Workaround**:
+   - iOS Safari has no Web API to disable the system **"Undo Typing / Annulla inserimento"** dialog: once a user types into any DOM `<input>` via the iOS software keyboard, shaking the phone during motion games triggers that blocking alert for the lifetime of the page session.
+   - On `platform === 'ios'`, `#room-input` and `#name-input` are rendered with the `readonly` attribute and edited via native `window.prompt(...)`, which lives outside the DOM `NSUndoManager` and never arms Shake-to-Undo. Android and desktop keep standard editable `<input>` elements.
+   - `doConnect()` also calls `document.activeElement?.blur()` and `window.getSelection()?.removeAllRanges()` as an extra safeguard.
+4. **Cross-Platform IMU Normalization, WakeLock & Persistence**:
+   - Aligns iOS Safari inverted acceleration/gyro signs and rotation-rate ordering with Android Chrome into one unified frame (`+X` right, `+Y` top, `+Z` out of screen).
+   - `WakeLockService` keeps screens awake during play and re-acquires automatically on `visibilitychange`.
+   - User preferences (name, character, theme color, Ping Pong handedness, input mode) persist in `localStorage`.
 
-## 6. Performance Budgets
+---
+
+## 6. Physics, `SportModule` Contract & Gameplay Design
+
+`packages/game-core` defines a generic headless `SportModule<TConfig, TInput, TState, TEvent>` completely decoupled from Three.js, DOM, and networking (`init`/`reset`, `applyInput`, `step(dt)`, `getSnapshot`, `drainEvents`).
+
+All **21 sports** plug into the shared lobby, Hub voting, briefing preloader, tournament bracket helper (`tournament.ts`), and post-game split-vote lifecycle:
+- **Turn-based & precision:** Bowling (120Hz Rapier3D + oil/dry hook), Darts, Archery (randomized 2D diagonal wind gusts), Mini-Golf, Curling, Shuffleboard, Cornhole (grippy beanbags + board spread reticle), Baseball (`batter_ready` step-up confirmation + randomized turbo heaters / late-breaking sliders / splitters / knuckleballs), Basketball (overhead Money Rack pick + vertical side score bar), Frisbee, Clay Shooting (zero artificial spread + smoothed camera).
+- **1v1 / 2v2 / Simultaneous action:** Chambara (continuous 3D sword + parry stun + split-screen + BO3 bracket), Ping Pong (**2P local split-screen** + L/R handedness + rubber color flip + 11-pt bracket), Boxing (rhythm 92/106 BPM Groove + RUSH TIME!), Air Hockey (240Hz + 3D side scoreboard + anti-stall corner-escape AI), Tennis (2v2 shared camera + 4-box picker + balanced AI), Sky Dogfight (tilt flight + manual fire/reload ring + 3-balloon shield + 2P split-screen), Chef Flip (motion-driven pan flips), River Rafting (rhythm L/R paddle + anti-trap boulder ghost-through), Bumper Sumo (tilting shrinking plate + SHOVE), Jet Ski (840m island bay + sculpted floating wave ramps + wave tricks + balanced AI).
+- **Behind-the-back translucent hero POV:** Standardized across Chambara, Basketball, Ping Pong, Clay Shooting, Boxing, Cornhole, Shuffleboard, and 1P Jet Ski so players keep clear sightlines to their tools and targets while seeing their food character react.
+
+---
+
+## 7. Performance Budgets
 
 | Metric | Target | Enforcement |
 |---|---|---|
-| Host Frame Rate | 60 FPS on Smart TVs / integrated GPUs | `pixelRatio <= 1.5`, instanced pins, merged static lane meshes |
-| Host Draw Calls | `< 35` draw calls per frame | Checked in Playwright E2E via `renderer.info.render.calls` |
-| Controller Bundle Size | `< 45 KB` gzipped, zero Three.js | Verified in build output & automated checks |
-| Physics Step | Fixed `120 Hz` (`8.333ms`) | Deterministic Vitest suite |
+| Host Frame Rate | 60 FPS desktop / smooth on Fire Stick | DRS `[1.0, 0.85, 0.72]`, zero `backdrop-blur-*`, paused WebGL in Lobby/Hub |
+| Host Draw Calls | `< 35` draw calls per frame (all 21 sports) | Checked in Playwright E2E via `renderer.info.render.calls` |
+| Controller Bundle Size | `< 45 KB` gzipped (`level: 9`), zero Three.js | Verified in build output & Playwright E2E (`~43.9 KB` gz) |
+| Unit & Motion Tests | 100% pass (27 files, 150 tests) | Deterministic Vitest suite (`npm test`) |
+| E2E Verification | 31/31 Playwright E2E, 0 console/page errors | `npx playwright test` |
+| GLB Asset Budgets | Strict size, tri count, `COLOR_0`, bbox checks | `npm run assets:validate` (14 characters + sport props) |
 
-## 7. Future-Proofing: Accounts, Friends & Remote Online Multiplayer
+---
+
+## 8. Future-Proofing: Accounts, Friends & Remote Online Multiplayer
 
 AirSports ships as a zero-friction, guest-first local MVP, while embedding lightweight seams so Accounts, Friends, Ghost Replays, and Remote Online Multiplayer can be layered in later without rewriting physics, motion DSP, or controller pairing.
 
-### 7.1 Phone-as-Identity (Guest-First Authentication)
+### 8.1 Phone-as-Identity (Guest-First Authentication)
 - **Zero Login on TV**: Smart TVs never prompt for passwords or remote-control keyboard typing. Players can always jump in immediately with an ephemeral `guestId` / `sessionId`.
-- **Smartphone Authentication**: Users optionally sign in on their smartphone (Passkey, Apple, Google, or Magic Link). During the existing QR `JOIN_ROOM` handshake, the controller passes a short-lived `authToken?: string` (alongside `guestId?: string`).
-- **Session vs. Account Separation**: Protocol and game-state records strictly separate ephemeral session identifiers (`playerId` / `sessionId`) from persistent identity (`accountId?: string | null`), allowing seamless upgrade from guest play to authenticated profiles, career stats, and cross-living-room friend invites.
+- **Smartphone Authentication**: Users optionally sign in on their smartphone (Passkey, Apple, Google, or Magic Link), passing a short-lived `authToken?: string` alongside `guestId?: string` during `JOIN_ROOM`.
+- **Session vs. Account Separation**: Protocol and game-state records strictly separate ephemeral session identifiers (`playerId` / `sessionId`) from persistent identity (`accountId?: string | null`).
 
-### 7.2 Remote Online Multiplayer Topology
+### 8.2 Remote Online Multiplayer Topology
 
 ```text
 Household A                                                  Household B
@@ -105,18 +159,7 @@ Household A                                                  Household B
                                           +-------------------------------+
 ```
 
-- **Local Motion Loop Preserved**: Each household keeps its ultra-low-latency `Smartphone ↔ Local TV Host` WebRTC LAN link (2–6ms) so swing responsiveness and visual aim feedback never suffer WAN jitter.
-- **Turn-Based Sports (Bowling, Darts, Golf)**: Remote TV Hosts connect to a lightweight central Match Room (e.g., Cloudflare Durable Object) and replicate compact, deterministic `{ BOWL_RELEASE, seed }` turn events. Because `@airsports/game-core` runs headless fixed-timestep 120Hz Rapier3D physics decoupled from Three.js/DOM, both TVs simulate the exact same throw locally.
-- **Asynchronous Ghost Replays**: The same clean `BOWL_RELEASE` + `seed` throw log doubles as a compact replay artifact (`match_replays`), enabling asynchronous friend challenges ("beat Davide's 214 game ghost") with minimal bandwidth and storage.
-- **Future Real-Time Remote Sports (Tennis, Table Tennis)**: Will use client-side prediction plus server-authoritative reconciliation backed by Rapier3D `world.takeSnapshot()` / `world.restoreSnapshot()` rollback on the fixed 120Hz timeline.
-
-### 7.3 Future Social Backend Layer
-When online social features are introduced, a thin backend layer adds:
-- **Minimal Relational Schema**: `users`, `friendships`, `matches`, and `match_replays`.
-- **Mobile Presence & Invite Channel**: Smartphones receive friend online presence and push/deep-link room invites, then pair with any nearby TV via QR to launch a remote match.
-
-### 7.4 Concrete Future-Proofing Hooks Embedded in the MVP
-1. **Identity Separation (`@airsports/protocol`)**: `PlayerSummary` separates ephemeral `playerId` / `sessionId` from optional `accountId?: string | null`; `JOIN_ROOM` accepts optional `guestId?: string` and `authToken?: string`.
-2. **Deterministic Seed & Throw Log (`@airsports/protocol` + `@airsports/game-core`)**: `BowlReleasePayload` carries optional `seed?: number` and `matchId?: string`; `BowlingSportModule` stores a deterministic `matchSeed` and appends every throw to a clean, serializable `throwLog` (`BowlReleaseLogEntry[]`) ready for Ghost Replays and remote turn sync.
-3. **`RoomTransport` Abstraction (`@airsports/protocol`)**: Host networking sits behind a minimal `RoomTransport` interface (`connect`, `broadcastCtrl`, `sendCtrlToPeer`, `getRoomCode`, `getPlayers`, `dispose`), implemented today by `HostTransport` (local signaling + WebRTC/WS) and replaceable/composable with a future `RemoteMatchTransport`.
-
+- **Local Motion Loop Preserved**: Each household keeps its ultra-low-latency `Smartphone ↔ Local TV Host` WebRTC LAN link (`2–6 ms`).
+- **Turn-Based Sports & Ghost Replays**: Deterministic `{ BOWL_RELEASE, seed }` turn logs enable both remote TV simulation and compact asynchronous Ghost Replays (`match_replays`).
+- **Real-Time Remote Sports**: Client-side prediction plus server-authoritative reconciliation backed by Rapier3D snapshots (`world.takeSnapshot()` / `world.restoreSnapshot()`).
+- **`RoomTransport` Abstraction**: Host networking sits behind a minimal `RoomTransport` interface (`connect`, `broadcastCtrl`, `sendCtrlToPeer`, `getRoomCode`, `getPlayers`, `dispose`), keeping local signaling cleanly composable with a future `RemoteMatchTransport`.

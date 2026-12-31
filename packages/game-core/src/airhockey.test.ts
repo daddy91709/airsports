@@ -36,4 +36,34 @@ describe('AirHockeySportModule (240Hz top-down physics & 3-4P tournament)', () =
     expect(game.getSnapshot().phase).toBe('playing');
     expect(AIRHOCKEY_CONSTANTS.POINTS_TO_WIN).toBe(7);
   });
+
+  it('escapes corner pins and clears stalled pucks in both AI corners instead of stalemating', () => {
+    for (const cornerSign of [-1, 1] as const) {
+      const game = new AirHockeySportModule();
+      game.reset({ players: [{ playerId: 'p1', name: 'Leo' }] });
+
+      // Drive the puck deep into the AI corner via direct test placement on internal state
+      const internal = game as unknown as {
+        puckPos: { x: number; z: number };
+        puckVel: { x: number; z: number };
+      };
+      internal.puckPos = {
+        x: cornerSign * (AIRHOCKEY_CONSTANTS.TABLE_HALF_W - AIRHOCKEY_CONSTANTS.PUCK_RADIUS - 0.02),
+        z: -(AIRHOCKEY_CONSTANTS.TABLE_HALF_L - AIRHOCKEY_CONSTANTS.PUCK_RADIUS - 0.02),
+      };
+      internal.puckVel = { x: 0, z: 0 };
+
+      let escaped = false;
+      for (let i = 0; i < 180; i++) {
+        game.step(1 / 60);
+        const snap = game.getSnapshot();
+        const spd = Math.hypot(snap.puckVel.x, snap.puckVel.z);
+        if ((snap.puckPos.z > -1.1 || snap.puckPos.z > 0) && spd > 0.8) {
+          escaped = true;
+          break;
+        }
+      }
+      expect(escaped).toBe(true);
+    }
+  });
 });

@@ -28,7 +28,7 @@ export default defineConfig({
       name: 'strip-html-template-indent',
       apply: 'build',
       renderChunk(code) {
-        return code.replace(/\n[ \t]+</g, '<');
+        return code.replace(/\n[ \t]+</g, '<').replace(/>\n[ \t]+/g, '>');
       },
     },
   ],

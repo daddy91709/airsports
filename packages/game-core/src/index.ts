@@ -24,3 +24,6 @@ export * from './clayshooting-module.js';
 export * from './cornhole-module.js';
 export * from './dogfight-module.js';
 export * from './chefflip-module.js';
+export * from './rafting-module.js';
+export * from './sumo-module.js';
+export * from './jetski-module.js';

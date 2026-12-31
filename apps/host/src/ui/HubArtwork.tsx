@@ -348,6 +348,91 @@ export function ChannelPreviewArt({ id }: { id: MinigameId }) {
           <circle cx="176" cy="40" r="3" fill="#facc15" />
         </svg>
       );
+    case 'rafting':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          {/* Sky & snow peaks */}
+          <rect x="0" y="0" width="240" height="58" fill="#7dd3fc" />
+          <polygon points="10,60 56,18 102,60" fill="#64748b" />
+          <polygon points="40,33 56,18 72,33" fill="#f8fafc" />
+          <polygon points="136,60 184,14 232,60" fill="#475569" />
+          <polygon points="168,30 184,14 200,30" fill="#f8fafc" />
+          {/* Canyon banks & curving whitewater river */}
+          <rect x="0" y="56" width="240" height="64" fill="#4d7c0f" />
+          <path d="M88 56 Q116 84 62 120 L182 120 Q152 84 152 56 Z" fill="#0284c7" />
+          <path d="M98 64 Q118 86 84 114" fill="none" stroke="#e0f2fe" stroke-width="3" stroke-dasharray="7 5" />
+          <path d="M142 64 Q134 86 156 114" fill="none" stroke="#e0f2fe" stroke-width="3" stroke-dasharray="7 5" />
+          {/* Overhead wooden footbridge */}
+          <rect x="52" y="48" width="136" height="8" rx="2" fill="#92400e" />
+          <rect x="52" y="42" width="136" height="3" fill="#b45309" />
+          {/* Slalom gate poles */}
+          <line x1="90" y1="68" x2="90" y2="44" stroke="#22c55e" stroke-width="3.5" stroke-linecap="round" />
+          <line x1="150" y1="68" x2="150" y2="44" stroke="#facc15" stroke-width="3.5" stroke-linecap="round" />
+          {/* River kayak & double paddle */}
+          <g transform="translate(120,88) rotate(-8)">
+            <ellipse cx="0" cy="0" rx="14" ry="26" fill="#2dd4bf" stroke="#f8fafc" stroke-width="2.5" />
+            <ellipse cx="0" cy="0" rx="7" ry="11" fill="#0f172a" />
+            <line x1="-28" y1="-4" x2="28" y2="4" stroke="#1e293b" stroke-width="3" stroke-linecap="round" />
+            <ellipse cx="-29" cy="-4" rx="7" ry="3.5" fill="#facc15" />
+            <ellipse cx="29" cy="4" rx="7" ry="3.5" fill="#f97316" />
+          </g>
+        </svg>
+      );
+    case 'sumo':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          {/* Dojo backdrop & koi moat */}
+          <rect x="0" y="0" width="240" height="62" fill="#fed7aa" />
+          <rect x="0" y="62" width="240" height="58" fill="#0369a1" />
+          {/* Back shrine beam & glowing lanterns */}
+          <rect x="24" y="16" width="192" height="8" rx="2" fill="#b91c1c" />
+          <circle cx="52" cy="30" r="7" fill="#fef08a" stroke="#b91c1c" stroke-width="2" />
+          <circle cx="120" cy="30" r="7" fill="#fef08a" stroke="#b91c1c" stroke-width="2" />
+          <circle cx="188" cy="30" r="7" fill="#fef08a" stroke="#b91c1c" stroke-width="2" />
+          {/* Tilting floating Smash Plate */}
+          <g transform="translate(120,82) rotate(-6)">
+            <ellipse cx="0" cy="7" rx="76" ry="24" fill="#7c2d12" />
+            <ellipse cx="0" cy="0" rx="76" ry="24" fill="#fde68a" stroke="#dc2626" stroke-width="5" />
+            <ellipse cx="0" cy="0" rx="20" ry="7" fill="#f97316" />
+            {/* Clashing food sumo wrestlers */}
+            <circle cx="-26" cy="-12" r="15" fill="#38bdf8" stroke="#f8fafc" stroke-width="2.5" />
+            <rect x="-38" y="-8" width="24" height="6" rx="3" fill="#f8fafc" />
+            <circle cx="26" cy="-12" r="15" fill="#fb7185" stroke="#f8fafc" stroke-width="2.5" />
+            <rect x="14" y="-8" width="24" height="6" rx="3" fill="#f8fafc" />
+            {/* Impact starburst */}
+            <polygon points="0,-28 4,-18 14,-20 6,-12 13,-4 3,-7 0,2 -3,-7 -13,-4 -6,-12 -14,-20 -4,-18" fill="#fde047" />
+          </g>
+        </svg>
+      );
+    case 'jetski':
+      return (
+        <svg viewBox="0 0 240 120" class="w-full h-full">
+          {/* Tropical sky & bright sun */}
+          <rect x="0" y="0" width="240" height="58" fill="#38bdf8" />
+          <circle cx="196" cy="24" r="13" fill="#fef08a" />
+          {/* Distant island & lighthouse */}
+          <ellipse cx="44" cy="60" rx="38" ry="12" fill="#22c55e" />
+          <rect x="28" y="28" width="9" height="26" fill="#f8fafc" />
+          <rect x="28" y="34" width="9" height="7" fill="#dc2626" />
+          <polygon points="26,28 32.5,20 39,28" fill="#dc2626" />
+          {/* Rolling turquoise ocean waves */}
+          <rect x="0" y="58" width="240" height="62" fill="#0284c7" />
+          <path d="M0 78 Q40 66 80 78 T160 78 T240 78" fill="none" stroke="#bae6fd" stroke-width="3" />
+          <path d="M0 100 Q45 88 90 100 T180 100 T240 100" fill="none" stroke="#7dd3fc" stroke-width="2.5" />
+          {/* Floating slalom buoys & wave ramp */}
+          <polygon points="54,74 62,56 70,74" fill="#ef4444" stroke="#ffffff" stroke-width="1.5" />
+          <polygon points="184,74 192,56 200,74" fill="#22c55e" stroke="#ffffff" stroke-width="1.5" />
+          <polygon points="86,90 120,76 126,90" fill="#facc15" stroke="#b45309" stroke-width="2" />
+          {/* Leaping Jet Ski + splash wake */}
+          <g transform="translate(132,62) rotate(-18)">
+            <path d="M-28 8 L22 8 L34 -2 L8 -8 L-24 -4 Z" fill="#f8fafc" stroke="#0369a1" stroke-width="2.2" />
+            <rect x="-14" y="-8" width="22" height="7" rx="3" fill="#1e293b" />
+            <line x1="12" y1="-8" x2="18" y2="-16" stroke="#facc15" stroke-width="3.5" stroke-linecap="round" />
+            <circle cx="-4" cy="-16" r="7" fill="#fb7185" stroke="#ffffff" stroke-width="2" />
+          </g>
+          <path d="M84 96 Q98 86 112 76" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-dasharray="5 4" />
+        </svg>
+      );
   }
 }
 
@@ -459,6 +544,27 @@ export function FoodIcon({ id, className = 'w-6 h-6' }: { id: CharacterId; class
           <path d="M16 7 L13 11 L16 10 L19 11 Z" fill="#16a34a" />
           <line x1="16" y1="7" x2="16" y2="4" stroke="#15803d" stroke-width="2" stroke-linecap="round" />
           <circle cx="12" cy="15" r="2.2" fill="#fca5a5" opacity="0.7" />
+        </svg>
+      );
+    case 'toast':
+      return (
+        <svg viewBox="0 0 32 32" class={className}>
+          <rect x="4" y="6" width="24" height="21" rx="5" fill="#b45309" />
+          <rect x="7" y="9" width="18" height="15" rx="3" fill="#f5deb3" />
+          <rect x="3" y="13" width="26" height="4.5" rx="2" fill="#fb7185" />
+          <polygon points="4,17 28,16 26,22 22,19 8,21" fill="#facc15" />
+        </svg>
+      );
+    case 'strawberry':
+      return (
+        <svg viewBox="0 0 32 32" class={className}>
+          <path d="M16 28 C8 25, 6 15, 9 11 C12 8, 20 8, 23 11 C26 15, 24 25, 16 28 Z" fill="#ef4444" stroke="#b91c1c" stroke-width="1.3" />
+          <path d="M16 10 L10 6 L13 10 L16 5 L19 10 L22 6 Z" fill="#22c55e" />
+          <circle cx="12" cy="15" r="1.2" fill="#fde047" />
+          <circle cx="16" cy="17" r="1.2" fill="#fde047" />
+          <circle cx="20" cy="15" r="1.2" fill="#fde047" />
+          <circle cx="14" cy="21" r="1.2" fill="#fde047" />
+          <circle cx="18" cy="21" r="1.2" fill="#fde047" />
         </svg>
       );
   }
@@ -604,6 +710,30 @@ export function SportMiniIcon({ id, className = 'w-3 h-3' }: { id: MinigameId; c
           <rect x="2" y="11" width="11" height="4" rx="2" fill="#334155" />
           <line x1="12" y1="12.5" x2="18.5" y2="10.5" stroke="#92400e" stroke-width="2.4" stroke-linecap="round" />
           <ellipse cx="7.5" cy="6.5" rx="5" ry="2.2" transform="rotate(-16 7.5 6.5)" fill="#f59e0b" />
+        </svg>
+      );
+    case 'rafting':
+      return (
+        <svg viewBox="0 0 20 20" class={className}>
+          <ellipse cx="10" cy="10" rx="4" ry="8" fill="#14b8a6" />
+          <line x1="2" y1="8" x2="18" y2="12" stroke="#1e293b" stroke-width="2" stroke-linecap="round" />
+          <circle cx="2.5" cy="8" r="2" fill="#facc15" />
+          <circle cx="17.5" cy="12" r="2" fill="#f97316" />
+        </svg>
+      );
+    case 'sumo':
+      return (
+        <svg viewBox="0 0 20 20" class={className}>
+          <circle cx="10" cy="11" r="7.5" fill="#fde68a" stroke="#dc2626" stroke-width="2.2" />
+          <circle cx="7.2" cy="10" r="2.6" fill="#38bdf8" />
+          <circle cx="12.8" cy="10" r="2.6" fill="#fb7185" />
+        </svg>
+      );
+    case 'jetski':
+      return (
+        <svg viewBox="0 0 20 20" class={className}>
+          <path d="M2 13 L15 13 L18 8 L10 6 L3 9 Z" fill="#38bdf8" />
+          <path d="M2 16 Q6 14 10 16 T18 16" fill="none" stroke="#bae6fd" stroke-width="1.8" />
         </svg>
       );
   }

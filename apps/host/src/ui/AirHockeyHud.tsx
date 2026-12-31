@@ -65,28 +65,6 @@ export function AirHockeyHud(props: AirHockeyHudProps) {
             Reset
           </button>
         </div>
-
-        {!isBracketOverlay && (
-          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/92 border border-cyan-400/40 rounded-2xl px-5 py-2 shadow-2xl">
-            <div class="flex items-center gap-2.5">
-              <span class="text-2xl">{c0.emoji}</span>
-              <span class="text-sm font-black" style={{ color: t0.hex }}>
-                {leaderPlayerId === p0.playerId ? '👑 ' : ''}{p0.name}
-              </span>
-            </div>
-            <div class="text-3xl font-black font-mono text-white tracking-widest">
-              <span class="text-cyan-300">{p0.score}</span>
-              <span class="text-slate-500 mx-2">–</span>
-              <span class="text-pink-400">{p1.score}</span>
-            </div>
-            <div class="flex items-center gap-2.5">
-              <span class="text-sm font-black" style={{ color: t1.hex }}>
-                {leaderPlayerId === p1.playerId ? '👑 ' : ''}{p1.name} {p1.isAi ? '(AI)' : ''}
-              </span>
-              <span class="text-2xl">{c1.emoji}</span>
-            </div>
-          </div>
-        )}
       </div>
 
       {tState && (isBracketOverlay || snapshot.isGameFinished) && (

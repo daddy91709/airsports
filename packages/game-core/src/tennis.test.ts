@@ -69,4 +69,26 @@ describe('TennisSportModule (2v2 slot picking, AI bot autofill & classic scoring
     }
     expect(hitCount).toBeGreaterThanOrEqual(1);
   });
+
+  it('keeps AI bots beatable so wide smashes and rallies end crisply instead of endless loops', () => {
+    const game = new TennisSportModule();
+    game.reset({ players: [{ playerId: 'p1', name: 'Luca' }] });
+    game.applyInput({ type: 'SELECT_SLOT', playerId: 'p1', slotIndex: 0 });
+
+    // Sharp wide smash straight past the AI bot
+    game.applyInput({
+      type: 'TENNIS_SWING',
+      playerId: 'p1',
+      swing: { aimX: -0.92, power: 1.0, shotType: 'smash', spin: -0.5, source: 'touch', clientTimestampMs: 1 },
+    });
+
+    for (let i = 0; i < 400; i++) {
+      game.step(0.02);
+      if (game.getSnapshot().phase === 'point_scored') break;
+    }
+    const snap = game.getSnapshot();
+    expect(snap.phase).toBe('point_scored');
+    expect(snap.teamPointLabels).toEqual(['15', '0']);
+    expect(snap.rallyCount).toBeLessThanOrEqual(6);
+  });
 });

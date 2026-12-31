@@ -242,6 +242,35 @@ export interface ChefFlipActionPayload {
   clientTimestampMs: number;
 }
 
+export interface RaftingStrokePayload {
+  /** Paddle stroke side ('left' pushes bow right, 'right' pushes bow left). */
+  side: 'left' | 'right';
+  /** Normalized stroke intensity (0.35..1.0). */
+  power: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
+export interface SumoShovePayload {
+  /** Desired dash/shove X direction (-1..1). */
+  dirX: number;
+  /** Desired dash/shove Z direction (-1..1). */
+  dirZ: number;
+  /** Normalized shove power (0.4..1.0). */
+  power: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
+export interface JetSkiActionPayload {
+  /** 'jump' = upward wave-crest flick / trick hop; 'boost' = turbo jet surge. */
+  kind: 'jump' | 'boost';
+  /** Normalized impulse strength (0.4..1.0). */
+  power: number;
+  source: 'imu' | 'touch' | 'keyboard';
+  clientTimestampMs: number;
+}
+
 export interface ImuAimPoseMessage {
   type: 'IMU_AIM_POSE';
   v: typeof PROTOCOL_VERSION;
@@ -433,6 +462,24 @@ export type CtrlMessage =
       v: typeof PROTOCOL_VERSION;
       playerId?: string;
       flip: ChefFlipActionPayload;
+    }
+  | {
+      type: 'RAFTING_STROKE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      stroke: RaftingStrokePayload;
+    }
+  | {
+      type: 'SUMO_SHOVE';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      shove: SumoShovePayload;
+    }
+  | {
+      type: 'JETSKI_ACTION';
+      v: typeof PROTOCOL_VERSION;
+      playerId?: string;
+      action: JetSkiActionPayload;
     }
   | {
       type: 'UI_ACTION';
@@ -739,6 +786,9 @@ const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'CORNHOLE_TOSS',
   'DOGFIGHT_FIRE',
   'CHEFFLIP_FLIP',
+  'RAFTING_STROKE',
+  'SUMO_SHOVE',
+  'JETSKI_ACTION',
   'UI_ACTION',
   'HUB_STATE',
   'HUB_CLICK',

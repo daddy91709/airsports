@@ -71,6 +71,15 @@ export function buildAirHockeyEnvironment(): AirHockeyEnvBuild {
     parts.push(box(0.88, 0.08, 4.4, side < 0 ? '#06b6d4' : '#ec4899', side * 3.15, 0.44, 0));
   }
 
+  // Sleek neon-framed 3D arcade side scoreboard console mounted flush beside the left rail (0 extra DC!)
+  const sbX = -(hw + 0.72);
+  parts.push(box(0.84, 0.16, 2.16, '#0f172a', sbX, ty + 0.02, 0));
+  parts.push(box(0.14, ty - 0.08, 1.5, '#1e293b', sbX, (ty - 0.08) / 2, 0));
+  emissive.push(box(0.88, 0.025, 0.035, '#fb7185', sbX, ty + 0.105, -1.07));
+  emissive.push(box(0.88, 0.025, 0.035, '#38bdf8', sbX, ty + 0.105, 1.07));
+  emissive.push(box(0.035, 0.025, 2.16, '#22d3ee', sbX - 0.42, ty + 0.105, 0));
+  emissive.push(box(0.035, 0.025, 2.16, '#f472b6', sbX + 0.42, ty + 0.105, 0));
+
   // 2. Table base cabinet & legs
   parts.push(box(hw * 2 + 0.36, 0.22, hl * 2 + 0.36, '#1e293b', 0, ty - 0.14, 0));
   for (const [lx, lz] of [[-hw * 0.85, -hl * 0.78], [hw * 0.85, -hl * 0.78], [-hw * 0.85, hl * 0.78], [hw * 0.85, hl * 0.78]] as const) {

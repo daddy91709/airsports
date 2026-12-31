@@ -293,4 +293,26 @@ describe('PingPongSportModule (240Hz real physics, handedness, directional hits 
     expect(fin.winnerPlayerId).toBe('p1');
     expect(fin.tournament!.championId).toBe('p1');
   });
+
+  it('mirrors P2 paddle X into world coordinates for 2P split-screen while preserving local forehand/backhand', () => {
+    const game = new PingPongSportModule();
+    game.reset({
+      players: [
+        { playerId: 'p1', name: 'P1', handedness: 'right' },
+        { playerId: 'p2', name: 'P2', handedness: 'right' },
+      ],
+    });
+    game.applyInput({
+      type: 'PADDLE_POSE',
+      playerId: 'p2',
+      paddleX: 0.6, // P2's own screen-right -> world -X
+      paddleYaw: 0,
+      paddlePitch: 0,
+      paddleRoll: 0,
+      powerHeld: false,
+    });
+    const p2 = game.getSnapshot().players[1];
+    expect(p2.paddleX).toBeCloseTo(-0.6, 2);
+    expect(p2.strokeSide).toBe('forehand');
+  });
 });

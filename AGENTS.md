@@ -19,7 +19,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 
 ## 2. Art Direction, Characters & Environments
 
-- **Food-themed characters (12 total):** Smooth-sculpted, friendly low-to-mid-poly Blender `.glb` models (`pizza`, `burger`, `nigiri`, `gyoza`, `carrot`, `hotdog`, `broccoli`, `onigiri`, `fries`, `soda`, `bacon`, `tomato`).
+- **Food-themed characters (14 total):** Smooth-sculpted, friendly low-to-mid-poly Blender `.glb` models (`pizza`, `burger`, `nigiri`, `gyoza`, `carrot`, `hotdog`, `broccoli`, `onigiri`, `fries`, `soda`, `bacon`, `tomato`, `toast`, `strawberry`).
   - Solid black cylindrical stylized arms and legs, large expressive eyes (with blink where supported).
   - **Character uniqueness per room:** A character already claimed by another player cannot be selected.
   - **Theme color tinting:** Each player picks a theme color that tints their equipment (bowling ball, wrist badge, pointer outline, paddles/stones/etc.).
@@ -65,7 +65,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
      - Clicking a game you already voted for **toggles off your vote**.
      - Always **clear stale votes** when returning to the Party Hub.
      - Majority with all votes cast triggers a 5s auto-launch countdown; Party Host can override and launch anytime from the phone.
-  3. **Game Briefing (`GameBriefing`):** Animated infographic showing sport-specific controls and motion before each match. Preload the sport's 3D scene (and Rapier WASM if needed) while players read it.
+  3. **Game Briefing (`GameBriefing`):** Every sport **must** have its own custom 3-step animated inline SVG infographics in [`GameBriefing.tsx`](apps/host/src/ui/GameBriefing.tsx) (enforced via `Record<MinigameId, BriefingGameSpec>` — never reuse Bowling or generic fallback artwork; keep flat Silk-safe SVGs with zero `<filter>`). Preload the sport's 3D scene (and Rapier WASM if needed) while players read it.
   4. **In-game Exit Vote:** Host can return to menu; non-host players vote to exit (unanimous exit returns to menu and match is not counted).
   5. **Post-game Split Vote:** Center button on phones splits into **Play Again** vs **Main Menu**. Majority decides when everyone votes; Party Host can override.
 
@@ -76,7 +76,8 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 - **Strict bundle budget:** Total production JS + CSS in `apps/controller/dist/assets` must stay **`< 45 KB` gzipped** with **zero Three.js** (currently `~44.87 KB` gz — budget headroom is very tight). Keep additions ultra-lean.
 - **3D character preview carousel (`characterPreview3d.ts`):**
   - Native WebGL2 rendering the actual Blender `.glb` characters synced to `apps/controller/public/characters/`.
-  - **Frameless design:** Render directly on the main background (no enclosing card/box) with bare `◀` / `▶` arrows, plain character name below (no emoji), 6×2 quick-select emoji dots, Y-axis drag rotation, and a greeting wave on selection.
+  - **Frameless design:** Render directly on the main background (no enclosing card/box) with bare `◀` / `▶` arrows, plain character name below (no emoji), **7×2** quick-select emoji dots (14 characters total), Y-axis drag rotation, and a greeting wave on selection.
+- **Fullscreen & portrait lock:** Automatically request fullscreen + lock portrait orientation (`screen.orientation.lock('portrait-primary')` with `manifest.webmanifest`, `100dvh`, manual `#fs-btn` toggle in topbar, and CSS landscape guard fallback for iOS Safari tabs).
 - **Persistence:** Save user preferences (name, character, theme color, Ping Pong handedness, etc.) in `localStorage`.
 - **Clean controls:** Do not re-add removed clutter (e.g., no quick-vote Bowling button on controllers).
 
@@ -86,7 +87,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 
 Every architectural choice below is measured and enforced so AirSports runs smoothly on low-end TV hardware (Fire Stick, Android TV) while staying crisp on desktop and 4K displays:
 
-1. **Draw-call budget:** Every 3D scene must stay strictly **`< 35` draw calls** (verified by Playwright E2E across all 15 sports).
+1. **Draw-call budget:** Every 3D scene must stay strictly **`< 35` draw calls** (verified by Playwright E2E across all 21 sports).
 2. **Zero `backdrop-blur-*` anywhere in `apps/host/src/ui/`:** Real-time `backdrop-filter: blur()` over a 60 FPS WebGL canvas kills TV GPUs. Use crisp semi-opaque backgrounds (`bg-slate-950/90`–`/92`, `bg-white/95`) instead. Avoid giant `blur-3xl` blobs and full-screen alpha-blend stripes.
 3. **Mandatory lazy-loading & code-splitting:**
    - **Never statically import** any `*Scene.ts` file into `apps/host/src/main.tsx`. Always load via [`sceneRegistry.ts`](apps/host/src/scene/sceneRegistry.ts) (`createSportScene`) and dispose cleanly on `enterHub()` or sport switch.
@@ -115,7 +116,7 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   4. Build 3D scene + rich living environment in `apps/host/src/scene/` (`< 35` DC, behind-the-back translucent POV if close 3D action, safe `dispose()` that unsubscribes from `charCache`).
   5. Register the dynamic loader in `apps/host/src/scene/sceneRegistry.ts` (no static import in `main.tsx`).
   6. Build HUD in `apps/host/src/ui/` (zero `backdrop-blur-*`, borderless `ArcadeCallout`, minimal clutter) and wire into `renderGameHudIfNeeded` with an accurate `liveSig`.
-  7. Add animated controls briefing in `GameBriefing.tsx` and compact mobile controls in `apps/controller/src/` (verify `< 45 KB` gz budget).
+  7. Add a custom 3-step animated inline SVG infographic entry for the new sport in `GameBriefing.tsx` (`BRIEFING_SPECS`, no Bowling/fallback art) and compact mobile controls in `apps/controller/src/` (verify `< 45 KB` gz budget).
   8. Validate `.glb` budgets (`npm run assets:validate`) and add a Playwright E2E test in `tests/e2e/bowling.spec.ts`.
 
 ---
@@ -125,6 +126,7 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
 - **Branching workflow:**
   - Do all local development and testing on **`develop`**.
   - Merge/push to **`main`** **only when publishing to production** (or explicitly requested by the user). Always leave the local workspace checked out on `develop` afterward.
+  - **Mandatory release docs update on every merge to `main`:** Whenever merging/publishing to `main`, **always update [`README.md`](README.md)** (sport count, characters, feature highlights, showcase screenshots, test counts) and **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (new architectural changes, TV/Fire Stick optimizations, mobile/iOS workarounds) **before** merging.
 - **Automatic CI/CD on `main`:**
   - **GitHub Pages** (`.github/workflows/deploy-pages.yml`): Builds and deploys TV Host (`/airsports/`) and Controller (`/airsports/controller/`), injecting `VITE_SIGNALING_URL`.
   - **Render (`airsports-signaling`)** (`render.yaml`): Auto-deploys signaling WebSocket server from `main`. Note: requires `npm ci --include=dev` because `NODE_ENV=production` skips `@types/node` / `@types/ws`.
@@ -137,5 +139,5 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   grep -rni "wii" apps/*/src packages/*/src        # must return 0 matches
   grep -rn "backdrop-blur" apps/host/src/ui/       # must return 0 matches
   # Verify apps/controller/dist/assets/*.{js,css} total gzipped < 45 KB
-  npx playwright test                              # 24/24 E2E, < 35 DC, 0 errors
+  npx playwright test                              # 31/31 E2E, < 35 DC, 0 errors
   ```

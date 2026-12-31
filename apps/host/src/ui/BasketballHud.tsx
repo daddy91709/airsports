@@ -2,6 +2,7 @@ import { BASKETBALL_SPOTS, type BasketballSnapshot } from '@airsports/game-core'
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
 import type { RenderTelemetry } from '../scene/BowlingScene.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import { CrownIcon, FoodIcon } from './HubArtwork.js';
 import type { HubPointerView } from './PartyHub.js';
 
 export interface BasketballRackScreenPos {
@@ -31,8 +32,6 @@ interface BasketballHudProps {
 export function BasketballHud(props: BasketballHudProps) {
   const {
     snapshot,
-    roomCode,
-    connectedPlayers,
     leaderPlayerId,
     pointers,
     rackScreenPositions,
@@ -50,81 +49,108 @@ export function BasketballHud(props: BasketballHudProps) {
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.makes - a.makes);
   const isPicking = snapshot.phase === 'pick_money_rack';
   const activePointers = isPicking
     ? pointers.filter((p) => p.visible && p.playerId === snapshot.activePlayerId)
     : [];
 
+  // Overlapping vertical bar ordering: tallest rendered first (behind), shortest in front
+  const maxPts = Math.max(18, ...snapshot.players.map((p) => p.totalScore));
+  const barOrder = [...snapshot.players]
+    .map((p, origIdx) => ({ p, origIdx, pct: Math.min(100, (p.totalScore / maxPts) * 100) }))
+    .sort((a, b) => b.p.totalScore - a.p.totalScore || (a.origIdx === snapshot.activePlayerIndex ? 1 : -1));
+  const tieBuckets = new Map<number, number>();
+
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
-      <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-end gap-3 flex-wrap">
-          <div class="flex items-center gap-2 pointer-events-auto">
-            {showTelemetry && (
-              <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-amber-300 font-mono text-[11px]">
-                {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-              </span>
-            )}
-            <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-              Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-            </button>
-            <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-              {muted ? 'Audio: OFF' : 'Audio: ON'}
-            </button>
-            <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-              Reset
-            </button>
-          </div>
-        </div>
-
-        {/* 5-Rack Shootout Scoreboard */}
-        <div class="bg-slate-950/90 border border-orange-400/25 rounded-2xl overflow-hidden shadow-xl">
-          <div class="grid grid-cols-[1.4fr_repeat(5,1fr)_0.8fr] text-[11px] font-black text-slate-300 bg-slate-900/80 px-3 py-1 border-b border-white/10">
-            <div>SHOOTER</div>
-            {['LC', 'LW', 'KEY', 'RW', 'RC'].map((lbl, idx) => (
-              <div
-                key={lbl}
-                class={`text-center ${
-                  idx === snapshot.moneyRackIndex
-                    ? 'text-yellow-300'
-                    : idx === snapshot.spotIndex && !isPicking
-                      ? 'text-amber-300'
-                      : ''
-                }`}
-              >
-                {idx === snapshot.moneyRackIndex ? `💰${lbl}` : lbl}
-              </div>
-            ))}
-            <div class="text-right text-amber-300">PTS</div>
-          </div>
-          {snapshot.players.map((p, idx) => {
-            const pc = getCharacterById(p.characterId);
-            const isAct = idx === snapshot.activePlayerIndex && !snapshot.isGameFinished;
-            const isLeader = Boolean(leaderPlayerId && p.playerId === leaderPlayerId);
-            return (
-              <div
-                key={p.playerId}
-                class={`grid grid-cols-[1.4fr_repeat(5,1fr)_0.8fr] items-center px-3 py-1 text-xs font-extrabold ${
-                  isAct ? 'bg-orange-500/20 text-white' : 'text-slate-200'
-                }`}
-              >
-                <div class="flex items-center gap-1.5 truncate">
-                  <span>{pc.emoji}</span>
-                  <span class="truncate">{isLeader ? `👑 ${p.name}` : p.name}</span>
-                </div>
-                {p.rackScores.map((s, ri) => (
-                  <div key={ri} class="text-center font-mono text-[11px]">
-                    {s === null ? '·' : s}
-                  </div>
-                ))}
-                <div class="text-right font-mono font-black text-amber-300">{p.totalScore}</div>
-              </div>
-            );
-          })}
-        </div>
+      <div class="flex items-center justify-end gap-2 pointer-events-auto">
+        {showTelemetry && (
+          <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-amber-300 font-mono text-[11px]">
+            {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
+          </span>
+        )}
+        <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
+          Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
+        </button>
+        <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
+          {muted ? 'Audio: OFF' : 'Audio: ON'}
+        </button>
+        <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
+          Reset
+        </button>
       </div>
+
+      {/* Compact Overlapping Vertical Side Score Bar (hidden during overhead rack picker) */}
+      {!isPicking && !snapshot.isGameFinished && (
+        <div class="fixed left-4 top-1/2 -translate-y-1/2 flex flex-col items-center gap-2 pointer-events-none z-20">
+          <div class="text-[10px] font-black uppercase tracking-widest text-amber-300 bg-slate-950/90 border border-amber-400/40 px-2 py-0.5 rounded-full">
+            {maxPts} PTS
+          </div>
+          <div class="relative w-8 h-64 sm:h-72 rounded-full bg-slate-950/90 border-2 border-white/25 overflow-visible shadow-2xl">
+            <div class="absolute inset-0 rounded-full overflow-hidden">
+              {barOrder.map(({ p, origIdx, pct }) => {
+                const col = getThemeColorById(p.themeColor).hex;
+                const isAct = origIdx === snapshot.activePlayerIndex;
+                return (
+                  <div
+                    key={p.playerId}
+                    class="absolute bottom-0 left-0 right-0 rounded-b-full transition-all duration-300"
+                    style={{
+                      height: `${Math.max(4, pct)}%`,
+                      backgroundColor: col,
+                      opacity: isAct ? 1 : 0.88,
+                      borderTop: '2px solid rgba(255,255,255,0.9)',
+                    }}
+                  />
+                );
+              })}
+            </div>
+            {/* Character avatar badges anchored at the tip of each player's fill */}
+            {barOrder.map(({ p, origIdx, pct }) => {
+              const col = getThemeColorById(p.themeColor).hex;
+              const isAct = origIdx === snapshot.activePlayerIndex;
+              const isLeader = Boolean(leaderPlayerId && p.playerId === leaderPlayerId);
+              const bucket = Math.round(pct / 8);
+              const tieIdx = tieBuckets.get(bucket) ?? 0;
+              tieBuckets.set(bucket, tieIdx + 1);
+              return (
+                <div
+                  key={`av-${p.playerId}`}
+                  class="absolute flex items-center gap-1 transition-all duration-300"
+                  style={{
+                    bottom: `calc(${Math.max(4, pct)}% - 14px)`,
+                    left: `${36 + tieIdx * 54}px`,
+                  }}
+                >
+                  <div
+                    class={`relative w-7 h-7 rounded-full bg-slate-950/95 border-2 flex items-center justify-center shadow-lg ${
+                      isAct ? 'scale-110' : ''
+                    }`}
+                    style={{ borderColor: col }}
+                  >
+                    <FoodIcon id={p.characterId} className="w-5 h-5" />
+                    {isLeader && (
+                      <span class="absolute -top-2.5 left-1/2 -translate-x-1/2">
+                        <CrownIcon className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    class="px-1.5 py-0.5 rounded-full bg-slate-950/90 border border-white/15 font-mono text-[10px] font-black text-white leading-none"
+                    style={{ color: col }}
+                  >
+                    {p.totalScore}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <div class="text-[9px] font-black uppercase tracking-widest text-slate-300 bg-slate-950/85 px-2 py-0.5 rounded-full">
+            0
+          </div>
+        </div>
+      )}
 
       {/* Overhead Money Ball Rack Picker Banner + Floating Clickable Rack Pins + Gloved Pointer Hand */}
       {isPicking && (
@@ -248,7 +274,7 @@ export function BasketballHud(props: BasketballHudProps) {
         </div>
       )}
 
-      {/* Bottom Shooter Dock (no locked arc gauge!) */}
+      {/* Compact Bottom Shooter Dock */}
       <div class="flex items-end justify-between gap-3">
         <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/92 border border-white/15">
           <span class="text-2xl">{activeChar.emoji}</span>
@@ -257,10 +283,10 @@ export function BasketballHud(props: BasketballHudProps) {
               {isPicking
                 ? 'Select Money Rack'
                 : snapshot.phase === 'grabbing' || snapshot.phase === 'holding'
-                  ? 'Ball in Hands!'
+                  ? `Rack ${snapshot.spotIndex + 1}/5 • Ball in Hands!`
                   : snapshot.isMoneyBall
-                    ? 'Money Ball (+2)'
-                    : `Ball ${snapshot.ballInRack}/3`}
+                    ? `Rack ${snapshot.spotIndex + 1}/5 • Money Ball (+2)`
+                    : `Rack ${snapshot.spotIndex + 1}/5 • Ball ${snapshot.ballInRack}/3`}
             </div>
             <div class="text-sm font-black" style={{ color: activeColor.hex }}>
               {active?.name ?? 'Player'}

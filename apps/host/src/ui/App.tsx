@@ -15,9 +15,12 @@ import type {
   DogfightSnapshot,
   FrisbeeSnapshot,
   GolfSnapshot,
+  JetSkiSnapshot,
   PingPongSnapshot,
   PlayerWinRecord,
+  RaftingSnapshot,
   ShuffleboardSnapshot,
+  SumoSnapshot,
   TennisSnapshot,
 } from '@airsports/game-core';
 import {
@@ -48,6 +51,9 @@ import { ClayShootingHud } from './ClayShootingHud.js';
 import { CornholeHud } from './CornholeHud.js';
 import { DogfightHud } from './DogfightHud.js';
 import { ChefFlipHud } from './ChefFlipHud.js';
+import { RaftingHud } from './RaftingHud.js';
+import { SumoHud } from './SumoHud.js';
+import { JetSkiHud } from './JetSkiHud.js';
 import { TennisHud, type TennisSlotScreenPos } from './TennisHud.js';
 import { type HubPointerView, PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
@@ -73,6 +79,9 @@ export interface HostHudState {
   cornholeSnapshot: CornholeSnapshot | null;
   dogfightSnapshot: DogfightSnapshot | null;
   chefflipSnapshot: ChefFlipSnapshot | null;
+  raftingSnapshot: RaftingSnapshot | null;
+  sumoSnapshot: SumoSnapshot | null;
+  jetskiSnapshot: JetSkiSnapshot | null;
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
@@ -279,6 +288,12 @@ function isCurrentGameFinished(state: HostHudState): boolean {
       return Boolean(state.dogfightSnapshot?.isGameFinished);
     case 'chefflip':
       return Boolean(state.chefflipSnapshot?.isGameFinished);
+    case 'rafting':
+      return Boolean(state.raftingSnapshot?.isGameFinished);
+    case 'sumo':
+      return Boolean(state.sumoSnapshot?.isGameFinished);
+    case 'jetski':
+      return Boolean(state.jetskiSnapshot?.isGameFinished);
     default:
       return Boolean(state.snapshot?.isGameFinished);
   }
@@ -350,6 +365,57 @@ function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
     return (
       <ChefFlipHud
         snapshot={state.chefflipSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
+  if (state.activeGameId === 'rafting' && state.raftingSnapshot) {
+    return (
+      <RaftingHud
+        snapshot={state.raftingSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
+  if (state.activeGameId === 'sumo' && state.sumoSnapshot) {
+    return (
+      <SumoHud
+        snapshot={state.sumoSnapshot}
+        connectedPlayers={state.connectedPlayers}
+        leaderPlayerId={state.leaderPlayerId}
+        muted={state.muted}
+        showTelemetry={state.showTelemetry}
+        telemetry={state.telemetry}
+        exitVoteCount={state.exitVoteCount}
+        exitVoteTotal={state.exitVoteTotal}
+        onReturnToHub={actions.onReturnToHub}
+        onToggleMute={actions.onToggleMute}
+        onResetGame={actions.onResetGame}
+      />
+    );
+  }
+  if (state.activeGameId === 'jetski' && state.jetskiSnapshot) {
+    return (
+      <JetSkiHud
+        snapshot={state.jetskiSnapshot}
         connectedPlayers={state.connectedPlayers}
         leaderPlayerId={state.leaderPlayerId}
         muted={state.muted}

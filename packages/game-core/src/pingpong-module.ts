@@ -490,7 +490,9 @@ export class PingPongSportModule
     const pl = this.players[idx];
 
     if (input.type === 'PADDLE_POSE') {
-      pl.paddleX = clamp(input.paddleX, -0.95, 0.95);
+      const dirSign = idx === 0 ? 1 : -1;
+      const localX = clamp(input.paddleX, -0.95, 0.95);
+      pl.paddleX = localX * dirSign;
       pl.x = pl.paddleX * (PINGPONG_CONSTANTS.TABLE_HALF_W * 0.78);
       pl.paddleYaw = clamp(input.paddleYaw, -0.85, 0.85);
       pl.paddlePitch = clamp(input.paddlePitch, -0.7, 0.7);
@@ -500,7 +502,7 @@ export class PingPongSportModule
         pl.strokeSide = input.strokeSide;
       } else {
         const handSign = pl.handedness === 'right' ? 1 : -1;
-        pl.strokeSide = pl.paddleX * handSign >= -0.02 ? 'forehand' : 'backhand';
+        pl.strokeSide = localX * handSign >= -0.02 ? 'forehand' : 'backhand';
       }
       return;
     }
@@ -525,8 +527,10 @@ export class PingPongSportModule
 
     if (this.phase === 'rally' && idx === this.hitterIndex) {
       const timingError = this.getTimingError(idx);
+      const strokeDir = idx === 0 ? 1 : -1;
       const effectivePaddleX =
-        (input.stroke.paddleX ?? pl.paddleX) * PINGPONG_CONSTANTS.TABLE_HALF_W;
+        (input.stroke.paddleX !== undefined ? input.stroke.paddleX * strokeDir : pl.paddleX) *
+        PINGPONG_CONSTANTS.TABLE_HALF_W;
       const lateralErr = Math.abs(effectivePaddleX - this.ballPos.x);
       const inTiming =
         (this.bouncedOnReceiverHalf || Math.abs(timingError) <= 0.35) &&

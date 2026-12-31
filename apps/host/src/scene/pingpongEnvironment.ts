@@ -61,13 +61,16 @@ export function buildPingPongEnvironment(): PingPongEnvBuild {
   // 1. Warm loft hardwood floor & brick walls
   parts.push(box(18, 0.3, 18, '#78350f', 0, -0.15, 0));
   parts.push(box(13.5, 0.02, 12.0, '#1e293b', 0, 0.005, 0)); // sleek dark tournament court rug
-  parts.push(box(18, 7.5, 0.4, '#451a03', 0, 3.6, -6.4)); // back brick loft wall
+  parts.push(box(18, 7.5, 0.4, '#451a03', 0, 3.6, -6.4)); // north brick loft wall
+  parts.push(box(18, 7.5, 0.4, '#451a03', 0, 3.6, 6.4));  // south brick loft wall (for 2P split-screen!)
   parts.push(box(0.4, 7.5, 16, '#3b1506', -6.8, 3.6, 0));
   parts.push(box(0.4, 7.5, 16, '#3b1506', 6.8, 3.6, 0));
 
   // Neon arcade trim tubes along back & side walls
   emissive.push(box(10.5, 0.14, 0.12, '#38bdf8', 0, 3.9, -6.12));
   emissive.push(box(7.8, 0.12, 0.12, '#f472b6', 0, 3.55, -6.12));
+  emissive.push(box(10.5, 0.14, 0.12, '#f472b6', 0, 3.9, 6.12));
+  emissive.push(box(7.8, 0.12, 0.12, '#38bdf8', 0, 3.55, 6.12));
   emissive.push(box(0.12, 0.12, 9.5, '#facc15', -6.5, 3.4, -0.5));
   emissive.push(box(0.12, 0.12, 9.5, '#facc15', 6.5, 3.4, -0.5));
 

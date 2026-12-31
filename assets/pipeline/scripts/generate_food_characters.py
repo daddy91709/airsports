@@ -50,6 +50,8 @@ CHEEK_ANCHORS = {
     "soda":     (0.116, 0.210, 0.155),
     "bacon":    (0.105, 0.280, 0.072),
     "tomato":   (0.125, 0.180, 0.228),
+    "toast":    (0.115, 0.235, 0.088),
+    "strawberry": (0.112, 0.220, 0.182),
 }
 
 
@@ -1151,6 +1153,110 @@ def build_tomato(pb: PartBuilder):
     pb.add_rosy_cheeks("tomato")
 
 
+def build_toast(pb: PartBuilder):
+    """Cute ham & melted cheese toasted sandwich with golden crust, pink ham & corner cheddar flaps."""
+    crust_corners = [(-0.205, 0.025), (0.205, 0.025), (0.215, 0.445), (-0.215, 0.445)]
+    crust_pts = rounded_polygon_2d(crust_corners, [0.042, 0.042, 0.058, 0.058], arc_steps=5)
+    crumb_corners = [(-0.172, 0.062), (0.172, 0.062), (0.180, 0.408), (-0.180, 0.408)]
+    crumb_pts = rounded_polygon_2d(crumb_corners, [0.032, 0.032, 0.044, 0.044], arc_steps=4)
+
+    # Back & front toasted bread slices with crisp golden crust rim + warm buttered crumb face
+    for sz in (-0.052, 0.052):
+        pb.add_extruded_poly(crust_pts, 0.042, "#b45309", pos=(0.0, 0.0, sz), bevel_amount=0.014, bevel_segments=2)
+        pb.add_extruded_poly(crumb_pts, 0.050, "#f5deb3", pos=(0.0, 0.0, sz * 1.12), bevel_amount=0.010, bevel_segments=2)
+
+    # Pink cooked ham slice peeking out around the edges
+    ham_corners = [(-0.240, 0.085), (0.240, 0.085), (0.236, 0.415), (-0.236, 0.415)]
+    ham_pts = rounded_polygon_2d(ham_corners, [0.05, 0.05, 0.06, 0.06], arc_steps=4)
+    pb.add_extruded_poly(ham_pts, 0.024, "#fb7185", pos=(0.008, 0.015, 0.008), bevel_amount=0.008, bevel_segments=2)
+
+    # Melted golden cheddar cheese peeking diagonally at the sides & bottom corners
+    cheese_corners = [(-0.228, 0.055), (0.228, 0.055), (0.222, 0.400), (-0.222, 0.400)]
+    cheese_pts = rounded_polygon_2d(cheese_corners, [0.025, 0.025, 0.025, 0.025], arc_steps=3)
+    pb.add_extruded_poly(
+        cheese_pts,
+        0.022,
+        "#facc15",
+        pos=(-0.006, 0.0, -0.008),
+        rot_xyz=(0.0, 0.0, 0.14),
+        bevel_amount=0.007,
+        bevel_segments=2,
+    )
+    # Cute glossy melted cheese drips hugging both side edges
+    pb.add_sphere(0.032, "#f59e0b", pos=(-0.228, 0.155, 0.004), scale=(0.85, 1.35, 1.0), segments=10, rings=8)
+    pb.add_sphere(0.028, "#facc15", pos=(0.226, 0.295, 0.006), scale=(0.85, 1.45, 1.0), segments=10, rings=8)
+
+    pb.add_rosy_cheeks("toast")
+
+
+def build_strawberry(pb: PartBuilder):
+    """Smooth heart-shaped crimson strawberry with golden seeds, lush green calyx & curved stem."""
+    berry_profile = [
+        (0.0, 0.015),
+        (0.048, 0.025),
+        (0.115, 0.075),
+        (0.185, 0.165),
+        (0.225, 0.255),
+        (0.232, 0.325),
+        (0.205, 0.395),
+        (0.135, 0.440),
+        (0.055, 0.452),
+        (0.0, 0.440),
+    ]
+    pb.add_lathe(berry_profile, "#ef4444", segments=24, shading_range=0.07)
+
+    # Golden strawberry seeds nestled around the berry (skipping the front eye/cheek face patch)
+    seed_rows = [
+        (0.115, 0.148, 6, 0.2),
+        (0.205, 0.206, 8, 0.55),
+        (0.305, 0.230, 8, 0.22),
+        (0.382, 0.208, 6, 0.5),
+    ]
+    for sy, sr, count, phase in seed_rows:
+        for k in range(count):
+            ang = phase + (2.0 * math.pi * k) / count
+            sx = math.sin(ang) * sr
+            sz = math.cos(ang) * sr
+            # Leave front face clear so eyes & rosy cheeks pop cleanly!
+            if sz > 0.115 and abs(sx) < 0.165 and 0.19 <= sy <= 0.35:
+                continue
+            pb.add_sphere(
+                0.015,
+                "#fde047",
+                pos=(sx, sy, sz),
+                scale=(0.75, 1.35, 0.65),
+                rot_xyz=(0.0, ang, 0.0),
+                segments=8,
+                rings=6,
+            )
+
+    # Lush 5-leaf bright green calyx crown splayed cleanly over the top
+    for i in range(5):
+        ang = (2.0 * math.pi * i) / 5.0 + 0.12
+        lx = math.sin(ang) * 0.115
+        lz = math.cos(ang) * 0.115
+        pb.add_sphere(
+            0.056,
+            "#22c55e" if i % 2 == 0 else "#16a34a",
+            pos=(lx, 0.448, lz),
+            rot_xyz=(0.38 * math.cos(ang), ang, -0.38 * math.sin(ang)),
+            scale=(0.64, 0.24, 1.55),
+            segments=10,
+            rings=6,
+        )
+
+    # Cute curved green stem popping up from the center
+    stem_pts = [
+        (0.0, 0.435, 0.0),
+        (0.010, 0.495, 0.0),
+        (0.036, 0.540, -0.010),
+        (0.068, 0.558, -0.018),
+    ]
+    pb.add_tube(stem_pts, [0.024, 0.019, 0.016, 0.013], "#15803d", ring_segments=8, cap_ends=True, shading_range=0.05)
+
+    pb.add_rosy_cheeks("strawberry")
+
+
 BUILDERS = {
     "pizza": build_pizza,
     "burger": build_burger,
@@ -1164,6 +1270,8 @@ BUILDERS = {
     "soda": build_soda,
     "bacon": build_bacon,
     "tomato": build_tomato,
+    "toast": build_toast,
+    "strawberry": build_strawberry,
 }
 
 
