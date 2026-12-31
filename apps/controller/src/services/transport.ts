@@ -56,6 +56,8 @@ export class ControllerTransport {
   private pingSeq = 0;
   private remoteDescSet = false;
   private pendingIceCandidates: RTCIceCandidateInit[] = [];
+  private reopenTimer: number | null = null;
+  private openSignaling: (() => void) | null = null;
 
   constructor(private readonly cb: ControllerTransportCallbacks) {}
 
@@ -67,8 +69,13 @@ export class ControllerTransport {
     return this.playerId;
   }
 
+  /** True while the host is reachable, over signaling or over WebRTC alone. */
   public isSocketOpen(): boolean {
-    return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+    return this.ws?.readyState === WebSocket.OPEN || this.isRtcOpen();
+  }
+
+  private isRtcOpen(): boolean {
+    return this.imuDc?.readyState === 'open' && this.ctrlDc?.readyState === 'open';
   }
 
   public connect(
@@ -82,50 +89,68 @@ export class ControllerTransport {
     this.disconnect();
     this.setMode('connecting');
 
-    const ws = new WebSocket(signalingUrl);
-    this.ws = ws;
+    const open = () => {
+      const ws = new WebSocket(signalingUrl);
+      this.ws = ws;
 
-    ws.addEventListener('open', () => {
-      if (this.ws !== ws) return;
-      this.lastActivityMs = Date.now();
-      this.sendSignal({
-        type: 'JOIN_ROOM',
-        v: PROTOCOL_VERSION,
-        roomCode,
-        playerName,
-        guestId,
-        characterId,
-        themeColor,
+      ws.addEventListener('open', () => {
+        if (this.ws !== ws) return;
+        this.lastActivityMs = Date.now();
+        this.sendSignal({
+          type: 'JOIN_ROOM',
+          v: PROTOCOL_VERSION,
+          roomCode,
+          playerName,
+          guestId,
+          characterId,
+          themeColor,
+          keepRtc: this.isRtcOpen(),
+        });
       });
-    });
 
-    ws.addEventListener('message', (ev) => {
-      if (this.ws !== ws) return;
-      this.lastActivityMs = Date.now();
-      const parsed = safeJsonParse(String(ev.data)) as SignalingMessage | null;
-      if (!parsed || typeof parsed !== 'object') return;
-      this.handleSignaling(parsed);
-    });
+      ws.addEventListener('message', (ev) => {
+        if (this.ws !== ws) return;
+        if (!this.isRtcOpen()) this.lastActivityMs = Date.now();
+        const parsed = safeJsonParse(String(ev.data)) as SignalingMessage | null;
+        if (!parsed || typeof parsed !== 'object') return;
+        this.handleSignaling(parsed);
+      });
 
-    ws.addEventListener('error', () => {
-      if (this.ws !== ws) return;
-      this.cb.onError('Could not reach signaling server. Check Wi-Fi / URL.');
-    });
+      ws.addEventListener('error', () => {
+        if (this.ws !== ws || this.isRtcOpen()) return;
+        this.cb.onError('Could not reach signaling server. Check Wi-Fi / URL.');
+      });
 
-    ws.addEventListener('close', () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      if (this.mode !== 'disconnected') {
-        this.closePeerConnection();
-        this.setMode('disconnected');
-        this.cb.onDisconnect('Signaling connection closed');
-      }
-      this.cleanupTimers();
-    });
+      ws.addEventListener('close', () => {
+        if (this.ws !== ws) return;
+        this.ws = null;
+        // The P2P link is healthy: keep playing and rejoin signaling in the background
+        if (this.isRtcOpen()) this.reopenSignaling();
+        else this.drop();
+      });
+    };
+    this.openSignaling = open;
+    open();
+  }
+
+  private reopenSignaling(): void {
+    if (this.reopenTimer !== null) clearTimeout(this.reopenTimer);
+    this.reopenTimer = window.setTimeout(() => {
+      this.reopenTimer = null;
+      this.openSignaling?.();
+    }, 3000);
+  }
+
+  private drop(): void {
+    this.cleanupTimers();
+    if (this.mode === 'disconnected') return;
+    this.disconnect();
+    this.cb.onDisconnect('Signaling connection closed');
   }
 
   public disconnect(): void {
     this.cleanupTimers();
+    this.openSignaling = null;
     this.closePeerConnection();
     const prevWs = this.ws;
     this.ws = null;
@@ -171,11 +196,8 @@ export class ControllerTransport {
    */
   public simulateDrop(): void {
     this.closePeerConnection();
-    try {
-      this.ws?.close();
-    } catch {
-      // ignore
-    }
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.close();
+    else this.drop();
   }
 
   private closePeerConnection(): void {
@@ -239,6 +261,10 @@ export class ControllerTransport {
   private handleSignaling(msg: SignalingMessage): void {
     switch (msg.type) {
       case 'ROOM_JOINED': {
+        if (this.isRtcOpen() && msg.playerId === this.playerId) {
+          this.hostId = msg.hostId;
+          return;
+        }
         this.roomCode = msg.roomCode;
         this.playerId = msg.playerId;
         this.hostId = msg.hostId;
@@ -255,10 +281,15 @@ export class ControllerTransport {
         return;
       }
       case 'ROOM_ERROR': {
+        if (this.isRtcOpen()) {
+          if (msg.code === 'INVALID_ROOM') this.ws?.close();
+          return;
+        }
         this.cb.onError(msg.message, msg.code, msg.takenCharacters);
         return;
       }
       case 'HOST_DISCONNECTED': {
+        if (msg.reason === 'timeout' && this.isRtcOpen()) return;
         this.disconnect();
         this.cb.onDisconnect('Host ended the session');
         return;
@@ -380,8 +411,13 @@ export class ControllerTransport {
 
       pc.addEventListener('connectionstatechange', () => {
         if (this.pc !== pc) return;
-        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        if (pc.connectionState === 'failed') {
           this.activateWsFallback();
+        } else if (pc.connectionState === 'disconnected') {
+          // ICE often recovers by itself (Wi-Fi roaming, short radio loss)
+          window.setTimeout(() => {
+            if (this.pc === pc && pc.connectionState === 'disconnected') this.activateWsFallback();
+          }, 4000);
         }
       });
 
@@ -414,6 +450,10 @@ export class ControllerTransport {
     }
     if (closeRtc) {
       this.closePeerConnection();
+      if (this.mode === 'webrtc') {
+        // A working P2P link was lost: try once more when the network has settled
+        this.fallbackTimer = window.setTimeout(() => this.startWebRtcAttempt(), 8000);
+      }
     } else if (this.pc) {
       const pendingPc = this.pc;
       this.fallbackTimer = window.setTimeout(() => {
@@ -424,7 +464,10 @@ export class ControllerTransport {
       }, 15000);
     }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.lastActivityMs = Date.now();
       this.setMode('ws-fallback');
+    } else {
+      this.drop();
     }
   }
 
@@ -448,7 +491,9 @@ export class ControllerTransport {
     this.pingTimer = window.setInterval(() => {
       if (this.mode === 'webrtc' || this.mode === 'ws-fallback') {
         if (Date.now() - this.lastActivityMs > 6500) {
-          this.simulateDrop();
+          // A silent P2P link moves to the relay first; a silent relay means the host is gone
+          if (this.mode === 'webrtc') this.activateWsFallback();
+          else this.simulateDrop();
           return;
         }
         this.sendCtrl({
@@ -478,6 +523,10 @@ export class ControllerTransport {
     if (this.fallbackTimer !== null) {
       clearTimeout(this.fallbackTimer);
       this.fallbackTimer = null;
+    }
+    if (this.reopenTimer !== null) {
+      clearTimeout(this.reopenTimer);
+      this.reopenTimer = null;
     }
     if (this.pingTimer !== null) {
       clearInterval(this.pingTimer);

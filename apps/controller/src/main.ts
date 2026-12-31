@@ -825,8 +825,8 @@ const transport = new ControllerTransport({
       ensureValidSelectedCharacter();
     }
     if (state.screen === 'play' && state.reconnecting) {
-      // Retry quietly while reconnecting unless the room was destroyed
-      if (code === 'INVALID_ROOM') {
+      // Retry quietly: after a server restart the TV needs a moment to reopen the room
+      if (code === 'INVALID_ROOM' && autoReconnectAttempt > 12) {
         sessionActive = false;
         stopAutoReconnect();
         state.reconnecting = false;

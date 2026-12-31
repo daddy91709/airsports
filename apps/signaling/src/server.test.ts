@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SignalingMessage } from '@airsports/protocol';
-import { type RunningSignalingServer, createSignalingServer } from './server.js';
+import {
+  type RunningSignalingServer,
+  type SignalingServerOptions,
+  createSignalingServer,
+} from './server.js';
 
 function waitForMessage<T extends SignalingMessage['type']>(
   ws: WebSocket,
@@ -186,7 +190,7 @@ describe('@airsports/signaling server', () => {
   });
 
   it('preserves player seats across disconnects and reclaims exact playerId/slot by guestId or offline name', async () => {
-    server = await createSignalingServer({ port: 0, host: '127.0.0.1' });
+    server = await createSignalingServer({ port: 0, host: '127.0.0.1', nameReclaimDelayMs: 0 });
     const url = `ws://127.0.0.1:${server.port}`;
 
     const hostWs = await connectWs(url);
@@ -429,5 +433,143 @@ describe('@airsports/signaling server', () => {
     const retried = await retryP;
     expect(retried.slot).toBe(2);
     expect(retried.characterId).toBe('onigiri');
+  });
+
+  const start = async (options: SignalingServerOptions = {}) => {
+    server = await createSignalingServer({ port: 0, host: '127.0.0.1', ...options });
+    return server;
+  };
+  const open = async () => {
+    const ws = await connectWs(`ws://127.0.0.1:${server!.port}`);
+    sockets.push(ws);
+    return ws;
+  };
+  const request = <T extends SignalingMessage['type']>(ws: WebSocket, msg: object, reply: T) => {
+    const p = waitForMessage(ws, reply);
+    ws.send(JSON.stringify({ v: PROTOCOL_VERSION, ...msg }));
+    return p;
+  };
+  const join = (ws: WebSocket, roomCode: string, id: string, extra: object = {}) =>
+    request(ws, { type: 'JOIN_ROOM', roomCode, playerName: id, guestId: `guest_${id}`, ...extra }, 'ROOM_JOINED');
+
+  it('lets a host that lost its link resume the room with every seat intact', async () => {
+    await start();
+    const host = await open();
+    const phone = await open();
+    const room = await request(host, { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+    const seat = await join(phone, room.roomCode, 'ada');
+    host.terminate();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const thief = await open();
+    const stolen = await request(
+      thief,
+      { type: 'CREATE_ROOM', preferredCode: room.roomCode, resumeToken: 'x'.repeat(32) },
+      'ROOM_CREATED',
+    );
+    expect(stolen.roomCode).not.toBe(room.roomCode);
+
+    const back = await open();
+    const resumed = await request(
+      back,
+      { type: 'CREATE_ROOM', preferredCode: room.roomCode, resumeToken: room.resumeToken },
+      'ROOM_CREATED',
+    );
+    expect(resumed.roomCode).toBe(room.roomCode);
+    expect(resumed.hostId).toBe(room.hostId);
+    expect(resumed.players).toMatchObject([{ playerId: seat.playerId, connected: true }]);
+  });
+
+  it('closes the room at once when the TV is closed, and after the grace period when it never returns', async () => {
+    await start({ hostGraceMs: 80 });
+    for (const [close, reason] of [
+      [(ws: WebSocket) => ws.close(1001), 'ended'],
+      [(ws: WebSocket) => ws.terminate(), 'timeout'],
+    ] as const) {
+      const host = await open();
+      const phone = await open();
+      const room = await request(host, { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+      await join(phone, room.roomCode, 'ada');
+      const gone = waitForMessage(phone, 'HOST_DISCONNECTED');
+      close(host);
+      expect((await gone).reason).toBe(reason);
+      expect(server!.getRoomCount()).toBe(0);
+    }
+  });
+
+  it('restores player identities after a server restart from the seats held by the host', async () => {
+    await start();
+    const host = await open();
+    const seat = {
+      playerId: 'p2_abc123',
+      guestId: 'guest_ada',
+      name: 'ada',
+      slot: 2,
+      characterId: 'gyoza',
+      themeColor: 'coral',
+    };
+    const room = await request(
+      host,
+      { type: 'CREATE_ROOM', preferredCode: 'QRST', seats: [seat, { ...seat, playerId: '<bad>' }, null] },
+      'ROOM_CREATED',
+    );
+    expect(room.roomCode).toBe('QRST');
+    const back = await join(await open(), 'QRST', 'ada');
+    expect(back).toMatchObject({ playerId: 'p2_abc123', slot: 2, characterId: 'gyoza', reconnected: true });
+    expect((await join(await open(), 'QRST', 'bob')).slot).toBe(1);
+  });
+
+  it('gives an abandoned seat to a new player only when the room is full', async () => {
+    await start({ seatReserveMs: 60 });
+    const host = await open();
+    const { roomCode } = await request(host, { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+    const phones: WebSocket[] = [];
+    const seats = [];
+    for (const id of ['a', 'b', 'c', 'd']) {
+      phones.push(await open());
+      seats.push(await join(phones.at(-1)!, roomCode, id));
+    }
+    const left = waitForMessage(host, 'PLAYER_LEFT');
+    phones[1]!.close();
+    expect((await left).reason).toBe('left');
+    const late = await open();
+    const full = await request(late, { type: 'JOIN_ROOM', roomCode, playerName: 'e' }, 'ROOM_ERROR');
+    expect(full.code).toBe('ROOM_FULL');
+    await new Promise((r) => setTimeout(r, 80));
+    const expired = waitForMessage(host, 'PLAYER_LEFT');
+    expect((await join(late, roomCode, 'e')).slot).toBe(2);
+    expect(await expired).toMatchObject({ playerId: seats[1]!.playerId, reason: 'expired' });
+  });
+
+  it('does not hand a seat that just dropped to a namesake', async () => {
+    await start();
+    const host = await open();
+    const { roomCode } = await request(host, { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+    const first = await open();
+    const seat = await join(first, roomCode, 'marco');
+    const left = waitForMessage(host, 'PLAYER_LEFT');
+    first.terminate();
+    expect((await left).reason).toBe('disconnected');
+    const namesake = await join(await open(), roomCode, 'marco', { guestId: 'guest_other' });
+    expect(namesake.playerId).not.toBe(seat.playerId);
+    expect((await join(await open(), roomCode, 'marco')).playerId).toBe(seat.playerId);
+  });
+
+  it('caps rooms, message rate and message size', async () => {
+    await start({ maxRooms: 1 });
+    await request(await open(), { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+    const second = await request(await open(), { type: 'CREATE_ROOM' }, 'ROOM_ERROR');
+    expect(second.code).toBe('SERVER_BUSY');
+
+    const closeCode = (ws: WebSocket) => new Promise<number>((r) => ws.once('close', r));
+    const big = await open();
+    const bigClosed = closeCode(big);
+    big.send('x'.repeat(100_000));
+    expect(await bigClosed).toBe(1009);
+
+    const flood = await open();
+    const floodClosed = closeCode(flood);
+    for (let i = 0; i < 3000; i++) flood.send('{"type":"RELAY_IMU"}');
+    expect(await floodClosed).toBe(1008);
   });
 });

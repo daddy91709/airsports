@@ -9,11 +9,13 @@ import {
   PROTOCOL_VERSION,
   type CharacterId,
   type PlayerSummary,
+  type ResumeSeat,
   type SignalingMessage,
   type ThemeColorId,
   generateRoomCode,
   isValidCharacterId,
   isValidRoomCode,
+  isRecord,
   isValidThemeColorId,
   normalizeRoomCode,
   safeJsonParse,
@@ -35,7 +37,10 @@ interface PlayerSeat {
 interface RoomState {
   code: string;
   hostId: string;
-  hostWs: WebSocket;
+  hostWs: WebSocket | null;
+  resumeToken: string;
+  /** Pending teardown while the host's signaling link is down. */
+  hostGraceTimer: NodeJS.Timeout | null;
   seats: Map<string, PlayerSeat>;
   createdAt: number;
 }
@@ -44,6 +49,48 @@ export interface SignalingServerOptions {
   port?: number;
   host?: string;
   tls?: { key: Buffer; cert: Buffer } | null;
+  /** How long a room survives without its host before it is closed. */
+  hostGraceMs?: number;
+  /** How long an offline player's seat and character stay reserved when someone else needs them. */
+  seatReserveMs?: number;
+  /** How long a seat must be offline before it can be reclaimed by name from another browser. */
+  nameReclaimDelayMs?: number;
+  maxRooms?: number;
+}
+
+/** Largest legitimate message is an SDP offer (a few KB). */
+const MAX_PAYLOAD_BYTES = 64 * 1024;
+/** Token bucket per socket; a phone streams IMU at 60 Hz and the host fans out to 4 phones. */
+const MAX_MESSAGES_PER_SEC = 400;
+const MAX_MESSAGE_BURST = 800;
+/** 1000 normal, 1001 tab closed, 1005 `ws.close()` without a code. Anything else is a lost link. */
+const DELIBERATE_CLOSE_CODES: ReadonlySet<number> = new Set([1000, 1001, 1005]);
+
+function tokensMatch(a: string, b: unknown): boolean {
+  if (typeof b !== 'string' || b.length !== a.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'latin1'), Buffer.from(b, 'latin1'));
+}
+
+function parseResumeSeats(value: unknown): ResumeSeat[] {
+  if (!Array.isArray(value)) return [];
+  const seats: ResumeSeat[] = [];
+  for (const raw of value.slice(0, MAX_PLAYERS_PER_ROOM) as unknown[]) {
+    if (!isRecord(raw)) continue;
+    const { playerId, guestId, name, slot, characterId, themeColor } = raw;
+    if (typeof playerId !== 'string' || !/^p\d_[0-9a-f]{6}$/.test(playerId)) continue;
+    if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 1 || slot > MAX_PLAYERS_PER_ROOM) continue;
+    if (!isValidCharacterId(characterId) || !isValidThemeColorId(themeColor)) continue;
+    if (seats.some((s) => s.playerId === playerId || s.slot === slot || s.characterId === characterId)) continue;
+    seats.push({
+      playerId,
+      guestId: typeof guestId === 'string' && guestId ? guestId.slice(0, 64) : null,
+      name: (typeof name === 'string' && name.trim().slice(0, 18)) || `Player ${slot}`,
+      slot,
+      characterId,
+      themeColor,
+    });
+  }
+  return seats;
 }
 
 export interface RunningSignalingServer {
@@ -62,16 +109,34 @@ function sendJson(ws: WebSocket | null | undefined, msg: SignalingMessage): void
 export async function createSignalingServer(
   options: SignalingServerOptions = {},
 ): Promise<RunningSignalingServer> {
+  const hostGraceMs = options.hostGraceMs ?? 60_000;
+  const seatReserveMs = options.seatReserveMs ?? 120_000;
+  const nameReclaimDelayMs = options.nameReclaimDelayMs ?? 8_000;
+  const maxRooms = options.maxRooms ?? 500;
   const rooms = new Map<string, RoomState>();
   const socketMeta = new Map<
     WebSocket,
     { role: 'host' | 'controller'; roomCode: string; peerId: string }
   >();
 
+  const isSeatAbandoned = (seat: PlayerSeat): boolean =>
+    !seat.connected && seat.disconnectedAt !== null && Date.now() - seat.disconnectedAt >= seatReserveMs;
+
+  const releaseSeat = (room: RoomState, seat: PlayerSeat): void => {
+    room.seats.delete(seat.id);
+    sendJson(room.hostWs, {
+      type: 'PLAYER_LEFT',
+      v: PROTOCOL_VERSION,
+      roomCode: room.code,
+      playerId: seat.id,
+      reason: 'expired',
+    });
+  };
+
   const getTakenCharacters = (room: RoomState, excludePlayerId?: string): CharacterId[] => {
     const taken: CharacterId[] = [];
     for (const seat of room.seats.values()) {
-      if (excludePlayerId && seat.id === excludePlayerId) continue;
+      if ((excludePlayerId && seat.id === excludePlayerId) || isSeatAbandoned(seat)) continue;
       if (!taken.includes(seat.characterId)) {
         taken.push(seat.characterId);
       }
@@ -154,7 +219,7 @@ export async function createSignalingServer(
         JSON.stringify({
           exists: true,
           roomCode: room.code,
-          playerCount: room.seats.size,
+          playerCount: Array.from(room.seats.values()).filter((s) => !isSeatAbandoned(s)).length,
           maxPlayers: MAX_PLAYERS_PER_ROOM,
           takenCharacters: getTakenCharacters(room),
           mySeat: mySeat
@@ -180,7 +245,7 @@ export async function createSignalingServer(
     ? https.createServer({ key: options.tls.key, cert: options.tls.cert }, requestHandler)
     : http.createServer(requestHandler);
 
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES });
   const aliveSockets = new WeakSet<WebSocket>();
 
   // Periodic WebSocket keepalive so half-open mobile sockets are cleaned up promptly
@@ -218,7 +283,8 @@ export async function createSignalingServer(
       .sort((a, b) => a.slot - b.slot)
       .map(makeSummary);
 
-  const allocateRoomCode = (preferred?: string): string => {
+  const allocateRoomCode = (preferred?: string): string | null => {
+    if (rooms.size >= maxRooms) return null;
     if (preferred) {
       const norm = normalizeRoomCode(preferred);
       if (isValidRoomCode(norm) && !rooms.has(norm)) return norm;
@@ -227,7 +293,7 @@ export async function createSignalingServer(
       const code = generateRoomCode();
       if (!rooms.has(code)) return code;
     }
-    return generateRoomCode();
+    return null;
   };
 
   const allocateSlot = (room: RoomState): number => {
@@ -238,7 +304,24 @@ export async function createSignalingServer(
     return -1;
   };
 
-  const cleanupSocket = (ws: WebSocket): void => {
+  const closeRoom = (room: RoomState, reason: 'ended' | 'timeout'): void => {
+    if (room.hostGraceTimer) clearTimeout(room.hostGraceTimer);
+    rooms.delete(room.code);
+    for (const seat of room.seats.values()) {
+      if (!seat.ws) continue;
+      sendJson(seat.ws, {
+        type: 'HOST_DISCONNECTED',
+        v: PROTOCOL_VERSION,
+        roomCode: room.code,
+        reason,
+      });
+      socketMeta.delete(seat.ws);
+      // Phones still linked over WebRTC notice the close and rejoin once the host is back
+      if (reason === 'timeout') seat.ws.close(1012);
+    }
+  };
+
+  const cleanupSocket = (ws: WebSocket, deliberate = true): void => {
     const meta = socketMeta.get(ws);
     if (!meta) return;
     socketMeta.delete(ws);
@@ -248,17 +331,13 @@ export async function createSignalingServer(
 
     if (meta.role === 'host') {
       if (room.hostWs !== ws) return;
-      for (const seat of room.seats.values()) {
-        if (seat.ws) {
-          sendJson(seat.ws, {
-            type: 'HOST_DISCONNECTED',
-            v: PROTOCOL_VERSION,
-            roomCode: room.code,
-          });
-          socketMeta.delete(seat.ws);
-        }
+      if (deliberate) {
+        closeRoom(room, 'ended');
+        return;
       }
-      rooms.delete(room.code);
+      room.hostWs = null;
+      room.hostGraceTimer = setTimeout(() => closeRoom(room, 'timeout'), hostGraceMs);
+      room.hostGraceTimer.unref();
     } else {
       const seat = room.seats.get(meta.peerId);
       // Guard: if the player already reclaimed this seat with a newer socket, do not clobber it
@@ -271,18 +350,52 @@ export async function createSignalingServer(
         v: PROTOCOL_VERSION,
         roomCode: room.code,
         playerId: seat.id,
-        reason: 'disconnected',
+        reason: deliberate ? 'left' : 'disconnected',
       });
     }
   };
 
+  /** Hands a room back to the host that created it. Returns false if the token does not match. */
+  const resumeRoom = (ws: WebSocket, code: string, token: unknown): boolean => {
+    const room = rooms.get(code);
+    if (!room || !tokensMatch(room.resumeToken, token)) return false;
+    const staleWs = room.hostWs;
+    if (staleWs && staleWs !== ws) {
+      socketMeta.delete(staleWs);
+      staleWs.terminate();
+    }
+    if (room.hostGraceTimer) clearTimeout(room.hostGraceTimer);
+    room.hostGraceTimer = null;
+    room.hostWs = ws;
+    socketMeta.set(ws, { role: 'host', roomCode: code, peerId: room.hostId });
+    sendJson(ws, {
+      type: 'ROOM_CREATED',
+      v: PROTOCOL_VERSION,
+      roomCode: code,
+      hostId: room.hostId,
+      resumeToken: room.resumeToken,
+      players: makePlayerSummaries(room),
+    });
+    return true;
+  };
+
   wss.on('connection', (ws) => {
     aliveSockets.add(ws);
+    let tokens = MAX_MESSAGE_BURST;
+    let lastRefillMs = Date.now();
     ws.on('pong', () => {
       aliveSockets.add(ws);
     });
     ws.on('message', (rawData) => {
       aliveSockets.add(ws);
+      const now = Date.now();
+      tokens = Math.min(MAX_MESSAGE_BURST, tokens + ((now - lastRefillMs) / 1000) * MAX_MESSAGES_PER_SEC);
+      lastRefillMs = now;
+      if (tokens < 1) {
+        ws.close(1008, 'Rate limit exceeded');
+        return;
+      }
+      tokens -= 1;
       try {
         const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
         const parsed = safeJsonParse(text) as SignalingMessage | null;
@@ -301,13 +414,37 @@ export async function createSignalingServer(
             cleanupSocket(ws);
             const preferred =
               typeof parsed.preferredCode === 'string' ? parsed.preferredCode : undefined;
+            if (preferred && resumeRoom(ws, normalizeRoomCode(preferred), parsed.resumeToken)) return;
             const roomCode = allocateRoomCode(preferred);
+            if (!roomCode) {
+              sendJson(ws, {
+                type: 'ROOM_ERROR',
+                v: PROTOCOL_VERSION,
+                code: 'SERVER_BUSY',
+                message: 'Too many active rooms, try again shortly',
+              });
+              return;
+            }
+            const resumeToken = crypto.randomBytes(16).toString('hex');
+            const seats = new Map<string, PlayerSeat>();
+            for (const { playerId, ...rest } of parseResumeSeats(parsed.seats)) {
+              seats.set(playerId, {
+                ...rest,
+                id: playerId,
+                ws: null,
+                connected: false,
+                calibrated: true,
+                disconnectedAt: Date.now(),
+              });
+            }
             const hostId = `host_${crypto.randomBytes(4).toString('hex')}`;
             rooms.set(roomCode, {
               code: roomCode,
               hostId,
               hostWs: ws,
-              seats: new Map(),
+              resumeToken,
+              hostGraceTimer: null,
+              seats,
               createdAt: Date.now(),
             });
             socketMeta.set(ws, { role: 'host', roomCode, peerId: hostId });
@@ -316,6 +453,7 @@ export async function createSignalingServer(
               v: PROTOCOL_VERSION,
               roomCode,
               hostId,
+              resumeToken,
             });
             return;
           }
@@ -361,7 +499,12 @@ export async function createSignalingServer(
             if (!reclaimSeat && cleanName) {
               const lower = cleanName.toLowerCase();
               for (const seat of room.seats.values()) {
-                if (!seat.connected && seat.name.toLowerCase() === lower) {
+                const offlineMs = seat.disconnectedAt === null ? 0 : Date.now() - seat.disconnectedAt;
+                if (
+                  !seat.connected &&
+                  offlineMs >= nameReclaimDelayMs &&
+                  seat.name.toLowerCase() === lower
+                ) {
                   reclaimSeat = seat;
                   break;
                 }
@@ -370,6 +513,10 @@ export async function createSignalingServer(
 
             if (reclaimSeat) {
               const takenByOthers = getTakenCharacters(room, reclaimSeat.id);
+              // A returning player whose character was reassigned meanwhile gets a free one
+              if (!requestedChar && takenByOthers.includes(reclaimSeat.characterId)) {
+                reclaimSeat.characterId = pickFirstAvailableCharacter(takenByOthers);
+              }
               if (requestedChar && takenByOthers.includes(requestedChar)) {
                 sendJson(ws, {
                   type: 'ROOM_ERROR',
@@ -428,11 +575,19 @@ export async function createSignalingServer(
                 v: PROTOCOL_VERSION,
                 roomCode: code,
                 player: summary,
+                guestId: reclaimSeat.guestId,
+                keepRtc: parsed.keepRtc === true,
               });
               return;
             }
 
-            // 2. Allocate a brand new seat
+            // 2. Allocate a brand new seat, freeing the one left empty the longest if the room is full
+            if (allocateSlot(room) < 0) {
+              const abandoned = Array.from(room.seats.values())
+                .filter(isSeatAbandoned)
+                .sort((a, b) => (a.disconnectedAt ?? 0) - (b.disconnectedAt ?? 0))[0];
+              if (abandoned) releaseSeat(room, abandoned);
+            }
             const slot = allocateSlot(room);
             if (slot < 0) {
               sendJson(ws, {
@@ -457,6 +612,9 @@ export async function createSignalingServer(
             }
 
             const characterId = requestedChar ?? pickFirstAvailableCharacter(taken);
+            for (const other of [...room.seats.values()]) {
+              if (other.characterId === characterId) releaseSeat(room, other);
+            }
             const themeColor =
               requestedColor ??
               DEFAULT_SLOT_THEME_COLORS[(slot - 1) % DEFAULT_SLOT_THEME_COLORS.length]!;
@@ -497,6 +655,7 @@ export async function createSignalingServer(
               v: PROTOCOL_VERSION,
               roomCode: code,
               player: summary,
+              guestId,
             });
             return;
           }
@@ -518,6 +677,8 @@ export async function createSignalingServer(
               return;
             }
 
+            // The host is reconnecting: the phone falls back to the relay and retries on its own
+            if (parsed.targetId === room.hostId && !room.hostWs) return;
             const targetWs =
               parsed.targetId === room.hostId
                 ? room.hostWs
@@ -603,8 +764,8 @@ export async function createSignalingServer(
       }
     });
 
-    ws.on('close', () => cleanupSocket(ws));
-    ws.on('error', () => cleanupSocket(ws));
+    ws.on('close', (code) => cleanupSocket(ws, DELIBERATE_CLOSE_CODES.has(code)));
+    ws.on('error', () => cleanupSocket(ws, false));
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -624,6 +785,10 @@ export async function createSignalingServer(
     getRoomCount: () => rooms.size,
     close: async () => {
       clearInterval(heartbeatInterval);
+      for (const room of rooms.values()) {
+        if (room.hostGraceTimer) clearTimeout(room.hostGraceTimer);
+      }
+      rooms.clear();
       for (const client of wss.clients) {
         client.terminate();
       }

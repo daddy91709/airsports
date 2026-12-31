@@ -18,6 +18,9 @@ import {
 
 interface ConnectedPeer {
   summary: PlayerSummary;
+  guestId: string | null;
+  /** False while the phone has no signaling link and is reachable over WebRTC only. */
+  signalingAlive: boolean;
   pc: RTCPeerConnection | null;
   imuDc: RTCDataChannel | null;
   ctrlDc: RTCDataChannel | null;
@@ -37,6 +40,9 @@ export interface HostTransportCallbacks {
   onStatusChange: (status: 'connecting' | 'online' | 'offline') => void;
 }
 
+/** ICE often recovers from `disconnected` by itself (Wi-Fi roaming, short radio loss). */
+const ICE_RECOVERY_MS = 4000;
+
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -52,6 +58,7 @@ export class HostTransport implements RoomTransport {
   private ws: WebSocket | null = null;
   private roomCode = '';
   private hostId = '';
+  private resumeToken = '';
   private peers = new Map<string, ConnectedPeer>();
   private reconnectTimer: number | null = null;
   private signalingUrl = '';
@@ -93,6 +100,17 @@ export class HostTransport implements RoomTransport {
         type: 'CREATE_ROOM',
         v: PROTOCOL_VERSION,
         preferredCode: this.roomCode || undefined,
+        resumeToken: this.resumeToken || undefined,
+        seats: this.roomCode
+          ? Array.from(this.peers.values(), ({ guestId, summary: s }) => ({
+              playerId: s.playerId,
+              guestId,
+              name: s.name,
+              slot: s.slot,
+              characterId: s.characterId,
+              themeColor: s.themeColor,
+            }))
+          : undefined,
       });
     });
 
@@ -106,14 +124,16 @@ export class HostTransport implements RoomTransport {
     ws.addEventListener('close', () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      // Clear stale peers tied to the dropped signaling session
-      if (this.peers.size > 0) {
-        for (const peer of this.peers.values()) {
-          this.cleanupPeer(peer);
+      // Phones linked over WebRTC keep playing; the others wait, seat and wins intact, for the room to resume
+      let changed = false;
+      for (const peer of this.peers.values()) {
+        peer.signalingAlive = false;
+        if (peer.summary.connected && !this.isRtcOpen(peer)) {
+          this.markOffline(peer);
+          changed = true;
         }
-        this.peers.clear();
-        this.emitPlayers();
       }
+      if (changed) this.emitPlayers();
       this.cb.onStatusChange('offline');
       if (!this.disposed) {
         if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
@@ -162,59 +182,42 @@ export class HostTransport implements RoomTransport {
       case 'ROOM_CREATED': {
         this.roomCode = msg.roomCode;
         this.hostId = msg.hostId;
+        this.resumeToken = msg.resumeToken ?? '';
         this.cb.onRoomCreated(msg.roomCode);
+        if (msg.players) this.syncResumedPlayers(msg.players);
         return;
       }
 
       case 'PLAYER_JOINED': {
         const existing = this.peers.get(msg.player.playerId);
-        if (existing) {
-          this.cleanupPeer(existing);
-          existing.summary = {
-            ...msg.player,
-            connected: true,
-            transport: 'connecting',
-          };
-          // Reset monotonic IMU sequence guard so reconnected controller's seq=1..N is accepted
-          existing.seqGuard = new SequenceGuard();
-          existing.fallbackTimer = window.setTimeout(() => {
-            if (existing.summary.connected && existing.summary.transport !== 'webrtc') {
-              this.activatePeerWsFallback(existing, false);
-            }
-          }, WEBRTC_FALLBACK_TIMEOUT_MS);
+        const keepRtc = Boolean(existing && msg.keepRtc && this.isRtcOpen(existing));
+        if (existing && keepRtc) {
+          existing.signalingAlive = true;
+          existing.guestId = msg.guestId ?? null;
+          existing.summary = { ...existing.summary, connected: true, transport: 'webrtc' };
           this.emitPlayers();
-          this.cb.onPeerReady?.(existing.summary.playerId);
           return;
         }
-
-        const peer: ConnectedPeer = {
-          summary: { ...msg.player, connected: true, transport: 'connecting' },
-          pc: null,
-          imuDc: null,
-          ctrlDc: null,
-          remoteDescSet: false,
-          pendingIceCandidates: [],
-          seqGuard: new SequenceGuard(),
-          fallbackTimer: window.setTimeout(() => {
-            if (peer.summary.connected && peer.summary.transport !== 'webrtc') {
-              this.activatePeerWsFallback(peer, false);
-            }
-          }, WEBRTC_FALLBACK_TIMEOUT_MS),
-        };
-        this.peers.set(msg.player.playerId, peer);
+        this.admitPeer(msg.player, msg.guestId ?? null);
         this.emitPlayers();
-        this.cb.onPeerReady?.(peer.summary.playerId);
+        this.cb.onPeerReady?.(msg.player.playerId);
         return;
       }
 
       case 'PLAYER_LEFT': {
         const peer = this.peers.get(msg.playerId);
-        if (peer) {
-          this.cleanupPeer(peer);
-          peer.summary.connected = false;
-          peer.summary.transport = 'disconnected';
-          this.emitPlayers();
-        }
+        if (!peer) return;
+        peer.signalingAlive = false;
+        if (msg.reason !== 'left' && this.isRtcOpen(peer)) return;
+        this.markOffline(peer);
+        if (msg.reason === 'expired') this.peers.delete(msg.playerId);
+        this.emitPlayers();
+        return;
+      }
+
+      case 'ROOM_ERROR': {
+        // No room was opened: drop the socket so the regular retry loop asks again
+        if (msg.code === 'SERVER_BUSY') this.ws?.close();
         return;
       }
 
@@ -271,6 +274,63 @@ export class HostTransport implements RoomTransport {
     }
   }
 
+  private isRtcOpen(peer: ConnectedPeer): boolean {
+    return peer.ctrlDc?.readyState === 'open' && peer.imuDc?.readyState === 'open';
+  }
+
+  private markOffline(peer: ConnectedPeer): void {
+    this.cleanupPeer(peer);
+    peer.summary = { ...peer.summary, connected: false, transport: 'disconnected' };
+  }
+
+  /** Registers a new phone, or brings a returning one back on its existing seat. */
+  private admitPeer(player: PlayerSummary, guestId: string | null): void {
+    const previous = this.peers.get(player.playerId);
+    if (previous) this.cleanupPeer(previous);
+    const peer: ConnectedPeer = {
+      summary: { ...player, connected: true, transport: 'connecting' },
+      guestId: guestId ?? previous?.guestId ?? null,
+      signalingAlive: true,
+      pc: null,
+      imuDc: null,
+      ctrlDc: null,
+      remoteDescSet: false,
+      pendingIceCandidates: [],
+      // A returning phone restarts its sequence from 1
+      seqGuard: new SequenceGuard(),
+      fallbackTimer: null,
+    };
+    this.peers.set(player.playerId, peer);
+    this.armFallbackTimer(peer);
+  }
+
+  private armFallbackTimer(peer: ConnectedPeer): void {
+    if (peer.fallbackTimer !== null) clearTimeout(peer.fallbackTimer);
+    peer.fallbackTimer = window.setTimeout(() => {
+      peer.fallbackTimer = null;
+      if (peer.summary.connected && peer.summary.transport !== 'webrtc') {
+        this.activatePeerWsFallback(peer, false);
+      }
+    }, WEBRTC_FALLBACK_TIMEOUT_MS);
+  }
+
+  /** Aligns the local players with the room the server kept while this host was away. */
+  private syncResumedPlayers(players: PlayerSummary[]): void {
+    const revived: string[] = [];
+    for (const [id, peer] of this.peers) {
+      if (!players.some((p) => p.playerId === id) && !this.isRtcOpen(peer)) this.peers.delete(id);
+    }
+    for (const player of players) {
+      const peer = this.peers.get(player.playerId);
+      if (peer) peer.signalingAlive = player.connected;
+      if (!player.connected || (peer && this.isRtcOpen(peer))) continue;
+      this.admitPeer(player, peer?.guestId ?? null);
+      revived.push(player.playerId);
+    }
+    this.emitPlayers();
+    for (const id of revived) this.cb.onPeerReady?.(id);
+  }
+
   private async acceptOffer(
     peer: ConnectedPeer,
     sdp: { type: 'offer'; sdp: string },
@@ -282,6 +342,10 @@ export class HostTransport implements RoomTransport {
 
     try {
       this.closePeerRtc(peer);
+      if (peer.summary.transport === 'webrtc') {
+        this.setPeerTransport(peer, 'connecting');
+        this.armFallbackTimer(peer);
+      }
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       peer.pc = pc;
 
@@ -354,8 +418,12 @@ export class HostTransport implements RoomTransport {
 
       pc.addEventListener('connectionstatechange', () => {
         if (peer.pc !== pc) return;
-        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        if (pc.connectionState === 'failed') {
           this.activatePeerWsFallback(peer);
+        } else if (pc.connectionState === 'disconnected') {
+          window.setTimeout(() => {
+            if (peer.pc === pc && pc.connectionState === 'disconnected') this.activatePeerWsFallback(peer);
+          }, ICE_RECOVERY_MS);
         }
       });
 
@@ -404,6 +472,12 @@ export class HostTransport implements RoomTransport {
         }
       }, 15000);
     }
+    if (closeRtc && !peer.signalingAlive) {
+      // WebRTC was the only link left
+      this.markOffline(peer);
+      this.emitPlayers();
+      return;
+    }
     this.setPeerTransport(peer, 'ws-fallback');
   }
 
@@ -426,7 +500,7 @@ export class HostTransport implements RoomTransport {
   }
 
   private checkPeerRtcReady(peer: ConnectedPeer): void {
-    if (peer.imuDc?.readyState === 'open' && peer.ctrlDc?.readyState === 'open') {
+    if (this.isRtcOpen(peer)) {
       if (peer.fallbackTimer !== null) {
         clearTimeout(peer.fallbackTimer);
         peer.fallbackTimer = null;
