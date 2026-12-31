@@ -124,6 +124,7 @@ npm run dev:https
 ## CI/CD Deployment (`main` branch)
 
 - **`develop`**: active development and local testing.
+- Every push to `develop` and every pull request runs the full [CI](./.github/workflows/ci.yml): build, types, unit tests, project rules, asset budgets and Playwright E2E. The same checks must pass before `main` deploys.
 - **`main`**: automatically deploys **Host + Controller** to **GitHub Pages** ([.github/workflows/deploy-pages.yml](./.github/workflows/deploy-pages.yml)) and **Signaling** to **Render** ([render.yaml](./render.yaml)).
 
 ## Verification Scripts
@@ -133,5 +134,6 @@ npm run typecheck       # Strict TypeScript check across all 6 workspaces
 npm test                # Vitest suite (27 files, 150 tests)
 npm run build           # Production build of all packages and apps
 npm run assets:validate # GLB size, triangle, COLOR_0 & bounding-box budgets
+npm run check:rules     # Project rules (naming, blur, lazy imports, controller < 45 KB)
 npm run test:e2e        # Playwright E2E suite (31 tests, 0 errors, <35 DC, <45 KB controller)
 ```

@@ -127,17 +127,16 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   - Do all local development and testing on **`develop`**.
   - Merge/push to **`main`** **only when publishing to production** (or explicitly requested by the user). Always leave the local workspace checked out on `develop` afterward.
   - **Mandatory release docs update on every merge to `main`:** Whenever merging/publishing to `main`, **always update [`README.md`](README.md)** (sport count, characters, feature highlights, showcase screenshots, test counts) and **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (new architectural changes, TV/Fire Stick optimizations, mobile/iOS workarounds) **before** merging.
+- **CI (`.github/workflows/ci.yml`):** Runs every check below on pushes to `develop`, on pull requests, and before each `main` deploy. A red check blocks both deploys.
 - **Automatic CI/CD on `main`:**
   - **GitHub Pages** (`.github/workflows/deploy-pages.yml`): Builds and deploys TV Host (`/airsports/`) and Controller (`/airsports/controller/`), injecting `VITE_SIGNALING_URL`.
-  - **Render (`airsports-signaling`)** (`render.yaml`): Auto-deploys signaling WebSocket server from `main`. Note: requires `npm ci --include=dev` because `NODE_ENV=production` skips `@types/node` / `@types/ws`.
+  - **Render (`airsports-signaling`)** (`render.yaml`): Auto-deploys signaling WebSocket server from `main` once all GitHub checks pass (`autoDeployTrigger: checksPass`). Note: requires `npm ci --include=dev` because `NODE_ENV=production` skips `@types/node` / `@types/ws`.
 - **Pre-commit / pre-merge checks:**
   ```bash
+  npm run build            # first: workspaces resolve each other through dist
   npm run typecheck
   npm test
-  npm run build
   npm run assets:validate
-  grep -rni "wii" apps/*/src packages/*/src        # must return 0 matches
-  grep -rn "backdrop-blur" apps/host/src/ui/       # must return 0 matches
-  # Verify apps/controller/dist/assets/*.{js,css} total gzipped < 45 KB
+  npm run check:rules      # no "wii", no backdrop-blur, no static scene/Rapier imports, controller < 45 KB gz
   npx playwright test                              # 31/31 E2E, < 35 DC, 0 errors (open the host with ?debug=1)
   ```
