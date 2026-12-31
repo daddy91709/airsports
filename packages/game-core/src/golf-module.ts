@@ -384,6 +384,10 @@ export class GolfSportModule
       this.phaseTimer += dt;
       if (this.phaseTimer >= 1.25) {
         if (this.phase === 'water_reset') {
+          if (this.isStrokeCapReached(hole)) {
+            this.onBallSunk(hole);
+            return;
+          }
           this.placeBallAt(this.lastSafePos.x, this.lastSafePos.y, this.lastSafePos.z);
           this.baseAimToCupRad = this.computeAngleToCup(this.lastSafePos.x, this.lastSafePos.z, hole);
           this.aimAngleRad = this.baseAimToCupRad;
@@ -445,6 +449,10 @@ export class GolfSportModule
 
         // Fell off island edge safety
         if (pos.y < -1.0) {
+          if (this.isStrokeCapReached(hole)) {
+            this.onBallSunk(hole);
+            return;
+          }
           this.placeBallAt(this.lastSafePos.x, this.lastSafePos.y, this.lastSafePos.z);
           this.baseAimToCupRad = this.computeAngleToCup(this.lastSafePos.x, this.lastSafePos.z, hole);
           this.aimAngleRad = this.baseAimToCupRad;
@@ -501,6 +509,11 @@ export class GolfSportModule
     this.phaseTimer = 0;
   }
 
+  /** Stroke cap (par + 4) so party pace stays lively. */
+  private isStrokeCapReached(hole: GolfHoleDefinition): boolean {
+    return (this.players[this.activePlayerIndex]?.currentHoleStrokes ?? 0) >= hole.par + 4;
+  }
+
   private onStrokeSettled(hole: GolfHoleDefinition): void {
     const active = this.players[this.activePlayerIndex]!;
     const pos = this.ballBody!.translation();
@@ -510,8 +523,7 @@ export class GolfSportModule
       z: pos.z,
     };
 
-    // Stroke cap guard (par + 4) so party pace stays lively
-    if (active.currentHoleStrokes >= hole.par + 4) {
+    if (this.isStrokeCapReached(hole)) {
       this.onBallSunk(hole);
       return;
     }

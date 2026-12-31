@@ -68,19 +68,26 @@ import {
   type DartReleasePayload,
   type GolfPuttPayload,
   type HostMode,
-  type JetSkiActionPayload,
   type MinigameId,
   type MinigameSpec,
   type PlayerSummary,
-  type PostGameChoice,
-  type RaftingStrokePayload,
-  type SumoShovePayload,
   type TennisSwingPayload,
   clamp,
   getMinigameById,
   isValidMinigameId,
 } from '@airsports/protocol';
 import { AudioEngine } from './audio/AudioEngine.js';
+import {
+  AbsentTurnWatcher,
+  PLACEHOLDER_PLAYER_ID,
+  type SportInputMap,
+  type SportSnapshotMap,
+  buildAutoPlayInput,
+  getAwaitedPlayerId,
+  rosterLimit,
+  shouldRebuildRoster,
+  topScorerIds,
+} from './game/matchLifecycle.js';
 import { HostTransport } from './network/HostTransport.js';
 import type { BowlingScene, RenderTelemetry } from './scene/BowlingScene.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
@@ -96,6 +103,26 @@ import {
 } from './scene/sceneRegistry.js';
 import { App, type HostHudState } from './ui/App.js';
 import type { HubPointerView } from './ui/PartyHub.js';
+
+interface RosterPlayer {
+  playerId: string;
+  name: string;
+  accountId?: string | null;
+  characterId?: CharacterId;
+  themeColor?: PlayerSummary['themeColor'];
+}
+
+/** The part of every sport module the host drives without knowing the sport. */
+interface SportModuleHandle<K extends MinigameId> {
+  init(config: { players: RosterPlayer[] }): Promise<void>;
+  reset(config: { players: RosterPlayer[] }): void;
+  applyInput(input: SportInputMap[K]): void;
+  getSnapshot(): SportSnapshotMap[K];
+  updatePlayerMetadata(
+    playerId: string,
+    meta: Pick<PlayerSummary, 'name' | 'characterId' | 'themeColor'>,
+  ): void;
+}
 
 function getSceneTelemetry(scene: AnySportScene): RenderTelemetry {
   return 'getRenderTelemetry' in scene ? scene.getRenderTelemetry() : scene.getTelemetry();
@@ -245,25 +272,34 @@ async function bootstrap(): Promise<void> {
   const raftingGame = new RaftingSportModule();
   const sumoGame = new SumoSportModule();
   const jetskiGame = new JetSkiSportModule();
-  await dartsGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await archeryGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await basketballGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await chambaraGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await baseballGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await curlingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await frisbeeGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await boxingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await pingpongGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await shuffleboardGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await airhockeyGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await tennisGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await clayGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await cornholeGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await dogfightGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await chefflipGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await raftingGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await sumoGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
-  await jetskiGame.init({ players: [{ playerId: 'p1', name: 'Player 1' }] });
+  const sportModules: { [K in MinigameId]: SportModuleHandle<K> } = {
+    bowling: game,
+    darts: dartsGame,
+    golf: golfGame,
+    archery: archeryGame,
+    basketball: basketballGame,
+    chambara: chambaraGame,
+    baseball: baseballGame,
+    curling: curlingGame,
+    frisbee: frisbeeGame,
+    boxing: boxingGame,
+    pingpong: pingpongGame,
+    shuffleboard: shuffleboardGame,
+    airhockey: airhockeyGame,
+    tennis: tennisGame,
+    clayshooting: clayGame,
+    cornhole: cornholeGame,
+    dogfight: dogfightGame,
+    chefflip: chefflipGame,
+    rafting: raftingGame,
+    sumo: sumoGame,
+    jetski: jetskiGame,
+  };
+  // Bowling and Golf need Rapier, so they are initialized on demand (`ensureBowlingReady` / `ensureGolfReady`)
+  for (const [id, sport] of Object.entries(sportModules)) {
+    if (id === 'bowling' || id === 'golf') continue;
+    await sport.init({ players: [{ playerId: PLACEHOLDER_PLAYER_ID, name: 'Player 1' }] });
+  }
 
   // Single shared WebGLRenderer & CharacterAssetCache across ALL sports (zero context leaks!)
   const isLowPowerTv = detectLowPowerTvDevice();
@@ -314,47 +350,7 @@ async function bootstrap(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const initialSportParam = params.get('sport');
   const initialGameId: MinigameId =
-    initialSportParam === 'darts'
-      ? 'darts'
-      : initialSportParam === 'golf'
-        ? 'golf'
-        : initialSportParam === 'archery'
-          ? 'archery'
-          : initialSportParam === 'basketball'
-            ? 'basketball'
-            : initialSportParam === 'chambara'
-              ? 'chambara'
-              : initialSportParam === 'baseball'
-                ? 'baseball'
-                : initialSportParam === 'curling'
-                  ? 'curling'
-                  : initialSportParam === 'frisbee'
-                    ? 'frisbee'
-                    : initialSportParam === 'boxing'
-                      ? 'boxing'
-                      : initialSportParam === 'pingpong'
-                        ? 'pingpong'
-                        : initialSportParam === 'shuffleboard'
-                          ? 'shuffleboard'
-                          : initialSportParam === 'airhockey'
-                            ? 'airhockey'
-                            : initialSportParam === 'tennis'
-                              ? 'tennis'
-                              : initialSportParam === 'clayshooting'
-                                ? 'clayshooting'
-                                : initialSportParam === 'cornhole'
-                                  ? 'cornhole'
-                                  : initialSportParam === 'dogfight'
-                                    ? 'dogfight'
-                                    : initialSportParam === 'chefflip'
-                                      ? 'chefflip'
-                                      : initialSportParam === 'rafting'
-                                        ? 'rafting'
-                                        : initialSportParam === 'sumo'
-                                          ? 'sumo'
-                                          : initialSportParam === 'jetski'
-                                            ? 'jetski'
-                                            : 'bowling';
+    initialSportParam && isValidMinigameId(initialSportParam) ? initialSportParam : 'bowling';
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
@@ -499,9 +495,11 @@ async function bootstrap(): Promise<void> {
     hudDirty = true;
   };
 
-  const buildRosterFromConnected = (players: PlayerSummary[]) =>
-    players.length > 0
-      ? players.map((p) => ({
+  /** Only phones that are online right now enter a match. */
+  const buildRosterFromConnected = (players: PlayerSummary[]): RosterPlayer[] => {
+    const connected = players.filter((p) => p.connected);
+    return connected.length > 0
+      ? connected.map((p) => ({
           playerId: p.playerId,
           name: p.name,
           accountId: p.accountId ?? null,
@@ -510,13 +508,14 @@ async function bootstrap(): Promise<void> {
         }))
       : [
           {
-            playerId: 'p1',
+            playerId: PLACEHOLDER_PLAYER_ID,
             name: 'Player 1',
             accountId: null,
-            characterId: 'pizza' as const,
-            themeColor: 'sky' as const,
+            characterId: 'pizza',
+            themeColor: 'sky',
           },
         ];
+  };
 
   const syncPointersView = () => {
     const views: HubPointerView[] = [];
@@ -542,7 +541,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const ensureBowlingReady = async (
-    players?: ReturnType<typeof buildRosterFromConnected>,
+    players?: RosterPlayer[],
   ): Promise<void> => {
     if (bowlingReady) return;
     if (!bowlingInitPromise) {
@@ -562,7 +561,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const ensureGolfReady = async (
-    players?: ReturnType<typeof buildRosterFromConnected>,
+    players?: RosterPlayer[],
   ): Promise<void> => {
     if (golfReady) return;
     if (!golfInitPromise) {
@@ -635,7 +634,7 @@ async function bootstrap(): Promise<void> {
 
   const ensureSportReady = async (
     sport: MinigameId,
-    roster?: ReturnType<typeof buildRosterFromConnected>,
+    roster?: RosterPlayer[],
   ): Promise<void> => {
     if (sport === 'bowling') {
       await Promise.all([ensureBowlingReady(roster), ensureSceneLoaded('bowling')]);
@@ -644,6 +643,53 @@ async function bootstrap(): Promise<void> {
     } else {
       await ensureSceneLoaded(sport);
     }
+  };
+
+  /** Player ids the running match was started with. */
+  let matchRosterIds: string[] = [PLACEHOLDER_PLAYER_ID];
+  const absentTurnWatcher = new AbsentTurnWatcher();
+
+  const isSportPhysicsReady = (sport: MinigameId): boolean =>
+    sport === 'bowling' ? bowlingReady : sport === 'golf' ? golfReady : true;
+
+  const syncSportSnapshot = (sport: MinigameId) => {
+    const key = sport === 'bowling' ? 'snapshot' : (`${sport}Snapshot` as const);
+    Object.assign(hudState, { [key]: sportModules[sport].getSnapshot() });
+  };
+
+  /** (Re)starts a sport with everyone who is connected now. */
+  const resetMatch = (sport: MinigameId) => {
+    const roster = buildRosterFromConnected(hudState.connectedPlayers).slice(0, rosterLimit(sport));
+    matchRosterIds = roster.map((p) => p.playerId);
+    absentTurnWatcher.reset();
+    lastTurnBuzzPlayerId = '';
+    lastTurnBroadcastKey = '';
+    if (isSportPhysicsReady(sport)) {
+      sportModules[sport].reset({ players: roster });
+      syncSportSnapshot(sport);
+      return;
+    }
+    const ready = sport === 'golf' ? ensureGolfReady(roster) : ensureBowlingReady(roster);
+    void ready.then(() => {
+      if (!isSportPhysicsReady(sport) || hudState.mode !== 'game' || hudState.activeGameId !== sport) return;
+      resetMatch(sport);
+      broadcastActiveTurnState();
+      hudDirty = true;
+    });
+  };
+
+  /** Applies a roster change to the running match without disturbing a match in progress. */
+  const syncMatchRoster = (sport: MinigameId, players: PlayerSummary[]) => {
+    if (!isSportPhysicsReady(sport)) return;
+    const sportModule = sportModules[sport];
+    if (shouldRebuildRoster(sport, sportModule.getSnapshot(), matchRosterIds, players)) {
+      resetMatch(sport);
+      return;
+    }
+    for (const { playerId, name, characterId, themeColor } of players) {
+      sportModule.updatePlayerMetadata(playerId, { name, characterId, themeColor });
+    }
+    syncSportSnapshot(sport);
   };
 
   const getActiveSceneAs = <K extends MinigameId>(sport: K): SportSceneMap[K] | null =>
@@ -810,97 +856,9 @@ async function bootstrap(): Promise<void> {
     hudState.mode = 'game';
     matchWinAwarded = false;
 
-    const roster = buildRosterFromConnected(hudState.connectedPlayers);
-    if (gameId === 'darts') {
-      dartsGame.reset({ players: roster });
-      hudState.dartsSnapshot = dartsGame.getSnapshot();
-    } else if (gameId === 'golf') {
-      if (golfReady) {
-        golfGame.reset({ players: roster });
-        hudState.golfSnapshot = golfGame.getSnapshot();
-      } else {
-        void ensureGolfReady(roster).then(() => {
-          if (hudState.activeGameId === 'golf') {
-            golfGame.reset({ players: buildRosterFromConnected(hudState.connectedPlayers) });
-            hudState.golfSnapshot = golfGame.getSnapshot();
-            lastTurnBroadcastKey = '';
-            broadcastActiveTurnState();
-            hudDirty = true;
-          }
-        });
-      }
-    } else if (gameId === 'archery') {
-      archeryGame.reset({ players: roster });
-      hudState.archerySnapshot = archeryGame.getSnapshot();
-    } else if (gameId === 'basketball') {
-      basketballGame.reset({ players: roster });
-      hudState.basketballSnapshot = basketballGame.getSnapshot();
-    } else if (gameId === 'chambara') {
-      chambaraGame.reset({ players: roster });
-      hudState.chambaraSnapshot = chambaraGame.getSnapshot();
-    } else if (gameId === 'baseball') {
-      baseballGame.reset({ players: roster });
-      hudState.baseballSnapshot = baseballGame.getSnapshot();
-    } else if (gameId === 'curling') {
-      curlingGame.reset({ players: roster });
-      hudState.curlingSnapshot = curlingGame.getSnapshot();
-    } else if (gameId === 'frisbee') {
-      frisbeeGame.reset({ players: roster });
-      hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
-    } else if (gameId === 'boxing') {
-      boxingGame.reset({ players: roster });
-      hudState.boxingSnapshot = boxingGame.getSnapshot();
-      audio.playBellDing();
-    } else if (gameId === 'pingpong') {
-      pingpongGame.reset({ players: roster });
-      hudState.pingpongSnapshot = pingpongGame.getSnapshot();
-    } else if (gameId === 'shuffleboard') {
-      shuffleboardGame.reset({ players: roster });
-      hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
-    } else if (gameId === 'airhockey') {
-      airhockeyGame.reset({ players: roster });
-      hudState.airhockeySnapshot = airhockeyGame.getSnapshot();
-    } else if (gameId === 'tennis') {
-      tennisGame.reset({ players: roster.slice(0, 4) });
-      hudState.tennisSnapshot = tennisGame.getSnapshot();
-    } else if (gameId === 'clayshooting') {
-      clayGame.reset({ players: roster });
-      hudState.clayshootingSnapshot = clayGame.getSnapshot();
-    } else if (gameId === 'cornhole') {
-      cornholeGame.reset({ players: roster });
-      hudState.cornholeSnapshot = cornholeGame.getSnapshot();
-    } else if (gameId === 'dogfight') {
-      dogfightGame.reset({ players: roster });
-      hudState.dogfightSnapshot = dogfightGame.getSnapshot();
-    } else if (gameId === 'chefflip') {
-      chefflipGame.reset({ players: roster });
-      hudState.chefflipSnapshot = chefflipGame.getSnapshot();
-    } else if (gameId === 'rafting') {
-      raftingGame.reset({ players: roster });
-      hudState.raftingSnapshot = raftingGame.getSnapshot();
-    } else if (gameId === 'sumo') {
-      sumoGame.reset({ players: roster });
-      hudState.sumoSnapshot = sumoGame.getSnapshot();
-    } else if (gameId === 'jetski') {
-      jetskiGame.reset({ players: roster });
-      hudState.jetskiSnapshot = jetskiGame.getSnapshot();
-    } else if (bowlingReady) {
-      game.reset({ players: roster });
-      hudState.snapshot = game.getSnapshot();
-    } else {
-      void ensureBowlingReady(roster).then(() => {
-        if (hudState.activeGameId === 'bowling') {
-          game.reset({ players: buildRosterFromConnected(hudState.connectedPlayers) });
-          hudState.snapshot = game.getSnapshot();
-          lastTurnBroadcastKey = '';
-          broadcastActiveTurnState();
-          hudDirty = true;
-        }
-      });
-    }
-    void ensureSportReady(gameId, roster);
-    lastTurnBuzzPlayerId = '';
-    lastTurnBroadcastKey = '';
+    resetMatch(gameId);
+    if (gameId === 'boxing') audio.playBellDing();
+    void ensureSportReady(gameId, buildRosterFromConnected(hudState.connectedPlayers));
     lastRenderedHudSig = '';
     drs.resetWindow();
 
@@ -1001,52 +959,9 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const isActiveGameFinished = (): boolean => {
-    switch (hudState.activeGameId) {
-      case 'darts':
-        return dartsGame.getSnapshot().phase === 'game_over';
-      case 'golf':
-        return golfReady && golfGame.getSnapshot().phase === 'game_over';
-      case 'archery':
-        return archeryGame.getSnapshot().phase === 'game_over';
-      case 'basketball':
-        return basketballGame.getSnapshot().phase === 'game_over';
-      case 'chambara':
-        return chambaraGame.getSnapshot().phase === 'game_over';
-      case 'baseball':
-        return baseballGame.getSnapshot().phase === 'game_over';
-      case 'curling':
-        return curlingGame.getSnapshot().phase === 'game_over';
-      case 'frisbee':
-        return frisbeeGame.getSnapshot().phase === 'game_over';
-      case 'boxing':
-        return boxingGame.getSnapshot().phase === 'game_over';
-      case 'pingpong':
-        return pingpongGame.getSnapshot().phase === 'game_over';
-      case 'shuffleboard':
-        return shuffleboardGame.getSnapshot().phase === 'game_over';
-      case 'airhockey':
-        return airhockeyGame.getSnapshot().phase === 'game_over';
-      case 'tennis':
-        return tennisGame.getSnapshot().phase === 'game_over';
-      case 'clayshooting':
-        return clayGame.getSnapshot().phase === 'game_over';
-      case 'cornhole':
-        return cornholeGame.getSnapshot().phase === 'game_over';
-      case 'dogfight':
-        return dogfightGame.getSnapshot().phase === 'game_over';
-      case 'chefflip':
-        return chefflipGame.getSnapshot().phase === 'game_over';
-      case 'rafting':
-        return raftingGame.getSnapshot().phase === 'game_over';
-      case 'sumo':
-        return sumoGame.getSnapshot().phase === 'game_over';
-      case 'jetski':
-        return jetskiGame.getSnapshot().phase === 'game_over';
-      default:
-        return bowlingReady && game.getSnapshot().phase === 'game_over';
-    }
-  };
+  const isActiveGameFinished = (): boolean =>
+    isSportPhysicsReady(hudState.activeGameId) &&
+    sportModules[hudState.activeGameId].getSnapshot().phase === 'game_over';
 
   const abandonToHub = () => {
     const wasMidMatch = hudState.mode === 'game' && !isActiveGameFinished();
@@ -2126,261 +2041,18 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const awardCornholeWins = (ch: CornholeSnapshot) => {
-    if (matchWinAwarded || !ch.winnerPlayerId) return;
-    matchWinAwarded = true;
-    if (hudState.connectedPlayers.some((p) => p.playerId === ch.winnerPlayerId)) {
-      winStore[ch.winnerPlayerId] ??= {};
-      winStore[ch.winnerPlayerId]!['cornhole'] = (winStore[ch.winnerPlayerId]!['cornhole'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardDogfightWins = (df: DogfightSnapshot) => {
-    if (matchWinAwarded || !df.winnerPlayerId) return;
-    matchWinAwarded = true;
-    const isHuman =
-      df.fighters.some((f) => f.playerId === df.winnerPlayerId && !f.isAi) ||
-      hudState.connectedPlayers.some((p) => p.playerId === df.winnerPlayerId);
-    if (isHuman && df.winnerPlayerId !== 'ai-pilot') {
-      winStore[df.winnerPlayerId] ??= {};
-      winStore[df.winnerPlayerId]!['dogfight'] = (winStore[df.winnerPlayerId]!['dogfight'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardChefFlipWins = (cf: ChefFlipSnapshot) => {
-    if (matchWinAwarded || !cf.winnerPlayerId) return;
-    matchWinAwarded = true;
-    const winner = cf.chefs.find((c) => c.playerId === cf.winnerPlayerId);
-    if (winner && !winner.isAi) {
-      winStore[winner.playerId] ??= {};
-      winStore[winner.playerId]!['chefflip'] = (winStore[winner.playerId]!['chefflip'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardSimultaneousWin = (
-    sport: 'rafting' | 'sumo' | 'jetski',
-    winnerPlayerId: string | null,
-    isHumanWinner: boolean,
+  /** Credits one win per winner, once per match. AI opponents never enter the leaderboard. */
+  const awardMatchWins = (
+    sport: MinigameId,
+    winnerIds: readonly (string | null)[],
+    contenders: readonly { playerId: string; isAi?: boolean }[] = [],
   ) => {
-    if (matchWinAwarded || !winnerPlayerId) return;
+    if (matchWinAwarded || winnerIds.includes(null)) return;
     matchWinAwarded = true;
-    if (isHumanWinner) {
-      winStore[winnerPlayerId] ??= {};
-      winStore[winnerPlayerId]![sport] = (winStore[winnerPlayerId]![sport] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardClayShootingWins = (cs: ClayShootingSnapshot) => {
-    if (matchWinAwarded || cs.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...cs.players.map((p) => p.totalScore));
-    if (maxScore > 0 || cs.players.length === 1) {
-      for (const p of cs.players) {
-        if (p.totalScore === maxScore) {
-          winStore[p.playerId] ??= {};
-          winStore[p.playerId]!['clayshooting'] = (winStore[p.playerId]!['clayshooting'] ?? 0) + 1;
-        }
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardAirHockeyWins = (ah: AirHockeySnapshot) => {
-    if (matchWinAwarded || !ah.winnerPlayerId) return;
-    matchWinAwarded = true;
-    const winner = ah.players.find((p) => p.playerId === ah.winnerPlayerId);
-    if (winner && !winner.isAi) {
-      winStore[winner.playerId] ??= {};
-      winStore[winner.playerId]!['airhockey'] = (winStore[winner.playerId]!['airhockey'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardTennisWins = (ts: TennisSnapshot) => {
-    if (matchWinAwarded || ts.winnerTeam === null) return;
-    matchWinAwarded = true;
-    for (const s of ts.slots) {
-      if (s.team === ts.winnerTeam && !s.isAi) {
-        winStore[s.playerId] ??= {};
-        winStore[s.playerId]!['tennis'] = (winStore[s.playerId]!['tennis'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardShuffleboardWins = (ss: ShuffleboardSnapshot) => {
-    if (matchWinAwarded || ss.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...ss.players.map((p) => p.totalScore));
-    for (const p of ss.players) {
-      if (p.totalScore === maxScore) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['shuffleboard'] = (winStore[p.playerId]!['shuffleboard'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardPingPongWins = (pp: PingPongSnapshot) => {
-    if (matchWinAwarded || !pp.winnerPlayerId) return;
-    matchWinAwarded = true;
-    const win = pp.players.find((p) => p.playerId === pp.winnerPlayerId);
-    if (win && !win.isAi) {
-      winStore[win.playerId] ??= {};
-      winStore[win.playerId]!['pingpong'] = (winStore[win.playerId]!['pingpong'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardBoxingWins = (bx: BoxingSnapshot) => {
-    if (matchWinAwarded || !bx.winnerPlayerId) return;
-    matchWinAwarded = true;
-    const win = bx.boxers.find((b) => b.playerId === bx.winnerPlayerId);
-    if (win && !win.isAi) {
-      winStore[win.playerId] ??= {};
-      winStore[win.playerId]!['boxing'] = (winStore[win.playerId]!['boxing'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardFrisbeeWins = (fs: FrisbeeSnapshot) => {
-    if (matchWinAwarded || fs.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...fs.players.map((p) => p.totalScore));
-    for (const p of fs.players) {
-      if (p.totalScore === maxScore) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['frisbee'] = (winStore[p.playerId]!['frisbee'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardCurlingWins = (curs: CurlingSnapshot) => {
-    if (matchWinAwarded || curs.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...curs.players.map((p) => p.totalScore));
-    for (const p of curs.players) {
-      if (p.totalScore === maxScore) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['curling'] = (winStore[p.playerId]!['curling'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardBaseballWins = (bbs: BaseballSnapshot) => {
-    if (matchWinAwarded || bbs.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...bbs.players.map((p) => p.totalScore));
-    for (const p of bbs.players) {
-      if (p.totalScore === maxScore) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['baseball'] = (winStore[p.playerId]!['baseball'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardChambaraWins = (cs: ChambaraSnapshot) => {
-    if (matchWinAwarded || !cs.winnerPlayerId) return;
-    matchWinAwarded = true;
-    const winner = cs.fighters.find((f) => f.playerId === cs.winnerPlayerId);
-    if (winner && !winner.isAi) {
-      winStore[winner.playerId] ??= {};
-      winStore[winner.playerId]!['chambara'] = (winStore[winner.playerId]!['chambara'] ?? 0) + 1;
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardBasketballWins = (bs: BasketballSnapshot) => {
-    if (matchWinAwarded || bs.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...bs.players.map((p) => p.totalScore));
-    for (const p of bs.players) {
-      if (p.totalScore === maxScore) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['basketball'] = (winStore[p.playerId]!['basketball'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardArcheryWins = (as: ArcherySnapshot) => {
-    if (matchWinAwarded || as.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...as.players.map((p) => p.totalScore));
-    for (const p of as.players) {
-      if (p.totalScore === maxScore) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['archery'] = (winStore[p.playerId]!['archery'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardGolfWins = (gs: GolfSnapshot) => {
-    if (matchWinAwarded || gs.players.length === 0) return;
-    matchWinAwarded = true;
-    const minStrokes = Math.min(...gs.players.map((p) => p.totalStrokes));
-    for (const p of gs.players) {
-      if (p.totalStrokes === minStrokes) {
-        winStore[p.playerId] ??= {};
-        winStore[p.playerId]!['golf'] = (winStore[p.playerId]!['golf'] ?? 0) + 1;
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
-  };
-
-  const awardDartsWins = (ds: DartsSnapshot) => {
-    if (matchWinAwarded || ds.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...ds.players.map((p) => p.totalScore));
-    if (maxScore > 0 || ds.players.length === 1) {
-      for (const p of ds.players) {
-        if (p.totalScore === maxScore) {
-          winStore[p.playerId] ??= {};
-          winStore[p.playerId]!['darts'] = (winStore[p.playerId]!['darts'] ?? 0) + 1;
-        }
-      }
+    for (const id of winnerIds as readonly string[]) {
+      if (contenders.some((c) => c.playerId === id && c.isAi)) continue;
+      const wins = (winStore[id] ??= {});
+      wins[sport] = (wins[sport] ?? 0) + 1;
     }
     syncLeaderboardAndHost();
     broadcastHubState(true);
@@ -2420,23 +2092,6 @@ async function bootstrap(): Promise<void> {
         });
       }
     }
-  };
-
-  const awardBowlingWins = (snap: BowlingSnapshot) => {
-    if (matchWinAwarded || snap.players.length === 0) return;
-    matchWinAwarded = true;
-    const maxScore = Math.max(...snap.players.map((p) => p.totalScore));
-    if (maxScore > 0 || snap.players.length === 1) {
-      for (const p of snap.players) {
-        if (p.totalScore === maxScore) {
-          winStore[p.playerId] ??= {};
-          winStore[p.playerId]!['bowling'] = (winStore[p.playerId]!['bowling'] ?? 0) + 1;
-        }
-      }
-    }
-    syncLeaderboardAndHost();
-    broadcastHubState(true);
-    hudDirty = true;
   };
 
   const flipHubPage = (delta: -1 | 1) => {
@@ -2495,324 +2150,8 @@ async function bootstrap(): Promise<void> {
         }
       }
 
-      if (hudState.mode === 'game' && hudState.activeGameId === 'darts') {
-        if (dartsGame.getSnapshot().players.every((p) => p.rounds.length === 0) && dartsGame.getSnapshot().stuckDarts.length === 0) {
-          dartsGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            dartsGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.dartsSnapshot = dartsGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'golf' && golfReady) {
-        if (golfGame.getSnapshot().players.every((p) => p.totalStrokes === 0) && golfGame.getSnapshot().holeIndex === 0) {
-          golfGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            golfGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.golfSnapshot = golfGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'archery') {
-        if (archeryGame.getSnapshot().players.every((p) => p.rounds.length === 0) && archeryGame.getSnapshot().stuckArrows.length === 0) {
-          archeryGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            archeryGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.archerySnapshot = archeryGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'basketball') {
-        if (basketballGame.getSnapshot().players.every((p) => p.totalScore === 0) && basketballGame.getSnapshot().spotIndex === 0) {
-          basketballGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            basketballGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.basketballSnapshot = basketballGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'chambara') {
-        const cs = chambaraGame.getSnapshot();
-        if (cs.round === 1 && cs.fighters[0].hitsLanded === 0 && cs.fighters[1].hitsLanded === 0) {
-          chambaraGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            chambaraGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.chambaraSnapshot = chambaraGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'baseball') {
-        if (baseballGame.getSnapshot().players.every((p) => p.totalScore === 0) && baseballGame.getSnapshot().pitchIndex === 0) {
-          baseballGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            baseballGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.baseballSnapshot = baseballGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'curling') {
-        if (curlingGame.getSnapshot().stones.length === 0 && curlingGame.getSnapshot().end === 1) {
-          curlingGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            curlingGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.curlingSnapshot = curlingGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'frisbee') {
-        if (frisbeeGame.getSnapshot().players.every((p) => p.totalScore === 0) && frisbeeGame.getSnapshot().holeIndex === 0) {
-          frisbeeGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            frisbeeGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'boxing') {
-        const bx = boxingGame.getSnapshot();
-        if (bx.boxers[0].punchesLanded === 0 && bx.boxers[1].punchesLanded === 0) {
-          boxingGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            boxingGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.boxingSnapshot = boxingGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'pingpong') {
-        const pp = pingpongGame.getSnapshot();
-        if (pp.players[0].score === 0 && pp.players[1].score === 0 && pp.rallyCount === 0) {
-          pingpongGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            pingpongGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.pingpongSnapshot = pingpongGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'shuffleboard') {
-        if (shuffleboardGame.getSnapshot().pucks.length === 0 && shuffleboardGame.getSnapshot().round === 1) {
-          shuffleboardGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            shuffleboardGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'airhockey') {
-        const ah = airhockeyGame.getSnapshot();
-        if (ah.players[0].score === 0 && ah.players[1].score === 0 && !ah.tournament) {
-          airhockeyGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            airhockeyGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.airhockeySnapshot = airhockeyGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'tennis') {
-        const ts = tennisGame.getSnapshot();
-        if (ts.phase === 'pick_slots' && ts.pickAssignments.every((s) => s === null)) {
-          tennisGame.reset({ players: buildRosterFromConnected(players).slice(0, 4) });
-        } else {
-          for (const p of players) {
-            tennisGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.tennisSnapshot = tennisGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'clayshooting') {
-        const cs = clayGame.getSnapshot();
-        if (cs.round === 1 && cs.players.every((pl) => pl.claysTotal === 0)) {
-          clayGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            clayGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.clayshootingSnapshot = clayGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'cornhole') {
-        const ch = cornholeGame.getSnapshot();
-        if (ch.round === 1 && ch.bags.length === 0) {
-          cornholeGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            cornholeGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.cornholeSnapshot = cornholeGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'dogfight') {
-        const df = dogfightGame.getSnapshot();
-        const humanCount = df.fighters.filter((f) => !f.isAi).length;
-        const canReset =
-          (df.phase === 'bracket_intro' && !df.tournament) ||
-          (df.timeLeft >= 89 && df.fighters.every((f) => f.shotsHit === 0) && players.length !== humanCount);
-        if (canReset) {
-          dogfightGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            dogfightGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.dogfightSnapshot = dogfightGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'chefflip') {
-        const cf = chefflipGame.getSnapshot();
-        const humanCount = cf.chefs.filter((c) => !c.isAi).length;
-        if (cf.timeLeft >= 59 && cf.chefs.every((c) => c.score === 0) && players.length !== humanCount) {
-          chefflipGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            chefflipGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.chefflipSnapshot = chefflipGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'rafting') {
-        const rf = raftingGame.getSnapshot();
-        const humanBoats = rf.boats.filter((b) => !b.isAi);
-        const hasPlaceholder = humanBoats.some((b) => b.playerId === 'p1') && players.length > 0;
-        if (hasPlaceholder || (rf.elapsedSec < 1.5 && players.length !== humanBoats.length)) {
-          raftingGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            raftingGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.raftingSnapshot = raftingGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'sumo') {
-        const sm = sumoGame.getSnapshot();
-        const humanFighters = sm.fighters.filter((f) => !f.isAi);
-        const hasPlaceholder = humanFighters.some((f) => f.playerId === 'p1') && players.length > 0;
-        if (hasPlaceholder || (sm.round === 1 && sm.roundTimeLeft > 40.5 && players.length !== humanFighters.length)) {
-          sumoGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            sumoGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.sumoSnapshot = sumoGame.getSnapshot();
-      }
-      if (hudState.mode === 'game' && hudState.activeGameId === 'jetski') {
-        const js = jetskiGame.getSnapshot();
-        const humanRiders = js.riders.filter((r) => !r.isAi);
-        const hasPlaceholder = humanRiders.some((r) => r.playerId === 'p1') && players.length > 0;
-        if (hasPlaceholder || (js.elapsedSec < 1.5 && players.length !== humanRiders.length)) {
-          jetskiGame.reset({ players: buildRosterFromConnected(players) });
-        } else {
-          for (const p of players) {
-            jetskiGame.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-        }
-        hudState.jetskiSnapshot = jetskiGame.getSnapshot();
-      }
-      if (bowlingReady) {
-        if (game.getSnapshot().throwLog.length === 0) {
-          game.reset({ players: buildRosterFromConnected(players) });
-          hudState.snapshot = game.getSnapshot();
-          lastTurnBuzzPlayerId = '';
-        } else {
-          for (const p of players) {
-            game.updatePlayerMetadata(p.playerId, {
-              name: p.name,
-              characterId: p.characterId,
-              themeColor: p.themeColor,
-            });
-          }
-          hudState.snapshot = game.getSnapshot();
-        }
+      if (hudState.mode === 'game') {
+        syncMatchRoster(hudState.activeGameId, players);
       }
       hudDirty = true;
       lastTurnBroadcastKey = '';
@@ -2834,11 +2173,8 @@ async function bootstrap(): Promise<void> {
     },
     onPeerReady: (playerId: string) => {
       pushHubStateToPeer(playerId);
-      if (bowlingReady) {
-        const snap = game.getSnapshot();
-        hudState.snapshot = snap;
-        pushTurnStateToPeer(playerId, snap);
-      }
+      lastTurnBroadcastKey = '';
+      broadcastActiveTurnState();
     },
     onPointerPose: (playerId, pose) => {
       // Allow any connected human (up to 4) to steer their gloved hand during Tennis 2v2 slot pick!
@@ -3574,92 +2910,8 @@ async function bootstrap(): Promise<void> {
     hudState.postGameVotes = {};
     recomputeBriefingAndExit();
     recomputePostGameVotes();
-    const roster = buildRosterFromConnected(hudState.connectedPlayers);
-    if (hudState.activeGameId === 'darts') {
-      dartsGame.reset({ players: roster });
-      hudState.dartsSnapshot = dartsGame.getSnapshot();
-    } else if (hudState.activeGameId === 'golf') {
-      if (golfReady) {
-        golfGame.reset({ players: roster });
-        hudState.golfSnapshot = golfGame.getSnapshot();
-      } else {
-        void ensureGolfReady(roster).then(() => {
-          if (hudState.activeGameId === 'golf') {
-            golfGame.reset({ players: buildRosterFromConnected(hudState.connectedPlayers) });
-            hudState.golfSnapshot = golfGame.getSnapshot();
-            hudDirty = true;
-          }
-        });
-      }
-    } else if (hudState.activeGameId === 'archery') {
-      archeryGame.reset({ players: roster });
-      hudState.archerySnapshot = archeryGame.getSnapshot();
-    } else if (hudState.activeGameId === 'basketball') {
-      basketballGame.reset({ players: roster });
-      hudState.basketballSnapshot = basketballGame.getSnapshot();
-    } else if (hudState.activeGameId === 'chambara') {
-      chambaraGame.reset({ players: roster });
-      hudState.chambaraSnapshot = chambaraGame.getSnapshot();
-    } else if (hudState.activeGameId === 'baseball') {
-      baseballGame.reset({ players: roster });
-      hudState.baseballSnapshot = baseballGame.getSnapshot();
-    } else if (hudState.activeGameId === 'curling') {
-      curlingGame.reset({ players: roster });
-      hudState.curlingSnapshot = curlingGame.getSnapshot();
-    } else if (hudState.activeGameId === 'frisbee') {
-      frisbeeGame.reset({ players: roster });
-      hudState.frisbeeSnapshot = frisbeeGame.getSnapshot();
-    } else if (hudState.activeGameId === 'boxing') {
-      boxingGame.reset({ players: roster });
-      hudState.boxingSnapshot = boxingGame.getSnapshot();
-      audio.playBellDing();
-    } else if (hudState.activeGameId === 'pingpong') {
-      pingpongGame.reset({ players: roster });
-      hudState.pingpongSnapshot = pingpongGame.getSnapshot();
-    } else if (hudState.activeGameId === 'shuffleboard') {
-      shuffleboardGame.reset({ players: roster });
-      hudState.shuffleboardSnapshot = shuffleboardGame.getSnapshot();
-    } else if (hudState.activeGameId === 'airhockey') {
-      airhockeyGame.reset({ players: roster });
-      hudState.airhockeySnapshot = airhockeyGame.getSnapshot();
-    } else if (hudState.activeGameId === 'tennis') {
-      tennisGame.reset({ players: roster.slice(0, 4) });
-      hudState.tennisSnapshot = tennisGame.getSnapshot();
-    } else if (hudState.activeGameId === 'clayshooting') {
-      clayGame.reset({ players: roster });
-      hudState.clayshootingSnapshot = clayGame.getSnapshot();
-    } else if (hudState.activeGameId === 'cornhole') {
-      cornholeGame.reset({ players: roster });
-      hudState.cornholeSnapshot = cornholeGame.getSnapshot();
-    } else if (hudState.activeGameId === 'dogfight') {
-      dogfightGame.reset({ players: roster });
-      hudState.dogfightSnapshot = dogfightGame.getSnapshot();
-    } else if (hudState.activeGameId === 'chefflip') {
-      chefflipGame.reset({ players: roster });
-      hudState.chefflipSnapshot = chefflipGame.getSnapshot();
-    } else if (hudState.activeGameId === 'rafting') {
-      raftingGame.reset({ players: roster });
-      hudState.raftingSnapshot = raftingGame.getSnapshot();
-    } else if (hudState.activeGameId === 'sumo') {
-      sumoGame.reset({ players: roster });
-      hudState.sumoSnapshot = sumoGame.getSnapshot();
-    } else if (hudState.activeGameId === 'jetski') {
-      jetskiGame.reset({ players: roster });
-      hudState.jetskiSnapshot = jetskiGame.getSnapshot();
-    } else if (bowlingReady) {
-      game.applyInput({ type: 'RESET_GAME', players: roster });
-      hudState.snapshot = game.getSnapshot();
-    } else {
-      void ensureBowlingReady(roster).then(() => {
-        if (hudState.activeGameId === 'bowling') {
-          game.applyInput({ type: 'RESET_GAME', players: buildRosterFromConnected(hudState.connectedPlayers) });
-          hudState.snapshot = game.getSnapshot();
-          hudDirty = true;
-        }
-      });
-    }
-    lastTurnBuzzPlayerId = '';
-    lastTurnBroadcastKey = '';
+    resetMatch(hudState.activeGameId);
+    if (hudState.activeGameId === 'boxing') audio.playBellDing();
     lastRenderedHudSig = '';
     broadcastHubState(true);
     broadcastActiveTurnState();
@@ -3799,6 +3051,22 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  /** Keeps turn-based matches moving when the player whose turn it is has left. */
+  const playAbsentTurn = (sport: MinigameId, dt: number) => {
+    if (!isSportPhysicsReady(sport)) return;
+    const sportModule: Pick<SportModuleHandle<MinigameId>, 'getSnapshot'> & {
+      applyInput(input: SportInputMap[MinigameId]): void;
+    } = sportModules[sport] as never;
+    const snap = sportModule.getSnapshot();
+    const connectedIds = hudState.connectedPlayers.filter((p) => p.connected).map((p) => p.playerId);
+    if (!absentTurnWatcher.update(dt, getAwaitedPlayerId(sport, snap), connectedIds)) return;
+    const input = buildAutoPlayInput(sport, snap, sport === 'golf' ? golfGame.getBaseAimToCupRad() : 0);
+    if (input) {
+      sportModule.applyInput(input);
+      hudDirty = true;
+    }
+  };
+
   const tick = (now: number) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
     prevTime = now;
@@ -3868,6 +3136,8 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (hudState.mode === 'game') playAbsentTurn(activeSceneSport, dt);
+
     // Active 3D rendering: feed frame timing to Dynamic Resolution Scaling (DRS)
     drs.recordFrame(dt);
 
@@ -3904,7 +3174,7 @@ async function bootstrap(): Promise<void> {
             dartsScene.triggerHitReaction(false, true);
           }
         } else if (ev.type === 'GAME_OVER') {
-          awardDartsWins(dSnap);
+          awardMatchWins('darts', topScorerIds(dSnap.players));
         }
       }
       dartsScene.update(dSnap, dt, hudState.mode === 'briefing');
@@ -3941,7 +3211,7 @@ async function bootstrap(): Promise<void> {
           golfScene.triggerCupCelebration(gSnap.holeDef.cupPos.x, gSnap.holeDef.cupPos.z);
           sendHapticToActive('strike');
         } else if (ev.type === 'GAME_OVER') {
-          awardGolfWins(gSnap);
+          awardMatchWins('golf', topScorerIds(gSnap.players.map((p) => ({ playerId: p.playerId, totalScore: -p.totalStrokes })), true));
         }
       }
       golfScene.update(gSnap, dt);
@@ -3970,7 +3240,7 @@ async function bootstrap(): Promise<void> {
           else if (ev.hit.score === 0) sendHapticToActive('gutter');
           else sendHapticToActive('pin_hit');
         } else if (ev.type === 'GAME_OVER') {
-          awardArcheryWins(aSnap);
+          awardMatchWins('archery', topScorerIds(aSnap.players));
         }
       }
       archeryScene.update(aSnap, dt);
@@ -4002,7 +3272,7 @@ async function bootstrap(): Promise<void> {
         } else if (ev.type === 'SHOT_MISSED') {
           sendHapticToActive('gutter');
         } else if (ev.type === 'GAME_OVER') {
-          awardBasketballWins(bSnap);
+          awardMatchWins('basketball', topScorerIds(bSnap.players));
         }
       }
       basketballScene.update(bSnap, dt);
@@ -4060,7 +3330,7 @@ async function bootstrap(): Promise<void> {
           chambaraScene.triggerBurst(ev.x, -0.35, 'splash');
           transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
         } else if (ev.type === 'GAME_OVER') {
-          awardChambaraWins(cSnap);
+          awardMatchWins('chambara', [cSnap.winnerPlayerId], cSnap.fighters);
         }
       }
       chambaraScene.update(cSnap, dt);
@@ -4091,7 +3361,7 @@ async function bootstrap(): Promise<void> {
           audio.playGutter();
           sendHapticToActive('gutter');
         } else if (ev.type === 'GAME_OVER') {
-          awardBaseballWins(bbSnap);
+          awardMatchWins('baseball', topScorerIds(bbSnap.players));
         }
       }
       baseballScene.update(bbSnap, dt);
@@ -4125,7 +3395,7 @@ async function bootstrap(): Promise<void> {
           curlingScene.triggerCheer();
           sendHapticToActive('strike');
         } else if (ev.type === 'GAME_OVER') {
-          awardCurlingWins(curSnap);
+          awardMatchWins('curling', topScorerIds(curSnap.players));
         }
       }
       curlingScene.update(curSnap, dt);
@@ -4157,7 +3427,7 @@ async function bootstrap(): Promise<void> {
           }
           frisbeeScene.triggerLandingEffect(ev.x, ev.z, !ev.outcome.isSplash);
         } else if (ev.type === 'GAME_OVER') {
-          awardFrisbeeWins(fSnap);
+          awardMatchWins('frisbee', topScorerIds(fSnap.players));
         }
       }
       frisbeeScene.update(fSnap, dt);
@@ -4197,7 +3467,7 @@ async function bootstrap(): Promise<void> {
           transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
         } else if (ev.type === 'GAME_OVER') {
           audio.playBellDing();
-          awardBoxingWins(bxSnap);
+          awardMatchWins('boxing', [bxSnap.winnerPlayerId], bxSnap.boxers);
         }
       }
       boxingScene.update(bxSnap, dt);
@@ -4237,7 +3507,7 @@ async function bootstrap(): Promise<void> {
           audio.playSpare();
           pingpongScene.triggerCheer();
         } else if (ev.type === 'GAME_OVER') {
-          awardPingPongWins(ppSnap);
+          awardMatchWins('pingpong', [ppSnap.winnerPlayerId], ppSnap.players);
         }
       }
       pingpongScene.update(ppSnap, dt);
@@ -4268,7 +3538,7 @@ async function bootstrap(): Promise<void> {
           audio.playSpare();
           shuffleboardScene.triggerCheer();
         } else if (ev.type === 'GAME_OVER') {
-          awardShuffleboardWins(sSnap);
+          awardMatchWins('shuffleboard', topScorerIds(sSnap.players));
         }
       }
       shuffleboardScene.update(sSnap, dt);
@@ -4299,7 +3569,7 @@ async function bootstrap(): Promise<void> {
           clayScene.triggerShatter(ev.x, ev.y, ev.z, ev.isGold);
           transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: ev.isGold ? 'strike' : 'spare' });
         } else if (ev.type === 'GAME_OVER') {
-          awardClayShootingWins(csSnap);
+          awardMatchWins('clayshooting', topScorerIds(csSnap.players));
         }
       }
       clayScene.update(csSnap, dt);
@@ -4326,7 +3596,7 @@ async function bootstrap(): Promise<void> {
           cornholeScene.triggerHoleBurst();
           sendHapticToActive('strike');
         } else if (ev.type === 'GAME_OVER') {
-          awardCornholeWins(chSnap);
+          awardMatchWins('cornhole', topScorerIds(chSnap.players));
         }
       }
       cornholeScene.setLeaderPlayerId(hudState.leaderPlayerId);
@@ -4354,7 +3624,7 @@ async function bootstrap(): Promise<void> {
           dogfightScene.triggerBalloonPop(ev.x, ev.y, ev.z);
           transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'pin_hit' });
         } else if (ev.type === 'GAME_OVER') {
-          awardDogfightWins(dfSnap);
+          awardMatchWins('dogfight', [dfSnap.winnerPlayerId], dfSnap.fighters);
         }
       }
       dogfightScene.update(dfSnap, dt);
@@ -4390,7 +3660,7 @@ async function bootstrap(): Promise<void> {
           chefflipScene.triggerSparkle(ev.playerIndex, cfSnap.chefs.length);
           transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
         } else if (ev.type === 'GAME_OVER') {
-          awardChefFlipWins(cfSnap);
+          awardMatchWins('chefflip', [cfSnap.winnerPlayerId], cfSnap.chefs);
         }
       }
       chefflipScene.setLeaderPlayerId(hudState.leaderPlayerId);
@@ -4437,8 +3707,7 @@ async function bootstrap(): Promise<void> {
         } else if (ev.type === 'PLAYER_FINISHED' && ev.rank === 1) {
           audio.playGoalHorn();
         } else if (ev.type === 'GAME_OVER') {
-          const w = rfSnap.boats.find((b) => b.playerId === rfSnap.winnerPlayerId);
-          awardSimultaneousWin('rafting', rfSnap.winnerPlayerId, Boolean(w && !w.isAi));
+          awardMatchWins('rafting', [rfSnap.winnerPlayerId], rfSnap.boats);
         }
       }
       raftingScene.setLeaderPlayerId(hudState.leaderPlayerId);
@@ -4478,8 +3747,7 @@ async function bootstrap(): Promise<void> {
         } else if (ev.type === 'ROUND_OVER') {
           audio.playBellDing();
         } else if (ev.type === 'GAME_OVER') {
-          const w = smSnap.fighters.find((f) => f.playerId === smSnap.winnerPlayerId);
-          awardSimultaneousWin('sumo', smSnap.winnerPlayerId, Boolean(w && !w.isAi));
+          awardMatchWins('sumo', [smSnap.winnerPlayerId], smSnap.fighters);
         }
       }
       sumoScene.setLeaderPlayerId(hudState.leaderPlayerId);
@@ -4524,8 +3792,7 @@ async function bootstrap(): Promise<void> {
         } else if (ev.type === 'PLAYER_FINISHED' && ev.rank === 1) {
           audio.playGoalHorn();
         } else if (ev.type === 'GAME_OVER') {
-          const w = jsSnap.riders.find((r) => r.playerId === jsSnap.winnerPlayerId);
-          awardSimultaneousWin('jetski', jsSnap.winnerPlayerId, Boolean(w && !w.isAi));
+          awardMatchWins('jetski', [jsSnap.winnerPlayerId], jsSnap.riders);
         }
       }
       jetskiScene.setLeaderPlayerId(hudState.leaderPlayerId);
@@ -4561,7 +3828,7 @@ async function bootstrap(): Promise<void> {
           airhockeyScene.triggerGoalCheer();
           transport.broadcastCtrl({ type: 'HAPTIC', v: PROTOCOL_VERSION, pattern: 'strike' });
         } else if (ev.type === 'GAME_OVER') {
-          awardAirHockeyWins(ahSnap);
+          awardMatchWins('airhockey', [ahSnap.winnerPlayerId], ahSnap.players);
         }
       }
       airhockeyScene.update(ahSnap, dt);
@@ -4595,7 +3862,7 @@ async function bootstrap(): Promise<void> {
           audio.playStrike(1);
           tennisScene.triggerCheer();
         } else if (ev.type === 'GAME_OVER') {
-          awardTennisWins(tSnap);
+          awardMatchWins('tennis', tSnap.slots.filter((sl) => sl.team === tSnap.winnerTeam).map((sl) => sl.playerId), tSnap.slots);
         }
       }
       tennisScene.update(tSnap, dt);
@@ -4635,7 +3902,7 @@ async function bootstrap(): Promise<void> {
     hudState.snapshot = snap;
 
     if (hudState.mode === 'game' && snap.phase === 'game_over') {
-      awardBowlingWins(snap);
+      awardMatchWins('bowling', topScorerIds(snap.players));
     }
 
     // 4. Process gameplay events
