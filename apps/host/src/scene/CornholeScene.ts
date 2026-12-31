@@ -48,8 +48,6 @@ export class CornholeScene {
   private bagGeo: THREE.BufferGeometry;
   private readonly bagsInstanced: THREE.InstancedMesh;
   private readonly bagMat: THREE.MeshStandardMaterial;
-  private readonly aimLine: THREE.Line;
-  private readonly aimPos: Float32Array;
   private readonly aimReticleGroup: THREE.Group;
   private readonly reticleRingMat: THREE.MeshBasicMaterial;
   private readonly reticleFillMat: THREE.MeshBasicMaterial;
@@ -115,16 +113,6 @@ export class CornholeScene {
     this.bagsInstanced.count = 0;
     this.bagsInstanced.frustumCulled = false;
     this.scene.add(this.bagsInstanced);
-
-    // Subtle arc aim guide (dimmed so the board spread reticle leads aiming)
-    this.aimPos = new Float32Array(20 * 3);
-    const aimGeo = new THREE.BufferGeometry();
-    aimGeo.setAttribute('position', new THREE.BufferAttribute(this.aimPos, 3));
-    this.aimLine = new THREE.Line(
-      aimGeo,
-      new THREE.LineBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.38 }),
-    );
-    this.scene.add(this.aimLine);
 
     // Darts-style trembling spread reticle projected flush onto the sloped wooden board
     this.aimReticleGroup = new THREE.Group();
@@ -406,22 +394,6 @@ export class CornholeScene {
     this.bagsInstanced.instanceMatrix.needsUpdate = true;
     if (this.bagsInstanced.instanceColor) this.bagsInstanced.instanceColor.needsUpdate = true;
 
-    // Short directional launch guide (NOT a full landing preview!)
-    this.aimLine.visible = snap.phase === 'aiming';
-    if (this.aimLine.visible) {
-      const p = 0.62;
-      const vz = -(3.0 + p * 6.4);
-      const vy = 2.0 + 0.62 * 2.4 + p * 0.5;
-      const vx = Math.sin(snap.aimAngleRad) * Math.abs(vz);
-      for (let i = 0; i < 20; i++) {
-        const t = (i / 19) * 0.36;
-        this.aimPos[i * 3] = snap.lateralOffset + vx * t;
-        this.aimPos[i * 3 + 1] = 0.92 + vy * t + 0.5 * -9.81 * t * t;
-        this.aimPos[i * 3 + 2] = vz * t;
-      }
-      (this.aimLine.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-    }
-
     // Darts-style trembling spread reticle flush on the sloped wooden board
     const showReticle = snap.phase === 'aiming';
     this.aimReticleGroup.visible = showReticle;
@@ -499,8 +471,6 @@ export class CornholeScene {
     (this.boardMesh.material as THREE.Material).dispose();
     this.bagGeo.dispose();
     this.bagMat.dispose();
-    this.aimLine.geometry.dispose();
-    (this.aimLine.material as THREE.Material).dispose();
     for (const child of this.aimReticleGroup.children) {
       if (child instanceof THREE.Mesh) child.geometry.dispose();
     }
