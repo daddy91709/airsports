@@ -265,11 +265,15 @@ export class BaseballScene {
       this.heroBodyMesh.geometry = this.charCache.getGeometry(desiredChar);
     }
 
-    // Golden Fireball glowing sheen on Pitch 5!
+    // Golden Fireball glowing sheen on Pitch 5 & fiery glint on Turbo Heaters!
     if (snap.isGoldenPitch) {
       this.ballMat.color.set('#facc15');
       this.ballMat.emissive.set('#f59e0b');
       this.ballMat.emissiveIntensity = 0.65;
+    } else if (snap.pitchKind === 'turbo_heater' && snap.phase === 'pitching') {
+      this.ballMat.color.set('#fef2f2');
+      this.ballMat.emissive.set('#ef4444');
+      this.ballMat.emissiveIntensity = 0.45;
     } else {
       this.ballMat.color.set('#f8fafc');
       this.ballMat.emissive.set('#000000');
@@ -277,31 +281,46 @@ export class BaseballScene {
     }
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
 
-    // Timing ring pulses & turns bright emerald right inside the Home Run sweet spot!
+    // Timing ring pulses & turns bright emerald right inside the tightened Home Run sweet spot!
     this.timingRing.visible = snap.phase === 'pitching' || snap.phase === 'windup';
     if (this.timingRing.visible) {
       const dist = Math.abs(snap.ballPos.z - BASEBALL_CONSTANTS.PLATE_Z);
       const scale = snap.phase === 'pitching' ? Math.max(0.65, 1.9 - snap.pitchProgress * 1.15) : 1.5;
       this.timingRing.scale.setScalar(scale);
       this.timingRingMat.color.set(
-        snap.phase === 'pitching' && dist <= 1.25 ? '#4ade80' : snap.isGoldenPitch ? '#facc15' : '#38bdf8',
+        snap.phase === 'pitching' && dist <= 0.65 ? '#4ade80' : snap.isGoldenPitch ? '#facc15' : '#38bdf8',
       );
     }
 
-    // Batter hero pose at left side of home plate
+    // Batter hero step-up walk animation during batter_ready -> batting stance!
+    const isSteppingUp = snap.phase === 'batter_ready';
+    const walkT = isSteppingUp ? 1 - Math.pow(1 - snap.readyAnimProgress, 3) : 1;
+    const batterX = -2.45 + (-0.92 - -2.45) * walkT;
+    const batterZ = 1.45 + (0.15 - 1.45) * walkT;
+    const batterY =
+      0.04 +
+      (isSteppingUp
+        ? walkT < 0.99
+          ? Math.abs(Math.sin(snap.readyAnimProgress * Math.PI * 5)) * 0.075
+          : Math.abs(Math.sin(this.clock * 4.5)) * 0.025
+        : 0);
+    const batterYaw = Math.PI * 0.34 + (Math.PI * 0.62 - Math.PI * 0.34) * walkT;
+
     const reaction: CharacterReaction =
       snap.phase === 'game_over'
         ? 'strike'
         : snap.swingAnimTimer > 0
           ? 'baseball_swing'
-          : 'baseball_ready';
+          : isSteppingUp && walkT < 0.95
+            ? 'standing_cheer'
+            : 'baseball_ready';
     this.poseSolver.solve(
       {
         characterId: this.activeHeroCharId,
-        rootX: -0.92,
-        rootY: 0.04,
-        rootZ: 0.15,
-        baseYaw: Math.PI * 0.62,
+        rootX: batterX,
+        rootY: batterY,
+        rootZ: batterZ,
+        baseYaw: batterYaw,
         reaction,
         reactionTime: snap.swingAnimTimer > 0 ? 0.36 - snap.swingAnimTimer : this.clock,
         clock: this.clock,
@@ -320,6 +339,13 @@ export class BaseballScene {
     if (snap.swingAnimTimer > 0) {
       const u = 1 - snap.swingAnimTimer / 0.36;
       this.batMesh.rotation.set(Math.PI / 2, -0.8 + u * 3.1, 0);
+    } else if (isSteppingUp && walkT >= 0.95) {
+      // Confident practice bat waggle & plate tap while waiting to tap ready
+      this.batMesh.rotation.set(
+        0.55 + Math.sin(this.clock * 7.0) * 0.32,
+        Math.sin(this.clock * 3.5) * 0.28,
+        0.45,
+      );
     } else {
       this.batMesh.rotation.set(0.35 + Math.sin(this.clock * 5.2) * 0.12, 0, 0.55);
     }
@@ -406,8 +432,11 @@ export class BaseballScene {
       }
     }
 
-    // Dynamic batter broadcast cam -> soaring home run follow cam!
-    if (snap.phase === 'ball_flight') {
+    // Dynamic batter step-up cam -> broadcast cam -> soaring home run follow cam!
+    if (snap.phase === 'batter_ready') {
+      this.camTargetPos.set(-0.35, 1.85, 3.65);
+      this.camTargetLook.set(-0.75, 0.95, 0.0);
+    } else if (snap.phase === 'ball_flight') {
       this.camTargetPos.set(snap.ballPos.x * 0.25 + 1.4, 4.2 + snap.ballPos.y * 0.22, 4.2);
       this.camTargetLook.set(snap.ballPos.x, Math.max(1.5, snap.ballPos.y), snap.ballPos.z);
     } else {

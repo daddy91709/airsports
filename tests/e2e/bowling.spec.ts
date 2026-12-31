@@ -1584,11 +1584,22 @@ test('Baseball: Starlight Snack Stadium Home Run Derby, sweet-spot HR, briefing,
   await ctrl1Page.click('#briefing-ready-btn');
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
   await ctrl1Page.waitForSelector('#baseball-pad');
-  await hostPage.waitForTimeout(350);
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    return bs.phase === 'batter_ready';
+  }, undefined, { timeout: 6000 });
+  await hostPage.waitForTimeout(550);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-baseball-stadium.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-baseball.png') });
 
-  // Wait for pitch to enter home-plate sweet spot, then smash a Home Run!
+  // Tap pad to confirm Batter Ready -> starts pitch windup!
+  await ctrl1Page.click('#baseball-pad');
+  await hostPage.waitForFunction(() => {
+    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    return bs.phase === 'windup' || bs.phase === 'pitching';
+  }, undefined, { timeout: 6000 });
+
+  // Wait for pitch to enter home-plate zone, then swing!
   await hostPage.waitForFunction(() => {
     const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string; ballPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
     return bs.phase === 'pitching' && bs.ballPos.z >= -1.8 && bs.ballPos.z <= 0.6;

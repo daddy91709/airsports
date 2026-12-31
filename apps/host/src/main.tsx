@@ -1607,15 +1607,20 @@ async function bootstrap(): Promise<void> {
       activePlayerName: active.name,
       frame: bbSnap.pitchIndex + 1,
       roll: bbSnap.isGoldenPitch ? 2 : 1,
-      canThrow: hudState.mode === 'game' && (bbSnap.phase === 'windup' || bbSnap.phase === 'pitching') && isMyTurn,
+      canThrow:
+        hudState.mode === 'game' &&
+        (bbSnap.phase === 'batter_ready' || bbSnap.phase === 'windup' || bbSnap.phase === 'pitching') &&
+        isMyTurn,
       phase:
         hudState.mode !== 'game'
           ? 'lobby'
           : bbSnap.phase === 'game_over'
             ? 'game_over'
-            : bbSnap.phase === 'pitching' || bbSnap.phase === 'windup'
-              ? 'aiming'
-              : 'rolling',
+            : bbSnap.phase === 'batter_ready'
+              ? 'picking'
+              : bbSnap.phase === 'pitching' || bbSnap.phase === 'windup'
+                ? 'aiming'
+                : 'rolling',
       totalScore: myScore?.totalScore ?? 0,
       lastCallout: bbSnap.lastCallout ?? undefined,
     });
@@ -3535,6 +3540,13 @@ async function bootstrap(): Promise<void> {
           } else if (hudState.mode === 'game' && hudState.activeGameId === 'tennis') {
             if (tennisGame.getSnapshot().phase === 'pick_slots') {
               tennisGame.applyInput({ type: 'START_MATCH' });
+              hudDirty = true;
+            }
+          } else if (hudState.mode === 'game' && hudState.activeGameId === 'baseball') {
+            if (baseballGame.getSnapshot().phase === 'batter_ready' && isActiveController(playerId)) {
+              audio.unlock();
+              audio.playUiHover();
+              baseballGame.applyInput({ type: 'BATTER_READY' });
               hudDirty = true;
             }
           }

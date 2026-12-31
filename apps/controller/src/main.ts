@@ -1024,7 +1024,7 @@ function attachMotionListener(): void {
     }
     if (gid === 'baseball') {
       const o = baseballEngine.processRawSample(sample);
-      if (o.swing && state.canThrow) { haptics.trigger('release'); sendC({ type: 'BASEBALL_SWING', swing: o.swing }); }
+      if (o.swing && state.canThrow && state.turnPhase !== 'picking') { haptics.trigger('release'); sendC({ type: 'BASEBALL_SWING', swing: o.swing }); }
       updateDynamicHud(); return;
     }
     if (gid === 'curling') {
@@ -1396,7 +1396,7 @@ function updateDynamicHud(): void {
   if (g === 'boxing') { setStats(`${state.frame || 45}s`, undefined, `${state.totalScore}%`); setBracketPad('boxing-pad', state.holding ? 'GUARD UP' : 'PUNCH ON BEAT!', 'On-beat • Tilt Slip', 'BOUT DONE!'); return; }
   if (g === 'frisbee') { setStats(`H${state.frame || 1}/4`, undefined, `${state.totalScore}`); setTurnPad('frisbee-pad', 'FLICK TO GLIDE', 'Drag aim & lift'); return; }
   if (g === 'curling') { setStats(`End ${state.frame || 1}/2`, `${state.roll}`, `${state.totalScore}`); const sw = state.turnPhase === 'rolling'; setTurnPad('curling-pad', sw ? 'TAP / SHAKE TO SWEEP' : 'SLIDE STONE', sw ? 'Scrub fast!' : 'Drag & lift'); return; }
-  if (g === 'baseball') { setStats(`${state.frame || 1}/5`, undefined, `${state.totalScore}`); setTurnPad('baseball-pad', state.roll === 2 ? 'GOLDEN BALL • SWING!' : 'SWING BAT', 'Swing on GREEN ring', undefined, undefined, 'DERBY DONE!'); return; }
+  if (g === 'baseball') { setStats(`${state.frame || 1}/5`, undefined, `${state.totalScore}`); const rdy = state.turnPhase === 'picking'; setTurnPad('baseball-pad', rdy ? 'TAP WHEN READY!' : state.roll === 2 ? 'GOLDEN BALL • SWING!' : 'SWING BAT', rdy ? 'Step up to bat' : 'Swing on GREEN ring', undefined, undefined, 'DERBY DONE!'); return; }
   if (g === 'chambara') {
     setStats(`Rd ${state.frame || 1}`, undefined, `${state.totalScore}/2`);
     const b = $('ch-sword-dot');
@@ -1953,7 +1953,7 @@ function render(): void {
 
   if (g === 'baseball') {
     const p = mountSport(root, topbarHtml, [['Pitch', 'stat-frame', `${state.frame || 1}/5`], ['Pts', 'stat-score', `${state.totalScore}`]], 'baseball-pad', '⚾', '⚾ SWING!', 'Tap on green ring', () => baseballEngine.reset());
-    if (p) p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; } if (!state.canThrow) return; haptics.trigger('release'); sendC({ type: 'BASEBALL_SWING', swing: { power: 0.94, elevation: 0.25, source: 'touch', clientTimestampMs: nowMs() } }); };
+    if (p) p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; } if (!state.canThrow) return; if (state.turnPhase === 'picking') { haptics.trigger('calibrated'); sendUi('START_GAME'); return; } haptics.trigger('release'); sendC({ type: 'BASEBALL_SWING', swing: { power: 0.94, elevation: 0.25, source: 'touch', clientTimestampMs: nowMs() } }); };
     updateDynamicHud(); return;
   }
 

@@ -45,11 +45,21 @@ export function BaseballHud(props: BaseballHudProps) {
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            {snapshot.isGoldenPitch && (
+            {snapshot.isGoldenPitch ? (
               <span class="px-3 py-1 rounded-full border text-xs font-black bg-amber-400 text-slate-950 border-yellow-200 animate-pulse">
-                ⭐ GOLDEN PITCH
+                GOLDEN PITCH (2x)
               </span>
-            )}
+            ) : snapshot.phase === 'pitching' ? (
+              <span
+                class={`px-3 py-1 rounded-full border text-xs font-black ${
+                  snapshot.pitchKind === 'turbo_heater'
+                    ? 'bg-rose-500 text-white border-rose-200'
+                    : 'bg-slate-950/90 text-sky-200 border-sky-400/50'
+                }`}
+              >
+                {snapshot.pitchLabel}
+              </span>
+            ) : null}
           </div>
 
           <div class="flex items-center gap-2 pointer-events-auto">
@@ -109,6 +119,16 @@ export function BaseballHud(props: BaseballHudProps) {
           })}
         </div>
       </div>
+
+      {/* Batter Step-Up Ready Prompt */}
+      {snapshot.phase === 'batter_ready' && (
+        <ArcadeCallout
+          text={`${(active?.name ?? 'BATTER').toUpperCase()} UP TO BAT!`}
+          subtitle="Tap your phone when ready!"
+          theme="sunset"
+          size="md"
+        />
+      )}
 
       {/* Callout Toast */}
       {snapshot.lastCallout && (snapshot.phase === 'ball_flight' || snapshot.phase === 'result') && (
