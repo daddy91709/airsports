@@ -4,16 +4,18 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import { mulberry32 } from './random.js';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRosterWithBots,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type JetSkiPhase = 'racing' | 'game_over';
 
-export interface JetSkiPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type JetSkiPlayerConfig = SportPlayerConfig;
 
 export interface JetSkiConfig {
   players: JetSkiPlayerConfig[];
@@ -103,19 +105,8 @@ export function jetskiWaveHeight(x: number, z: number, timeSec: number): number 
   );
 }
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'fries', 'soda'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
+/** More characters than seats, so a bot always finds one nobody uses. */
+const BOT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'fries', 'soda'];
 const BOT_NAMES = ['Wave Bot', 'Reef Bot', 'Lagoon Bot'];
 const MAX_RACE_SECONDS = 110;
 
@@ -161,45 +152,16 @@ export class JetSkiSportModule
 
     const rand = mulberry32(config?.seed ?? this.seedCounter++);
 
-    const humans: JetSkiPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players.slice(0, 4)
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-
-    const usedChars = new Set<CharacterId>();
-    const usedColors = new Set<ThemeColorId>();
-    const roster: Array<JetSkiPlayerConfig & { isAi: boolean }> = humans.map((p, i) => {
-      const ch = p.characterId ?? DEFAULT_CHARS[i % DEFAULT_CHARS.length]!;
-      const col = p.themeColor ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length]!;
-      usedChars.add(ch);
-      usedColors.add(col);
-      return { ...p, characterId: ch, themeColor: col, isAi: false };
+    const roster = buildRosterWithBots(config?.players, {
+      idPrefix: 'ai_jetski_',
+      names: BOT_NAMES,
+      chars: BOT_CHARS,
     });
-
-    let botIdx = 0;
-    while (roster.length < 4) {
-      const ch = DEFAULT_CHARS.find((c) => !usedChars.has(c)) ?? 'soda';
-      const col = DEFAULT_COLORS.find((c) => !usedColors.has(c)) ?? 'amber';
-      usedChars.add(ch);
-      usedColors.add(col);
-      roster.push({
-        playerId: `ai_jetski_${botIdx + 1}`,
-        name: BOT_NAMES[botIdx % BOT_NAMES.length]!,
-        characterId: ch,
-        themeColor: col,
-        isAi: true,
-      });
-      botIdx++;
-    }
 
     // Camera sits behind riders at -Z looking toward +Z, so +X is screen-left and -X is screen-right.
     const startXs = [3.9, 1.3, -1.3, -3.9];
     this.riders = roster.map((p, i) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? 'pizza',
-      themeColor: p.themeColor ?? 'sky',
-      isAi: p.isAi,
+      ...p,
       x: startXs[i]!,
       y: 0,
       z: 0,
@@ -260,15 +222,8 @@ export class JetSkiSportModule
     }
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: { name?: string; characterId?: CharacterId; themeColor?: ThemeColorId },
-  ): void {
-    const r = this.riders.find((x) => x.playerId === playerId);
-    if (!r) return;
-    if (meta.name) r.name = meta.name;
-    if (meta.characterId) r.characterId = meta.characterId;
-    if (meta.themeColor) r.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.riders, playerId, meta);
   }
 
   private setCallout(text: string, sec = 1.15): void {

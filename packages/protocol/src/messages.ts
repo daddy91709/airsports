@@ -592,6 +592,8 @@ export type CtrlMessage =
       distanceToCupM?: number;
       moneyRackIndex?: number;
       isMoneyBall?: boolean;
+      /** A tournament bracket is on the TV; the party host can start the next match. */
+      bracket?: boolean;
     }
   | {
       type: 'HAPTIC';
@@ -613,6 +615,16 @@ export type CtrlMessage =
       echoT: number;
     };
 
+/** Seat data the host hands back when it has to recreate a room the server no longer knows. */
+export interface ResumeSeat {
+  playerId: string;
+  guestId: string | null;
+  name: string;
+  slot: number;
+  characterId: CharacterId;
+  themeColor: ThemeColorId;
+}
+
 /**
  * Signaling & room broker messages exchanged with `apps/signaling`.
  */
@@ -621,12 +633,19 @@ export type SignalingMessage =
       type: 'CREATE_ROOM';
       v: typeof PROTOCOL_VERSION;
       preferredCode?: string;
+      /** Secret from the previous `ROOM_CREATED`; proves this host owns `preferredCode`. */
+      resumeToken?: string;
+      /** Restores the players if the server restarted and lost the room. */
+      seats?: ResumeSeat[];
     }
   | {
       type: 'ROOM_CREATED';
       v: typeof PROTOCOL_VERSION;
       roomCode: string;
       hostId: string;
+      resumeToken?: string;
+      /** Seats already in the room when the host resumed it. */
+      players?: PlayerSummary[];
     }
   | {
       type: 'JOIN_ROOM';
@@ -641,6 +660,8 @@ export type SignalingMessage =
       characterId?: CharacterId;
       /** Optional chosen player theme color (tints ball and UI). */
       themeColor?: ThemeColorId;
+      /** The phone only lost signaling: its WebRTC link to the host is still up. */
+      keepRtc?: boolean;
     }
   | {
       type: 'ROOM_JOINED';
@@ -659,18 +680,23 @@ export type SignalingMessage =
       v: typeof PROTOCOL_VERSION;
       roomCode: string;
       player: PlayerSummary;
+      guestId?: string | null;
+      keepRtc?: boolean;
     }
   | {
       type: 'PLAYER_LEFT';
       v: typeof PROTOCOL_VERSION;
       roomCode: string;
       playerId: string;
-      reason: string;
+      /** `left` = closed on purpose, `disconnected` = connection lost, `expired` = seat given away. */
+      reason: 'left' | 'disconnected' | 'expired';
     }
   | {
       type: 'HOST_DISCONNECTED';
       v: typeof PROTOCOL_VERSION;
       roomCode: string;
+      /** `ended` = TV closed, `timeout` = the host's signaling link never came back. */
+      reason?: 'ended' | 'timeout';
     }
   | {
       type: 'ROOM_ERROR';
@@ -681,6 +707,7 @@ export type SignalingMessage =
         | 'ALREADY_IN_ROOM'
         | 'BAD_MESSAGE'
         | 'PEER_NOT_FOUND'
+        | 'SERVER_BUSY'
         | 'CHARACTER_TAKEN';
       message: string;
       takenCharacters?: CharacterId[];
@@ -735,30 +762,6 @@ export type AnyWireMessage = SignalingMessage | CtrlMessage | ImuChannelMessage;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
-}
-
-export function isImuAimPoseMessage(value: unknown): value is ImuAimPoseMessage {
-  return (
-    isRecord(value) &&
-    value['type'] === 'IMU_AIM_POSE' &&
-    typeof value['seq'] === 'number' &&
-    Number.isFinite(value['seq']) &&
-    typeof value['t'] === 'number' &&
-    typeof value['aimYaw'] === 'number'
-  );
-}
-
-export function isPointerPoseMessage(value: unknown): value is PointerPoseMessage {
-  return (
-    isRecord(value) &&
-    value['type'] === 'POINTER_POSE' &&
-    typeof value['seq'] === 'number' &&
-    Number.isFinite(value['seq']) &&
-    typeof value['x'] === 'number' &&
-    Number.isFinite(value['x']) &&
-    typeof value['y'] === 'number' &&
-    Number.isFinite(value['y'])
-  );
 }
 
 const CTRL_TYPES = new Set<CtrlMessage['type']>([

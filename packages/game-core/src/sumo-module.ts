@@ -4,16 +4,17 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRosterWithBots,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type SumoPhase = 'fighting' | 'round_over' | 'game_over';
 
-export interface SumoPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type SumoPlayerConfig = SportPlayerConfig;
 
 export interface SumoConfig {
   players: SumoPlayerConfig[];
@@ -85,8 +86,8 @@ const INITIAL_RADIUS = 6.2;
 const MIN_RADIUS = 3.1;
 const FIGHTER_RADIUS = 0.62;
 const ROUND_SECONDS = 42;
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'onigiri', 'tomato'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
+/** More characters than seats, so a bot always finds one nobody uses. */
+const BOT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'onigiri', 'tomato'];
 const BOT_NAMES = ['Yokozuna Bot', 'Mochi Bot', 'Bento Bot'];
 
 /**
@@ -132,43 +133,14 @@ export class SumoSportModule
     this.calloutTimer = 0;
     this.events = [];
 
-    const humans: SumoPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players.slice(0, 4)
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-
-    const usedChars = new Set<CharacterId>();
-    const usedColors = new Set<ThemeColorId>();
-    const roster: Array<SumoPlayerConfig & { isAi: boolean }> = humans.map((p, i) => {
-      const ch = p.characterId ?? DEFAULT_CHARS[i % DEFAULT_CHARS.length]!;
-      const col = p.themeColor ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length]!;
-      usedChars.add(ch);
-      usedColors.add(col);
-      return { ...p, characterId: ch, themeColor: col, isAi: false };
+    const roster = buildRosterWithBots(config?.players, {
+      idPrefix: 'ai_sumo_',
+      names: BOT_NAMES,
+      chars: BOT_CHARS,
     });
 
-    let botIdx = 0;
-    while (roster.length < 4) {
-      const ch = DEFAULT_CHARS.find((c) => !usedChars.has(c)) ?? 'onigiri';
-      const col = DEFAULT_COLORS.find((c) => !usedColors.has(c)) ?? 'amber';
-      usedChars.add(ch);
-      usedColors.add(col);
-      roster.push({
-        playerId: `ai_sumo_${botIdx + 1}`,
-        name: BOT_NAMES[botIdx % BOT_NAMES.length]!,
-        characterId: ch,
-        themeColor: col,
-        isAi: true,
-      });
-      botIdx++;
-    }
-
     this.fighters = roster.map((p) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? 'pizza',
-      themeColor: p.themeColor ?? 'sky',
-      isAi: p.isAi,
+      ...p,
       x: 0,
       y: 0,
       z: 0,
@@ -224,15 +196,8 @@ export class SumoSportModule
     this.setCallout(`ROUND ${roundNum} — HAKKEYOI!`, 1.4);
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: { name?: string; characterId?: CharacterId; themeColor?: ThemeColorId },
-  ): void {
-    const f = this.fighters.find((x) => x.playerId === playerId);
-    if (!f) return;
-    if (meta.name) f.name = meta.name;
-    if (meta.characterId) f.characterId = meta.characterId;
-    if (meta.themeColor) f.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.fighters, playerId, meta);
   }
 
   private setCallout(text: string, sec = 1.15): void {

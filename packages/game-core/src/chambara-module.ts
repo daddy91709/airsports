@@ -6,7 +6,22 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayer,
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
+import {
+  type TournamentBracketState,
+  cloneTournamentBracket,
+  isBracketPhase,
+  openDuel,
+  recordBracketMatchWinner,
+  stepBracketCountdown,
+  updateBracketMetadata,
+} from './tournament.js';
 
 export const CHAMBARA_CONSTANTS = {
   RING_RADIUS: 3.15,
@@ -28,12 +43,7 @@ export const CHAMBARA_CONSTANTS = {
   BRACKET_AUTO_ADVANCE_S: 4.5,
 } as const;
 
-export interface ChambaraPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type ChambaraPlayerConfig = SportPlayerConfig;
 
 export interface ChambaraConfig {
   players: ChambaraPlayerConfig[];
@@ -74,32 +84,6 @@ export type ChambaraPhase =
   | 'bracket_between'
   | 'game_over';
 
-export interface ChambaraBracketSlot {
-  playerId: string;
-  name: string;
-  characterId: CharacterId;
-  themeColor: ThemeColorId;
-}
-
-export interface ChambaraBracketMatch {
-  id: 'sf1' | 'sf2' | 'final';
-  label: string;
-  p1: ChambaraBracketSlot | null;
-  p2: ChambaraBracketSlot | null;
-  p1Score: number;
-  p2Score: number;
-  winnerId: string | null;
-  isBye: boolean;
-  status: 'pending' | 'active' | 'done';
-}
-
-export interface ChambaraTournamentState {
-  matches: [ChambaraBracketMatch, ChambaraBracketMatch, ChambaraBracketMatch];
-  currentMatchIndex: number; // 0 = sf1, 1 = sf2, 2 = final
-  championId: string | null;
-  autoAdvanceSec: number;
-}
-
 export interface ChambaraSnapshot {
   phase: ChambaraPhase;
   round: number;
@@ -109,7 +93,7 @@ export interface ChambaraSnapshot {
   ringStage: 0 | 1 | 2;
   ringWarning: boolean;
   fighters: [ChambaraFighterSnapshot, ChambaraFighterSnapshot];
-  tournament: ChambaraTournamentState | null;
+  tournament: TournamentBracketState | null;
   lastCallout: string | null;
   lastClashPoint: { x: number; y: number; z: number } | null;
   roundWinnerIndex: number | null;
@@ -189,7 +173,6 @@ function defaultGuardAngle(guard: ChambaraGuardAngle): number {
 
 const AI_CHARS: CharacterId[] = ['onigiri', 'nigiri', 'gyoza', 'broccoli'];
 const DEFAULT_CHARS: CharacterId[] = ['pizza', 'onigiri', 'burger', 'carrot'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
 
 function makeFighter(cfg: ChambaraPlayerConfig, x: number, isAi: boolean): ChambaraFighterSnapshot {
   return {
@@ -219,15 +202,6 @@ function makeFighter(cfg: ChambaraPlayerConfig, x: number, isAi: boolean): Chamb
   };
 }
 
-function toSlot(p: ChambaraPlayerConfig): ChambaraBracketSlot {
-  return {
-    playerId: p.playerId,
-    name: p.name,
-    characterId: p.characterId ?? 'pizza',
-    themeColor: p.themeColor ?? 'sky',
-  };
-}
-
 export class ChambaraSportModule
   implements SportModule<ChambaraConfig, ChambaraInput, ChambaraSnapshot, ChambaraEvent>
 {
@@ -235,7 +209,7 @@ export class ChambaraSportModule
   public readonly name = 'Chambara';
 
   private fighters!: [ChambaraFighterSnapshot, ChambaraFighterSnapshot];
-  private tournament: ChambaraTournamentState | null = null;
+  private tournament: TournamentBracketState | null = null;
   private phase: ChambaraPhase = 'fighting';
   private round = 1;
   private roundTimeLeft: number = CHAMBARA_CONSTANTS.ROUND_TIME_S;
@@ -264,22 +238,6 @@ export class ChambaraSportModule
   }
 
   public reset(config?: ChambaraConfig): void {
-    const rawList = config?.players?.length
-      ? config.players.slice(0, 4).map((p, idx) => ({
-          playerId: p.playerId,
-          name: p.name,
-          characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-          themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
-        }))
-      : [
-          {
-            playerId: 'p1',
-            name: 'Player 1',
-            characterId: 'pizza' as CharacterId,
-            themeColor: 'sky' as ThemeColorId,
-          },
-        ];
-
     this.round = 1;
     this.pauseTimer = 0;
     this.cooldowns = [0, 0];
@@ -291,126 +249,32 @@ export class ChambaraSportModule
     this.events = [];
     this.resetRingState();
 
-    // 3 or 4 players -> Single-Elimination Best-of-3 Tournament!
-    if (rawList.length >= 3) {
-      const p0 = rawList[0]!;
-      const p1 = rawList[1]!;
-      const p2 = rawList[2]!;
-      if (rawList.length === 3) {
-        const sf1: ChambaraBracketMatch = {
-          id: 'sf1',
-          label: 'Semifinal 1',
-          p1: toSlot(p0),
-          p2: null,
-          p1Score: 0,
-          p2Score: 0,
-          winnerId: p0.playerId,
-          isBye: true,
-          status: 'done',
-        };
-        const sf2: ChambaraBracketMatch = {
-          id: 'sf2',
-          label: 'Semifinal 2',
-          p1: toSlot(p1),
-          p2: toSlot(p2),
-          p1Score: 0,
-          p2Score: 0,
-          winnerId: null,
-          isBye: false,
-          status: 'active',
-        };
-        const final: ChambaraBracketMatch = {
-          id: 'final',
-          label: 'Grand Final',
-          p1: toSlot(p0),
-          p2: null,
-          p1Score: 0,
-          p2Score: 0,
-          winnerId: null,
-          isBye: false,
-          status: 'pending',
-        };
-        this.tournament = {
-          matches: [sf1, sf2, final],
-          currentMatchIndex: 1,
-          championId: null,
-          autoAdvanceSec: CHAMBARA_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
-        };
-        this.fighters = [
-          makeFighter(p1, -CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-          makeFighter(p2, CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-        ];
-      } else {
-        const p3 = rawList[3]!;
-        const sf1: ChambaraBracketMatch = {
-          id: 'sf1',
-          label: 'Semifinal 1',
-          p1: toSlot(p0),
-          p2: toSlot(p1),
-          p1Score: 0,
-          p2Score: 0,
-          winnerId: null,
-          isBye: false,
-          status: 'active',
-        };
-        const sf2: ChambaraBracketMatch = {
-          id: 'sf2',
-          label: 'Semifinal 2',
-          p1: toSlot(p2),
-          p2: toSlot(p3),
-          p1Score: 0,
-          p2Score: 0,
-          winnerId: null,
-          isBye: false,
-          status: 'pending',
-        };
-        const final: ChambaraBracketMatch = {
-          id: 'final',
-          label: 'Grand Final',
-          p1: null,
-          p2: null,
-          p1Score: 0,
-          p2Score: 0,
-          winnerId: null,
-          isBye: false,
-          status: 'pending',
-        };
-        this.tournament = {
-          matches: [sf1, sf2, final],
-          currentMatchIndex: 0,
-          championId: null,
-          autoAdvanceSec: CHAMBARA_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
-        };
-        this.fighters = [
-          makeFighter(p0, -CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-          makeFighter(p1, CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-        ];
-      }
+    const { tournament, pair, vsBot } = openDuel(config?.players, {
+      autoAdvanceSec: CHAMBARA_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
+      chars: DEFAULT_CHARS,
+      createBot: (p0) => ({
+        playerId: 'ai_samurai',
+        name: 'Sensei Onigiri',
+        characterId: AI_CHARS.find((c) => c !== p0.characterId)!,
+        themeColor: p0.themeColor === 'coral' ? 'amber' : 'coral',
+      }),
+    });
+    this.tournament = tournament;
+    this.loadPair(...pair, vsBot);
+    if (tournament) {
       this.phase = 'bracket_intro';
       this.lastCallout = 'TOURNAMENT BRACKET';
       return;
     }
-
-    // 1P vs AI or 2P direct Best-of-3 Duel
-    this.tournament = null;
-    const p0 = rawList[0]!;
-    const p1Raw = rawList[1];
-    const p0Char = p0.characterId ?? 'pizza';
-    const aiChar = AI_CHARS.find((c) => c !== p0Char) ?? 'onigiri';
-    const f0 = makeFighter(p0, -CHAMBARA_CONSTANTS.START_OFFSET_X, false);
-    const f1 = makeFighter(
-      p1Raw ?? {
-        playerId: 'ai_samurai',
-        name: 'Sensei Onigiri',
-        characterId: aiChar,
-        themeColor: p0.themeColor === 'coral' ? 'amber' : 'coral',
-      },
-      CHAMBARA_CONSTANTS.START_OFFSET_X,
-      !p1Raw,
-    );
-    this.fighters = [f0, f1];
     this.phase = 'fighting';
     this.lastCallout = 'ROUND 1 • FIGHT!';
+  }
+
+  private loadPair(p0: SportPlayer, p1: SportPlayer, p1IsAi: boolean): void {
+    this.fighters = [
+      makeFighter(p0, -CHAMBARA_CONSTANTS.START_OFFSET_X, false),
+      makeFighter(p1, CHAMBARA_CONSTANTS.START_OFFSET_X, p1IsAi),
+    ];
   }
 
   private resetRingState(): void {
@@ -422,27 +286,9 @@ export class ChambaraSportModule
     this.warnedStage = 0;
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<ChambaraPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const f = this.fighters.find((pl) => pl.playerId === playerId);
-    if (f) {
-      if (meta.name) f.name = meta.name;
-      if (meta.characterId) f.characterId = meta.characterId;
-      if (meta.themeColor) f.themeColor = meta.themeColor;
-    }
-    if (this.tournament) {
-      for (const m of this.tournament.matches) {
-        for (const s of [m.p1, m.p2]) {
-          if (s && s.playerId === playerId) {
-            if (meta.name) s.name = meta.name;
-            if (meta.characterId) s.characterId = meta.characterId;
-            if (meta.themeColor) s.themeColor = meta.themeColor;
-          }
-        }
-      }
-    }
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    updateBracketMetadata(this.tournament, playerId, meta);
+    applyPlayerMetadata(this.fighters, playerId, meta);
   }
 
   private resetPositionsForRound(): void {
@@ -481,7 +327,7 @@ export class ChambaraSportModule
     }
 
     if (input.type === 'ADVANCE_BRACKET') {
-      if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
+      if (isBracketPhase(this.phase)) {
         this.round = 1;
         this.resetPositionsForRound();
       }
@@ -715,56 +561,27 @@ export class ChambaraSportModule
 
     if (win.roundsWon >= CHAMBARA_CONSTANTS.ROUNDS_TO_WIN) {
       if (this.tournament) {
-        const t = this.tournament;
-        const m = t.matches[t.currentMatchIndex]!;
-        m.p1Score = this.fighters[0].roundsWon;
-        m.p2Score = this.fighters[1].roundsWon;
-        m.winnerId = win.playerId;
-        m.status = 'done';
-
-        const winnerSlot: ChambaraBracketSlot = {
-          playerId: win.playerId,
-          name: win.name,
-          characterId: win.characterId,
-          themeColor: win.themeColor,
-        };
-
-        if (m.id === 'sf1') {
-          t.matches[2].p1 = winnerSlot;
-          t.currentMatchIndex = 1;
-          const next = t.matches[1];
-          next.status = 'active';
-          this.fighters = [
-            makeFighter(next.p1!, -CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-            makeFighter(next.p2!, CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-          ];
+        const { nextMatch } = recordBracketMatchWinner(
+          this.tournament,
+          win,
+          this.fighters[0].roundsWon,
+          this.fighters[1].roundsWon,
+          CHAMBARA_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
+        );
+        if (nextMatch) {
+          this.loadPair(nextMatch.p1!, nextMatch.p2!, false);
           this.round = 1;
-          t.autoAdvanceSec = CHAMBARA_CONSTANTS.BRACKET_AUTO_ADVANCE_S;
           this.phase = 'bracket_between';
-          this.lastCallout = `${win.name.toUpperCase()} ADVANCES!`;
-          this.events.push({ type: 'BRACKET_UPDATED', currentMatchIndex: 1 });
+          this.lastCallout =
+            nextMatch.id === 'final'
+              ? `FINAL: ${nextMatch.p1!.name} VS ${nextMatch.p2!.name}!`
+              : `${win.name.toUpperCase()} ADVANCES!`;
+          this.events.push({
+            type: 'BRACKET_UPDATED',
+            currentMatchIndex: this.tournament.currentMatchIndex,
+          });
           return;
         }
-
-        if (m.id === 'sf2') {
-          t.matches[2].p2 = winnerSlot;
-          t.currentMatchIndex = 2;
-          const fin = t.matches[2];
-          fin.status = 'active';
-          this.fighters = [
-            makeFighter(fin.p1!, -CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-            makeFighter(fin.p2!, CHAMBARA_CONSTANTS.START_OFFSET_X, false),
-          ];
-          this.round = 1;
-          t.autoAdvanceSec = CHAMBARA_CONSTANTS.BRACKET_AUTO_ADVANCE_S;
-          this.phase = 'bracket_between';
-          this.lastCallout = `FINAL: ${fin.p1!.name} VS ${fin.p2!.name}!`;
-          this.events.push({ type: 'BRACKET_UPDATED', currentMatchIndex: 2 });
-          return;
-        }
-
-        // Grand Final finished! Crown champion!
-        t.championId = win.playerId;
       }
 
       this.phase = 'game_over';
@@ -785,9 +602,8 @@ export class ChambaraSportModule
     if (dt <= 0) return;
 
     // Bracket intro / between-match countdown
-    if ((this.phase === 'bracket_intro' || this.phase === 'bracket_between') && this.tournament) {
-      this.tournament.autoAdvanceSec = Math.max(0, this.tournament.autoAdvanceSec - dt);
-      if (this.tournament.autoAdvanceSec <= 0) {
+    if (isBracketPhase(this.phase) && this.tournament) {
+      if (stepBracketCountdown(this.tournament, dt)) {
         this.round = 1;
         this.resetPositionsForRound();
       }
@@ -879,18 +695,7 @@ export class ChambaraSportModule
       ringStage: this.ringStage,
       ringWarning: this.ringWarning,
       fighters: [{ ...this.fighters[0] }, { ...this.fighters[1] }],
-      tournament: this.tournament
-        ? {
-            currentMatchIndex: this.tournament.currentMatchIndex,
-            championId: this.tournament.championId,
-            autoAdvanceSec: Number(this.tournament.autoAdvanceSec.toFixed(1)),
-            matches: this.tournament.matches.map((m) => ({
-              ...m,
-              p1: m.p1 ? { ...m.p1 } : null,
-              p2: m.p2 ? { ...m.p2 } : null,
-            })) as [ChambaraBracketMatch, ChambaraBracketMatch, ChambaraBracketMatch],
-          }
-        : null,
+      tournament: cloneTournamentBracket(this.tournament),
       lastCallout: this.lastCallout,
       lastClashPoint: this.lastClashPoint ? { ...this.lastClashPoint } : null,
       roundWinnerIndex: this.roundWinnerIndex,

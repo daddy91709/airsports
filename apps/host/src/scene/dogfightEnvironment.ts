@@ -1,95 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { addBox, addCone, addCyl, addSphere, colorize, mergeParts } from './geometryKit.js';
 
 export interface DogfightEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   cloudsMesh: THREE.Mesh;
   disposables: Array<{ dispose(): void }>;
-}
-
-function colorize(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  const c = new THREE.Color(hex);
-  const count = g.attributes['position']!.count;
-  const arr = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.deleteAttribute('uv');
-  return g;
-}
-
-function addCyl(
-  list: THREE.BufferGeometry[],
-  rt: number,
-  rb: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.CylinderGeometry(rt, rb, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addBox(
-  list: THREE.BufferGeometry[],
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-  ry = 0,
-): void {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCone(
-  list: THREE.BufferGeometry[],
-  r: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.ConeGeometry(r, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addSphere(
-  list: THREE.BufferGeometry[],
-  r: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.SphereGeometry(r, 9, 7);
-  g.scale(sx, sy, sz);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
 }
 
 /**
@@ -134,7 +50,7 @@ export function buildDogfightEnvironment(): DogfightEnvBuild {
       addCone(solid, 1.15 * sc, 5.4 * sc, 6, tx, baseY + 4.4 * sc, tz, '#166534');
     } else {
       addCyl(solid, 0.32 * sc, 0.46 * sc, 3.8 * sc, 6, tx, baseY + 1.9 * sc, tz, '#78350f');
-      addSphere(solid, 2.1 * sc, 1.25, 0.55, 1.25, tx, baseY + 4.0 * sc, tz, '#15803d');
+      addSphere(solid, 2.1 * sc, 1.25, 0.55, 1.25, tx, baseY + 4.0 * sc, tz, '#15803d', 9, 7);
     }
   };
 
@@ -314,16 +230,16 @@ export function buildDogfightEnvironment(): DogfightEnvBuild {
     [-12, 35, 44, '#10b981'],
   ];
   for (const [bx, by, bz, col] of balloons) {
-    addSphere(glow, 4.4, 0.92, 1.15, 0.92, bx, by, bz, col);
+    addSphere(glow, 4.4, 0.92, 1.15, 0.92, bx, by, bz, col, 9, 7);
     addBox(solid, 1.8, 1.4, 1.8, bx, by - 6.1, bz, '#92400e');
   }
   // Sky blimp cruising high above the harbor
-  addSphere(glow, 4.8, 2.4, 0.9, 0.9, 26, 40, 14, '#f8fafc');
+  addSphere(glow, 4.8, 2.4, 0.9, 0.9, 26, 40, 14, '#f8fafc', 9, 7);
   addBox(solid, 5.8, 0.75, 9.6, 26, 40, 14, '#ef4444');
   addBox(solid, 3.8, 1.6, 2.0, 26, 34.6, 14, '#334155');
 
   // Bright sun disc in sky
-  addSphere(glow, 11, 1, 1, 1, -90, 78, -110, '#fef08a');
+  addSphere(glow, 11, 1, 1, 1, -90, 78, -110, '#fef08a', 9, 7);
 
   // Fluffy high-altitude clouds
   const cloudSpots: Array<[number, number, number, number]> = [
@@ -331,17 +247,14 @@ export function buildDogfightEnvironment(): DogfightEnvBuild {
     [0, 52, 46, 1.3], [-58, 38, 6, 1.1], [62, 42, -10, 1.25], [8, 46, -58, 1.4],
   ];
   for (const [cx2, cy2, cz2, sc] of cloudSpots) {
-    addSphere(clouds, 4.2 * sc, 1.5, 0.62, 1.1, cx2, cy2, cz2, '#f8fafc');
-    addSphere(clouds, 3.2 * sc, 1.2, 0.6, 1.0, cx2 - 4.0 * sc, cy2 - 0.5, cz2 + 0.8, '#ffffff');
-    addSphere(clouds, 3.0 * sc, 1.2, 0.58, 1.0, cx2 + 4.2 * sc, cy2 - 0.4, cz2 - 0.6, '#f1f5f9');
+    addSphere(clouds, 4.2 * sc, 1.5, 0.62, 1.1, cx2, cy2, cz2, '#f8fafc', 9, 7);
+    addSphere(clouds, 3.2 * sc, 1.2, 0.6, 1.0, cx2 - 4.0 * sc, cy2 - 0.5, cz2 + 0.8, '#ffffff', 9, 7);
+    addSphere(clouds, 3.0 * sc, 1.2, 0.58, 1.0, cx2 + 4.2 * sc, cy2 - 0.4, cz2 - 0.6, '#f1f5f9', 9, 7);
   }
 
-  const staticGeo = mergeGeometries(solid, false)!;
-  const emissiveGeo = mergeGeometries(glow, false)!;
-  const cloudsGeo = mergeGeometries(clouds, false)!;
-  for (const g of solid) g.dispose();
-  for (const g of glow) g.dispose();
-  for (const g of clouds) g.dispose();
+  const staticGeo = mergeParts(solid);
+  const emissiveGeo = mergeParts(glow);
+  const cloudsGeo = mergeParts(clouds);
 
   const staticMat = new THREE.MeshStandardMaterial({
     vertexColors: true,

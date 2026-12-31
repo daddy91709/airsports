@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { box, colored, cyl, mergeParts, sphere } from './geometryKit.js';
 
 export interface GolfIslandBuild {
   oceanMesh: THREE.Mesh;
@@ -9,53 +9,6 @@ export interface GolfIslandBuild {
   palmTransforms: Array<{ x: number; y: number; z: number; s: number; ry: number }>;
   sailboatGroup: THREE.Group;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function colored(
-  raw: THREE.BufferGeometry,
-  hex: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  m.compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(1, 1, 1),
-  );
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hex);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z, rx, ry, rz);
-}
-
-function cyl(rt: number, rb: number, h: number, segs: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.CylinderGeometry(rt, rb, h, segs), col, x, y, z, rx, ry, rz);
-}
-
-function sphere(r: number, col: string, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) {
-  const raw = new THREE.SphereGeometry(r, 12, 8);
-  raw.scale(sx, sy, sz);
-  return colored(raw, col, x, y, z);
 }
 
 function createTikiSignTexture(): THREE.CanvasTexture {
@@ -184,8 +137,7 @@ export function buildGolfIslandEnvironment(): GolfIslandBuild {
     cyl(0.028, 0.035, 1.65, 8, '#78350f', 0, 0.95, 0),
     colored(new THREE.ConeGeometry(0.62, 1.25, 3), '#ffffff', 0.0, 1.05, 0.18, 0, Math.PI / 2, 0),
   ];
-  const mergedBoat = mergeGeometries(boatParts, false)!;
-  boatParts.forEach((p) => p.dispose());
+  const mergedBoat = mergeParts(boatParts);
   const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 });
   const boatMesh1 = new THREE.Mesh(mergedBoat, boatMat);
   boatMesh1.position.set(-10.5, -0.62, -9.8);
@@ -202,8 +154,7 @@ export function buildGolfIslandEnvironment(): GolfIslandBuild {
   const signageMesh = new THREE.Mesh(signGeo, signMat);
   signageMesh.position.set(tx, 1.72, tz + 1.32);
 
-  const mergedStatic = mergeGeometries(parts, false)!;
-  parts.forEach((p) => p.dispose());
+  const mergedStatic = mergeParts(parts);
   const staticMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.64,
@@ -211,8 +162,7 @@ export function buildGolfIslandEnvironment(): GolfIslandBuild {
   });
   const staticMesh = new THREE.Mesh(mergedStatic, staticMat);
 
-  const mergedEmissive = mergeGeometries(emissive, false)!;
-  emissive.forEach((p) => p.dispose());
+  const mergedEmissive = mergeParts(emissive);
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const emissiveMesh = new THREE.Mesh(mergedEmissive, emissiveMat);
 

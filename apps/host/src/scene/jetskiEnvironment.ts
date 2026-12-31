@@ -1,105 +1,12 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { JETSKI_COURSE_LENGTH, JETSKI_HALF_WIDTH } from '@airsports/game-core';
+import { addBox, addCone, addCyl, addSphere, colorize, mergeParts } from './geometryKit.js';
 
 export interface JetSkiEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   waterMesh: THREE.Mesh;
   disposables: Array<{ dispose(): void }>;
-}
-
-function colorize(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  if (!g.attributes['normal']) g.computeVertexNormals();
-  const c = new THREE.Color(hex);
-  const count = g.attributes['position']!.count;
-  const arr = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.deleteAttribute('uv');
-  return g;
-}
-
-function addBox(
-  list: THREE.BufferGeometry[],
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-  ry = 0,
-  rx = 0,
-  rz = 0,
-): void {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (rx) g.rotateX(rx);
-  if (ry) g.rotateY(ry);
-  if (rz) g.rotateZ(rz);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCyl(
-  list: THREE.BufferGeometry[],
-  rt: number,
-  rb: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-  rx = 0,
-  ry = 0,
-): void {
-  const g = new THREE.CylinderGeometry(rt, rb, h, segs);
-  if (rx) g.rotateX(rx);
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCone(
-  list: THREE.BufferGeometry[],
-  r: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.ConeGeometry(r, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addSphere(
-  list: THREE.BufferGeometry[],
-  r: number,
-  sx: number,
-  sy: number,
-  sz: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.SphereGeometry(r, 8, 6);
-  g.scale(sx, sy, sz);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
 }
 
 /**
@@ -165,8 +72,7 @@ export function createJetSkiRampGeometry(): THREE.BufferGeometry {
   // 6. Bright amber-white exit launch lip trim across top edge
   addBox(parts, 0.92, 0.06, 0.08, 0, 0.985, 0.47, '#fef08a');
 
-  const merged = mergeGeometries(parts, false)!;
-  for (const p of parts) p.dispose();
+  const merged = mergeParts(parts);
   return merged;
 }
 
@@ -400,10 +306,8 @@ export function buildJetSkiEnvironment(): JetSkiEnvBuild {
   waterGeo.rotateX(-Math.PI / 2);
   waterGeo.translate(0, 0, JETSKI_COURSE_LENGTH * 0.5 + 40);
 
-  const staticGeo = mergeGeometries(solid, false)!;
-  const emissiveGeo = mergeGeometries(glow, false)!;
-  for (const g of solid) g.dispose();
-  for (const g of glow) g.dispose();
+  const staticGeo = mergeParts(solid);
+  const emissiveGeo = mergeParts(glow);
 
   const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });

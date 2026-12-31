@@ -22,10 +22,17 @@ export class WakeLockService {
 
   private async acquire(): Promise<boolean> {
     if (!('wakeLock' in navigator) || !navigator.wakeLock) return false;
+    if (this.sentinel) return true;
     try {
-      this.sentinel = await navigator.wakeLock.request('screen');
-      this.sentinel.addEventListener('release', () => {
-        this.sentinel = null;
+      const sentinel = await navigator.wakeLock.request('screen');
+      // The player left, or a parallel request won, while this one was pending
+      if (!this.wanted || this.sentinel) {
+        await sentinel.release();
+        return this.wanted;
+      }
+      this.sentinel = sentinel;
+      sentinel.addEventListener('release', () => {
+        if (this.sentinel === sentinel) this.sentinel = null;
       });
       return true;
     } catch {

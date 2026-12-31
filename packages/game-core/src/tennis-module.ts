@@ -5,6 +5,13 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayer,
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export const TENNIS_CONSTANTS = {
@@ -25,12 +32,7 @@ export const TENNIS_CONSTANTS = {
   ],
 } as const;
 
-export interface TennisHumanConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type TennisHumanConfig = SportPlayerConfig;
 
 export interface TennisConfig {
   players: TennisHumanConfig[];
@@ -59,7 +61,7 @@ export interface TennisSnapshot {
   /** Raw picks during `pick_slots` (`null` = open grey box, filled with AI on start). */
   pickAssignments: [TennisSlotOccupant | null, TennisSlotOccupant | null, TennisSlotOccupant | null, TennisSlotOccupant | null];
   hoveredSlots: Record<string, number | null>;
-  humanEntrants: TennisHumanConfig[];
+  humanEntrants: SportPlayer[];
   teamGames: [number, number];
   teamPointLabels: [string, string]; // "0", "15", "30", "40", "AD"
   serverSlot: 0 | 1 | 2 | 3;
@@ -114,7 +116,7 @@ export class TennisSportModule
   public readonly id = 'tennis';
   public readonly name = 'Tennis';
 
-  private humanEntrants: TennisHumanConfig[] = [];
+  private humanEntrants: SportPlayer[] = [];
   private pickAssignments: [
     TennisSlotOccupant | null,
     TennisSlotOccupant | null,
@@ -159,7 +161,7 @@ export class TennisSportModule
   }
 
   private makeOccupant(
-    human: TennisHumanConfig,
+    human: SportPlayer,
     slotIndex: 0 | 1 | 2 | 3,
     isAi: boolean,
   ): TennisSlotOccupant {
@@ -221,18 +223,10 @@ export class TennisSportModule
   }
 
   public reset(config?: TennisConfig): void {
-    const raw: TennisHumanConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players.slice(0, TENNIS_CONSTANTS.MAX_HUMAN_PLAYERS)
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'gyoza', 'hotdog'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-    this.humanEntrants = raw.map((p, i) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[i % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[i % defaultColors.length]!,
-    }));
+    this.humanEntrants = buildRoster(config?.players, {
+      max: TENNIS_CONSTANTS.MAX_HUMAN_PLAYERS,
+      chars: ['pizza', 'burger', 'gyoza', 'hotdog'],
+    });
 
     this.pickAssignments = [null, null, null, null];
     this.hoveredSlots = {};
@@ -258,23 +252,8 @@ export class TennisSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<TennisHumanConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const h = this.humanEntrants.find((p) => p.playerId === playerId);
-    if (h) {
-      if (meta.name) h.name = meta.name;
-      if (meta.characterId) h.characterId = meta.characterId;
-      if (meta.themeColor) h.themeColor = meta.themeColor;
-    }
-    for (const s of [...this.pickAssignments, ...this.slots]) {
-      if (s && s.playerId === playerId) {
-        if (meta.name) s.name = meta.name;
-        if (meta.characterId) s.characterId = meta.characterId;
-        if (meta.themeColor) s.themeColor = meta.themeColor;
-      }
-    }
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata([...this.humanEntrants, ...this.pickAssignments, ...this.slots], playerId, meta);
   }
 
   private finalizeSlotsAndStart(): void {

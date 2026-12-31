@@ -4,17 +4,18 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type ChefFlipPhase = 'playing' | 'game_over';
 export type ChefDishKind = 'pancake' | 'burger' | 'steak' | 'golden_pancake';
 
-export interface ChefFlipPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type ChefFlipPlayerConfig = SportPlayerConfig;
 
 export interface ChefFlipConfig {
   players: ChefFlipPlayerConfig[];
@@ -104,8 +105,6 @@ export class ChefFlipSportModule
   }
 
   public reset(config?: ChefFlipConfig): void {
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
     this.matchSeconds = config?.matchSeconds ?? 60;
     this.timeLeft = this.matchSeconds;
     this.phase = 'playing';
@@ -114,33 +113,20 @@ export class ChefFlipSportModule
     this.winnerPlayerId = null;
     this.events = [];
 
-    const raw: ChefFlipPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players.slice(0, 4)
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    const list: Array<ChefFlipPlayerConfig & { isAi: boolean }> = raw.map((p, i) => ({
-      ...p,
-      characterId: p.characterId ?? defaultChars[i % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[i % defaultColors.length]!,
-      isAi: false,
-    }));
+    const list = buildRoster(config?.players, { max: 4 }).map((p) => ({ ...p, isAi: false }));
     if (list.length === 1) {
       const c0 = list[0]!;
       list.push({
         playerId: 'ai_chef',
         name: 'Chef Bot',
-        characterId: (c0.characterId === 'burger' ? 'nigiri' : 'burger') as CharacterId,
-        themeColor: (c0.themeColor === 'coral' ? 'sky' : 'coral') as ThemeColorId,
+        characterId: c0.characterId === 'burger' ? 'nigiri' : 'burger',
+        themeColor: c0.themeColor === 'coral' ? 'sky' : 'coral',
         isAi: true,
       });
     }
 
     this.chefs = list.map((p) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? 'pizza',
-      themeColor: p.themeColor ?? 'sky',
-      isAi: p.isAi,
+      ...p,
       score: 0,
       combo: 0,
       dishesServed: 0,
@@ -168,15 +154,8 @@ export class ChefFlipSportModule
     this.flipCooldowns = this.chefs.map(() => 0);
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<ChefFlipPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const c = this.chefs.find((ch) => ch.playerId === playerId);
-    if (!c) return;
-    if (meta.name) c.name = meta.name;
-    if (meta.characterId) c.characterId = meta.characterId;
-    if (meta.themeColor) c.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.chefs, playerId, meta);
   }
 
   public applyInput(input: ChefFlipInput): void {

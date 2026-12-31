@@ -13,6 +13,9 @@ export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const WEBRTC_FALLBACK_TIMEOUT_MS = 2500;
 export const MAX_PLAYERS_PER_ROOM = 4;
 
+/** Sent to a socket whose room or seat was taken over by a newer one of the same owner. Do not reconnect. */
+export const WS_CLOSE_REPLACED = 4001;
+
 export const DATA_CHANNELS = {
   imu: 'imu',
   ctrl: 'ctrl',

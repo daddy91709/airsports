@@ -1,35 +1,10 @@
-import type { ClayShootingSnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { getCharacterById, getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import type { SportHudProps } from './hudState.js';
+import { HudControls, WinnerOverlay } from './hudKit.js';
 
-interface ClayShootingHudProps {
-  snapshot: ClayShootingSnapshot;
-  connectedPlayers: PlayerSummary[];
-  leaderPlayerId: string | null;
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-}
-
-export function ClayShootingHud(props: ClayShootingHudProps) {
-  const {
-    snapshot,
-    leaderPlayerId,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-  } = props;
+export function ClayShootingHud(props: SportHudProps<'clayshooting'>) {
+  const { snapshot, leaderPlayerId } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex] ?? snapshot.players[0]!;
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore);
@@ -38,22 +13,7 @@ export function ClayShootingHud(props: ClayShootingHudProps) {
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
       <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-end gap-2 pointer-events-auto">
-          {showTelemetry && (
-            <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-orange-300 font-mono text-[11px]">
-              {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-            </span>
-          )}
-          <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-            Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-          </button>
-          <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            {muted ? 'Audio: OFF' : 'Audio: ON'}
-          </button>
-          <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            Reset
-          </button>
-        </div>
+        <HudControls hud={props} accent="orange" />
 
         {/* Clean Top Scoreboard Bar */}
         <div class="w-full max-w-2xl mx-auto flex items-center justify-between bg-slate-950/90 border border-orange-400/40 rounded-2xl px-4 py-2 shadow-2xl gap-3">
@@ -121,26 +81,14 @@ export function ClayShootingHud(props: ClayShootingHudProps) {
 
       {/* Victory Podium */}
       {snapshot.isGameFinished && (
-        <div class="fixed inset-0 flex items-center justify-center bg-slate-950/78 z-30 pointer-events-auto">
-          <div class="bg-slate-900/95 border-2 border-orange-400 rounded-3xl px-8 py-6 text-center shadow-2xl max-w-md w-full mx-4">
-            <div class="text-5xl mb-2">{getCharacterById(winner.characterId).emoji}</div>
-            <div class="text-xs font-black uppercase tracking-[0.2em] text-orange-300">Clay Shooting Champion</div>
-            <div class="text-3xl font-black text-white mt-1">{winner.name}</div>
-            <div class="text-lg font-mono font-black text-amber-300 mt-1">
-              {winner.totalScore} PTS • {winner.claysHit}/{winner.claysTotal} Hit
-            </div>
-            <div class="mt-4 flex flex-col gap-1.5">
-              {sorted.map((p, idx) => (
-                <div key={p.playerId} class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-800/80 text-xs font-bold">
-                  <span class="text-slate-200">
-                    #{idx + 1} {getCharacterById(p.characterId).emoji} {p.name}
-                  </span>
-                  <span class="font-mono text-orange-300">{p.totalScore} pts</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <WinnerOverlay
+          hud={props}
+          accent="orange"
+          title="Clay Shooting Champion"
+          winner={winner}
+          detail={`${winner.totalScore} PTS • ${winner.claysHit}/${winner.claysTotal} Hit`}
+          ranking={sorted.map((p) => ({ player: p, score: `${p.totalScore} pts` }))}
+        />
       )}
     </div>
   );

@@ -1,23 +1,7 @@
-import type {
-  TournamentBracketMatch,
-  TournamentBracketSlot,
-  TournamentBracketState,
-} from '@airsports/game-core';
+import { type TournamentBracketMatch, type TournamentBracketSlot, type TournamentBracketState, isBracketPhase } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById } from '@airsports/protocol';
-
-interface TournamentBracketOverlayProps {
-  tournament: TournamentBracketState;
-  phase: 'bracket_intro' | 'bracket_between' | 'game_over' | string;
-  isGameFinished: boolean;
-  subtitle: string;
-  championLabel: string;
-  nextMatchLabel: string;
-  accentButtonClass?: string;
-  leaderPlayerId: string | null;
-  onAdvanceBracket?: () => void;
-  onResetGame: () => void;
-  onReturnToHub: () => void;
-}
+import { type Accent, accentButton } from './hudKit.js';
+import type { HudProps } from './hudState.js';
 
 function BracketMatchCard({
   match,
@@ -36,7 +20,7 @@ function BracketMatchCard({
     if (!slot) {
       return (
         <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-900/60 border border-dashed border-slate-700 text-xs text-slate-400 italic">
-          <span>TBD</span>
+          <span>{match.isBye ? 'BYE (Advances)' : 'TBD'}</span>
           <span>–</span>
         </div>
       );
@@ -97,20 +81,19 @@ function BracketMatchCard({
   );
 }
 
-export function TournamentBracketOverlay(props: TournamentBracketOverlayProps) {
-  const {
-    tournament,
-    phase,
-    isGameFinished,
-    subtitle,
-    championLabel,
-    nextMatchLabel,
-    accentButtonClass = 'bg-amber-400 hover:bg-amber-300 text-slate-950',
-    leaderPlayerId,
-    onAdvanceBracket,
-    onResetGame,
-    onReturnToHub,
-  } = props;
+/** Bracket shown before every match of a tournament and, with the champion, at its end. */
+export function TournamentBracketOverlay(props: {
+  hud: HudProps;
+  snapshot: { tournament: TournamentBracketState | null; phase: string; isGameFinished: boolean };
+  subtitle: string;
+  championLabel: string;
+  nextMatchLabel: string;
+  accent?: Accent;
+}) {
+  const { hud, subtitle, championLabel, nextMatchLabel, accent = 'amber' } = props;
+  const { tournament, phase, isGameFinished } = props.snapshot;
+  if (!tournament || !(isBracketPhase(phase) || isGameFinished)) return null;
+  const { leaderPlayerId } = hud;
 
   const championSlot = tournament.championId
     ? ([
@@ -176,10 +159,10 @@ export function TournamentBracketOverlay(props: TournamentBracketOverlayProps) {
       <div class="mt-5 flex items-center justify-center gap-3">
         {isGameFinished ? (
           <>
-            <button onClick={onResetGame} class={`px-5 py-2.5 rounded-full font-black text-sm cursor-pointer ${accentButtonClass}`}>
+            <button onClick={hud.onResetGame} class={`px-5 py-2.5 rounded-full font-black text-sm cursor-pointer ${accentButton(accent)}`}>
               New Tournament
             </button>
-            <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
+            <button onClick={hud.onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
               Main Menu
             </button>
           </>
@@ -188,14 +171,12 @@ export function TournamentBracketOverlay(props: TournamentBracketOverlayProps) {
             <span class="text-xs font-bold text-slate-300">
               Starting in {Math.max(1, Math.ceil(tournament.autoAdvanceSec))}s...
             </span>
-            {onAdvanceBracket && (
-              <button
-                onClick={onAdvanceBracket}
-                class="px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow cursor-pointer"
-              >
-                Start Match Now →
-              </button>
-            )}
+            <button
+              onClick={hud.onAdvanceBracket}
+              class="px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow cursor-pointer"
+            >
+              Start Match Now →
+            </button>
           </>
         )}
       </div>

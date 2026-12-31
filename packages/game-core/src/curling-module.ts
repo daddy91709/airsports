@@ -4,6 +4,12 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export const CURLING_CONSTANTS = {
@@ -34,12 +40,7 @@ export interface CurlingStoneState {
   active: boolean;
 }
 
-export interface CurlingPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type CurlingPlayerConfig = SportPlayerConfig;
 
 export interface CurlingConfig {
   players: CurlingPlayerConfig[];
@@ -140,9 +141,6 @@ export function scoreCurlingEnd(
   return { scoresByPlayer, callout: `END WON! +${count} PT${count === 1 ? '' : 'S'}` };
 }
 
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-
 export class CurlingSportModule
   implements SportModule<CurlingConfig, CurlingInput, CurlingSnapshot, CurlingEvent>
 {
@@ -175,15 +173,10 @@ export class CurlingSportModule
   }
 
   public reset(config?: CurlingConfig): void {
-    const list: CurlingPlayerConfig[] = config?.players?.length
-      ? config.players
-      : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    const stonesEach = list.length === 1 ? 3 : CURLING_CONSTANTS.STONES_PER_PLAYER_PER_END;
-    this.players = list.slice(0, 4).map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-      themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+    const roster = buildRoster(config?.players, { max: 4 });
+    const stonesEach = roster.length === 1 ? 3 : CURLING_CONSTANTS.STONES_PER_PLAYER_PER_END;
+    this.players = roster.map((p) => ({
+      ...p,
       endScores: [null, null],
       totalScore: 0,
       stonesLeftInEnd: stonesEach,
@@ -203,15 +196,8 @@ export class CurlingSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<CurlingPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   public applyInput(input: CurlingInput): void {

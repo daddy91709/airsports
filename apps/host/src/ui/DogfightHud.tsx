@@ -1,24 +1,10 @@
-import type { DogfightPlaneSnapshot, DogfightSnapshot } from '@airsports/game-core';
-import { type PlayerSummary, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { DogfightPlaneSnapshot } from '@airsports/game-core';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { FoodIcon } from './HubArtwork.js';
 import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
-
-interface DogfightHudProps {
-  snapshot: DogfightSnapshot;
-  connectedPlayers: PlayerSummary[];
-  leaderPlayerId: string | null;
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-  onAdvanceBracket?: () => void;
-}
+import type { SportHudProps } from './hudState.js';
+import { HudControls, WinnerOverlay } from './hudKit.js';
 
 function ReticleRing({ plane }: { plane: DogfightPlaneSnapshot }) {
   const r = 24;
@@ -79,47 +65,18 @@ function BalloonPips({ count, shieldActive }: { count: number; shieldActive: boo
   );
 }
 
-export function DogfightHud(props: DogfightHudProps) {
-  const {
-    snapshot,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-    onAdvanceBracket,
-  } = props;
+export function DogfightHud(props: SportHudProps<'dogfight'>) {
+  const { snapshot } = props;
 
   const [f0, f1] = snapshot.fighters;
   const isSplit = !f1.isAi && snapshot.phase === 'fighting';
-  const showBracket =
-    snapshot.tournament !== null &&
-    (snapshot.phase === 'bracket_intro' || snapshot.phase === 'bracket_between');
   const winner =
     snapshot.winnerPlayerId === f1.playerId ? f1 : f0;
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 z-10">
       <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-end gap-2 pointer-events-auto">
-          {showTelemetry && (
-            <span class="px-2.5 py-1 rounded-full bg-slate-950/90 border border-slate-700 text-sky-300 font-mono text-[11px]">
-              {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-            </span>
-          )}
-          <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/95 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-            Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-          </button>
-          <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            {muted ? 'Audio: OFF' : 'Audio: ON'}
-          </button>
-          <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            Reset
-          </button>
-        </div>
+        <HudControls hud={props} accent="sky" />
 
         <div class="w-full max-w-2xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/90 border border-sky-400/40 rounded-2xl px-4 py-2 shadow-2xl">
           <div class="flex items-center justify-between gap-2">
@@ -174,39 +131,22 @@ export function DogfightHud(props: DogfightHudProps) {
         </div>
       )}
 
-      {showBracket && snapshot.tournament && (
-        <TournamentBracketOverlay
-          tournament={snapshot.tournament}
-          phase={snapshot.phase}
-          isGameFinished={snapshot.isGameFinished}
-          subtitle="3-4P Single-Elimination Air Duel"
-          championLabel="Sky Ace Champion!"
-          nextMatchLabel="Next Dogfight!"
-          leaderPlayerId={props.leaderPlayerId}
-          onAdvanceBracket={() => onAdvanceBracket?.()}
-          onResetGame={onResetGame}
-          onReturnToHub={onReturnToHub}
-        />
-      )}
+      <TournamentBracketOverlay
+        hud={props}
+        snapshot={snapshot}
+        subtitle="SINGLE-ELIMINATION AIR DUEL"
+        championLabel="Sky Ace Champion"
+        nextMatchLabel={`${f0.name} vs ${f1.name}`}
+        accent="sky"
+      />
 
-      {snapshot.isGameFinished && (
-        <div class="fixed inset-0 flex items-center justify-center bg-slate-950/78 z-30 pointer-events-auto">
-          <div class="bg-slate-950/95 border-2 border-sky-400 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
-            <div class="text-xs font-black uppercase tracking-[0.2em] text-sky-300">Sky Dogfight Winner</div>
-            <div class="mt-2 flex items-center justify-center gap-2">
-              <FoodIcon id={winner.characterId} className="w-10 h-10" />
-              <div class="text-3xl font-black text-white">{winner.name} Wins!</div>
-            </div>
-            <div class="mt-5 flex gap-2 justify-center">
-              <button onClick={onResetGame} class="px-5 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-sm cursor-pointer">
-                Play Again
-              </button>
-              <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-xl bg-white/95 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-                Main Menu
-              </button>
-            </div>
-          </div>
-        </div>
+      {!snapshot.tournament && snapshot.isGameFinished && (
+        <WinnerOverlay
+          hud={props}
+          accent="sky"
+          title="Sky Dogfight Winner"
+          winner={winner}
+        />
       )}
     </div>
   );

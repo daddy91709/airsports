@@ -34,7 +34,24 @@ AirSports is a zero-install motion party-sports web platform where a Smart TV or
 | `apps/host` | Shared `WebGLRenderer`, dynamic `sceneRegistry.ts` code-splitting, procedural audio, Preact + Tailwind TV HUD, Silk-safe SVG artwork & 21 custom animated briefings | `three`, `preact`, `qrcode`, `@airsports/game-core`, `@airsports/protocol` |
 | `apps/controller` | Ultra-lightweight (**< 45 KB gzipped**, zero Three.js) mobile controller with raw WebGL2 3D `.glb` turntable, QR auto-join, fullscreen/portrait lock, iOS Shake-to-Undo workaround, WakeLock, haptics, touch fallback | `@airsports/motion`, `@airsports/protocol` |
 | `assets/pipeline` | Headless Blender (`bpy`) generator script for 14 food characters & sport props, `gltf-transform` optimizer, sync into controller `public/characters/`, and automated budget validator | `@gltf-transform/core`, `@gltf-transform/functions` |
-| `tests/e2e` | Playwright E2E suite (**31 tests**) verifying 0 console/page errors, `< 35` draw calls per scene, `< 45 KB` controller budget, pairing, briefings, and visual screenshots | `@playwright/test` |
+| `tests/e2e` | Playwright E2E suite (**33 tests**) verifying 0 console/page errors, `< 35` draw calls per scene, `< 45 KB` controller budget, pairing, briefings, and visual screenshots | `@playwright/test` |
+
+### Host structure (`apps/host/src`)
+
+The host runtime does not know any sport by name. Each sport is described by one adapter.
+
+| File | Role |
+|---|---|
+| `main.tsx`, `debugHook.ts` | Start-up; `__AIRSPORTS_DEBUG__` (dev builds or `?debug=1`) |
+| `HostApp.tsx` | Screens (lobby → hub → briefing → game), phone messages, permissions, frame loop |
+| `game/PartyState.ts` | Players, votes, wins, leaderboard, hub messages |
+| `game/SportMatch.ts` | One match: roster, inputs, absent players, bracket, winners |
+| `game/sports/<sport>.ts` | `SportAdapter`: phone messages → inputs, turn state, events → sound/haptics, `hudKey`, winners |
+| `scene/SportStage.ts` | Loads, retries, resizes and disposes the current 3D scene |
+| `scene/{geometryKit,sceneKit,characterAssets}.ts` | Shared building blocks of the 21 scenes |
+| `ui/{hudKit,PointerHandLayer,TournamentBracketOverlay}.tsx` | Shared building blocks of the HUDs |
+
+Data flows one way: phone message → adapter → `SportModule.applyInput` → `step` → snapshot → scene, HUD and `TURN_STATE`. The coding rules are in [AGENTS.md §8](../AGENTS.md).
 
 ---
 
@@ -50,11 +67,16 @@ AirSports is a zero-install motion party-sports web platform where a Smart TV or
    - Crucially, **`RTCPeerConnection` stays alive for 15 seconds** after fallback triggers so late ICE completion automatically upgrades the session back to direct low-latency `P2P` (`2–6 ms` over LAN).
 4. **Mid-Match Disconnect & Seamless Rejoin**:
    - Persistent `guestId` binds returning phones back to their original seat (`P1..P4`), resets the monotonic `SequenceGuard` so fresh IMU frames are accepted immediately, and resyncs turn/hub state.
+   - **Signaling drops do not end the party**: the server keeps a room for 60 s without its Host and a seat for 120 s without its phone. Host and phones reconnect on their own and reclaim the same room code and seats, even after a server restart. Phones already on P2P keep playing meanwhile.
+   - **Page reloads resume the party**: the TV tab keeps room token, seats and wins in `sessionStorage` (`apps/host/src/network/partySession.ts`, valid 10 min) and reopens in the Hub; a match in progress is not restored. The phone tab keeps its room code and rejoins by itself, unless the browser wants a tap before granting motion access (iOS). After a deliberate close of the TV page the server waits 20 s before ending the room, because it cannot tell a reload from a close.
+   - **One owner per seat and per room**: when a newer socket takes over, the old one is closed with `WS_CLOSE_REPLACED` (4001) and must not reconnect. Otherwise two tabs would steal the seat from each other forever. A phone tab that was already offline never sees that code, so each tab also records itself in `localStorage` (`airsports_tab`) when it connects, and the automatic reconnect stops if a newer tab has done so.
+   - Roster changes rebuild a match only if a connected player is missing from it and it has not really begun (`SportMatch.shouldRestartFor` in `apps/host/src/game/SportMatch.ts`). In turn-based sports the Host plays for an absent player after 15 s.
 5. **Party Voting & Override Rules**:
    - Clicking an already-voted channel in the Party Hub toggles the vote off; returning to the Hub clears stale votes.
    - **Host Launch Override priority**: `myVote ?? hoveredGameId ?? lastHoveredGameId ?? 'bowling'` (same server-side order in `HUB_HOST_START`). Once the Party Host casts a vote, **HOST LAUNCH** locks to that voted game; when unvoted, it tracks the pointed card and retains `lastHoveredGameId` so tilting the phone down to tap the button never drops the selection.
    - Post-game split vote (**Play Again** vs **Main Menu**) with Host override, plus in-game non-host unanimous **Exit Vote** (uncounted match).
-6. **HTTPS for Mobile Sensors**: iOS Safari and Android Chrome require secure contexts for `DeviceMotionEvent` / `DeviceOrientationEvent`. `scripts/gen-certs.sh` generates SAN self-signed certificates for `localhost` and LAN IP so `npm run dev:https` runs all three services over HTTPS/WSS.
+6. **Untrusted Input**: the Host validates every field of every phone message, on both P2P and relay paths (`packages/protocol/src/controller-messages.ts`), and drops Host-only message types. When adding a message type, add its validator there. The signaling server caps rooms (500), payload size (64 KB) and message rate (400/s, burst 800).
+7. **HTTPS for Mobile Sensors**: iOS Safari and Android Chrome require secure contexts for `DeviceMotionEvent` / `DeviceOrientationEvent`. `scripts/gen-certs.sh` generates SAN self-signed certificates for `localhost` and LAN IP so `npm run dev:https` runs all three services over HTTPS/WSS.
 
 ---
 
@@ -71,26 +93,27 @@ AirSports is specifically engineered to run smoothly on low-end TV browsers (Ama
    - Fire Stick's Silk browser lacks glyphs for several modern OS emojis. Party Hub channel cards, food avatars (`FoodIcon`), mini win chips, crown, trophy, and navigation arrows use flat inline SVGs in `HubArtwork.tsx` with **zero `<filter>`** primitives.
    - `GameBriefing.tsx` enforces a **compile-time exhaustive `Record<MinigameId, BriefingGameSpec>`**, guaranteeing every single one of the **21 sports** has its own custom 3-step animated flat inline SVG infographic (zero Bowling/generic fallback).
 4. **Mandatory Lazy-Loading, Code-Splitting & Safe Disposal**:
-   - Zero static imports of `*Scene.ts` files in `apps/host/src/main.tsx`. Scenes load dynamically via `sceneRegistry.ts` (`createSportScene`) during briefing/launch and dispose cleanly on `enterHub()` or sport switch.
+   - Zero static imports of `*Scene.ts` files outside `apps/host/src/scene/`. Scenes load dynamically via `sceneRegistry.ts` during briefing/launch and dispose cleanly on `enterHub()` or sport switch.
    - `@dimforge/rapier3d-compat` (`~2 MB` raw WASM) is never statically imported; `ensureRapierInitialized()` keeps it completely out of the initial Lobby/Hub download.
-   - Shared resources (`sharedRenderer`, `charCache` geometries) are never disposed by individual scenes; scenes unsubscribe from `charCache` in `dispose()`.
+   - Shared resources (`sharedRenderer`, `charCache` geometries) are never disposed by individual scenes; scenes unsubscribe from `charCache` in `dispose()`. `disposeSceneGraph.ts` frees everything else.
+   - A failed scene load is retried after 0.5/1/2/4 s, then the party returns to the Hub. The Hub is also the fallback after 60 consecutive frame errors.
 5. **Paused WebGL in Opaque UI Modes**:
    - `scene.update()` is completely skipped behind opaque Lobby and Party Hub UIs (`0` draw calls, `0` loaded scenes).
 6. **Cached Hit-Testing & Direct DOM Pointer Hands**:
-   - `[data-hub-target]` and `[data-hub-game]` rectangles are cached in `cachedHubRects` (invalidated only on resize, page flip, or Hub render) — never calling `getBoundingClientRect()` at 60Hz.
+   - `[data-hub-target]` and `[data-hub-game]` rectangles are cached in `ui/PointerHands.ts` (invalidated only on resize, page flip, or Hub render) — never calling `getBoundingClientRect()` at 60Hz.
    - Gloved pointer hands ("manine") across Party Hub, Basketball rack picker, and Tennis 2v2 slot picker update exclusively via GPU-composited `transform: translate3d(x, y, 0) rotate(r)` directly on DOM nodes, bypassing Preact re-renders.
 7. **Event/Signature-Driven HUD Rendering**:
-   - `renderGameHudIfNeeded(dt, telemetry, liveSig)` triggers Preact renders only when a visible HUD state signature actually changes (no fixed periodic re-render timers during gameplay).
+   - `HostApp.renderGameHud` triggers Preact renders only when the sport adapter's `hudKey` actually changes (no fixed periodic re-render timers during gameplay).
 8. **Dynamic Resolution Scaling (DRS) & Device Profile (`performanceProfile.ts`)**:
    - Auto-detects Fire Stick / Android TV / Smart TV (`Silk`, `AFT*`, `Android TV`, `Tizen`, `Web0S`; manual override via `?perf=low` / `?perf=high`).
-   - Low-power TV profile disables MSAA and steps DPR cleanly through `[1.0, 0.85, 0.72]` to sustain playable frame rates.
+   - Low-power TV profile disables MSAA and steps DPR cleanly through `[1.0, 0.85, 0.72]` to sustain playable frame rates, stepping back up when there is headroom.
 
 ---
 
 ## 5. Mobile Controller Architecture & iOS / Android Workarounds
 
 1. **Strict `< 45 KB` Gzipped Bundle Budget (Zero Three.js)**:
-   - Production JS + CSS in `apps/controller/dist/assets` totals **`~43.9 KB` gzipped** (`level: 9`), verified automatically by Playwright E2E.
+   - Production JS + CSS in `apps/controller/dist/assets` totals **`~44.3 KB` gzipped** (`level: 9`), verified automatically by Playwright E2E.
    - The frameless 3D character turntable (`characterPreview3d.ts`) uses a custom raw **WebGL2** `.glb` loader/renderer sharing the exact same Blender-exported characters synced to `apps/controller/public/characters/`, complete with Y-axis drag spin, greeting wave on selection, and a **7×2** quick-select emoji dot grid (14 characters).
    - Lean DOM updates (`setTxt` / targeted node edits instead of innerHTML thrashing on buttons like `#host-launch-lbl`) prevent swallowed touch events during live broadcasts.
 2. **Fullscreen & Portrait Orientation Lock**:
@@ -126,9 +149,9 @@ All **21 sports** plug into the shared lobby, Hub voting, briefing preloader, to
 |---|---|---|
 | Host Frame Rate | 60 FPS desktop / smooth on Fire Stick | DRS `[1.0, 0.85, 0.72]`, zero `backdrop-blur-*`, paused WebGL in Lobby/Hub |
 | Host Draw Calls | `< 35` draw calls per frame (all 21 sports) | Checked in Playwright E2E via `renderer.info.render.calls` |
-| Controller Bundle Size | `< 45 KB` gzipped (`level: 9`), zero Three.js | Verified in build output & Playwright E2E (`~43.9 KB` gz) |
-| Unit & Motion Tests | 100% pass (27 files, 150 tests) | Deterministic Vitest suite (`npm test`) |
-| E2E Verification | 31/31 Playwright E2E, 0 console/page errors | `npx playwright test` |
+| Controller Bundle Size | `< 45 KB` gzipped (`level: 9`), zero Three.js | Verified in build output & Playwright E2E (`~44.3 KB` gz) |
+| Unit & Motion Tests | 100% pass (31 files, 192 tests) | Deterministic Vitest suite (`npm test`) |
+| E2E Verification | 33/33 Playwright E2E, 0 console/page errors | `npx playwright test` (Host opened with `?debug=1`, which exposes `__AIRSPORTS_DEBUG__` in production builds) |
 | GLB Asset Budgets | Strict size, tri count, `COLOR_0`, bbox checks | `npm run assets:validate` (14 characters + sport props) |
 
 ---

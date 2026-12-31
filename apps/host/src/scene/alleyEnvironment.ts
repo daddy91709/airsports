@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOWLING_CONSTANTS, getStandardPinRack } from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
 import type { CharacterReaction } from './characters.js';
 import { createAlleySignageAtlasTexture } from './textures.js';
+import { box, colored, mergeParts } from './geometryKit.js';
 
 export const LANE_PITCH_X = 2.15;
 export const ALL_LANE_X = [-LANE_PITCH_X * 2, -LANE_PITCH_X, 0, LANE_PITCH_X, LANE_PITCH_X * 2] as const;
@@ -16,53 +16,6 @@ export interface AlleyStaticBuild {
   signageMesh: THREE.Mesh;
   rackBallPositions: Array<{ x: number; y: number; z: number; color: string }>;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function makeColoredBox(
-  w: number,
-  h: number,
-  d: number,
-  hexColor: string,
-  x: number,
-  y: number,
-  z: number,
-  rotX = 0,
-  rotY = 0,
-  rotZ = 0,
-): THREE.BufferGeometry {
-  return makeColoredGeo(new THREE.BoxGeometry(w, h, d), hexColor, x, y, z, rotX, rotY, rotZ);
-}
-
-function makeColoredGeo(
-  raw: THREE.BufferGeometry,
-  hexColor: string,
-  x: number,
-  y: number,
-  z: number,
-  rotX = 0,
-  rotY = 0,
-  rotZ = 0,
-): THREE.BufferGeometry {
-  const geo = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, rotZ));
-  m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
-  geo.applyMatrix4(m);
-  geo.deleteAttribute('uv');
-  geo.computeVertexNormals();
-
-  const count = geo.getAttribute('position').count;
-  const colors = new Float32Array(count * 3);
-  const c = new THREE.Color(hexColor);
-  for (let i = 0; i < count; i++) {
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geo;
 }
 
 function makeUvPanel(
@@ -132,24 +85,24 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   const rackBallPositions: Array<{ x: number; y: number; z: number; color: string }> = [];
 
   // Main sub-floor & wooden approach concourse behind foul line
-  staticParts.push(makeColoredBox(16, 0.16, 28, '#17233b', 0, -0.22, -9.0));
+  staticParts.push(box(16, 0.16, 28, '#17233b', 0, -0.22, -9.0));
   // Warm hardwood approach extension behind lanes (z = +1.8 .. +3.6)
-  staticParts.push(makeColoredBox(13.2, 0.12, 2.0, '#c89258', 0, -0.06, 2.8));
+  staticParts.push(box(13.2, 0.12, 2.0, '#c89258', 0, -0.06, 2.8));
   // Retro bowling carpet concourse behind approach (z = +3.8 .. +9.0)
-  staticParts.push(makeColoredBox(15.2, 0.12, 5.4, '#1e2c4f', 0, -0.065, 6.4));
+  staticParts.push(box(15.2, 0.12, 5.4, '#1e2c4f', 0, -0.065, 6.4));
   // Carpet accent stripe separator
-  staticParts.push(makeColoredBox(13.2, 0.13, 0.16, '#fb923c', 0, -0.058, 3.82));
+  staticParts.push(box(13.2, 0.13, 0.16, '#fb923c', 0, -0.058, 3.82));
 
   // Gutters & divider curbs for all 5 lanes
   for (const lx of ALL_LANE_X) {
     for (const side of [-1, 1] as const) {
       const gx = lx + side * (C.LANE_HALF_WIDTH + C.GUTTER_WIDTH * 0.5);
       staticParts.push(
-        makeColoredBox(C.GUTTER_WIDTH, 0.06, gutterLen, '#1e293b', gx, C.GUTTER_FLOOR_Y - 0.03, gutterCenterZ),
+        box(C.GUTTER_WIDTH, 0.06, gutterLen, '#1e293b', gx, C.GUTTER_FLOOR_Y - 0.03, gutterCenterZ),
       );
     }
     // Pin pit backdrop dark alcove behind each lane
-    staticParts.push(makeColoredBox(1.85, 1.5, 0.25, '#090f1d', lx, 0.35, C.PIT_BACK_Z - 0.12));
+    staticParts.push(box(1.85, 1.5, 0.25, '#090f1d', lx, 0.35, C.PIT_BACK_Z - 0.12));
   }
 
   // Inter-lane ball-return tracks & neon accent rails between lane pairs
@@ -158,10 +111,10 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
     const dx = dividerXs[i]!;
     const isHeroRail = Math.abs(dx) < 1.2;
     // Sleek dark divider body
-    staticParts.push(makeColoredBox(0.32, 0.16, gutterLen, '#1e293b', dx, 0.01, gutterCenterZ));
+    staticParts.push(box(0.32, 0.16, gutterLen, '#1e293b', dx, 0.01, gutterCenterZ));
     // Glowing neon trim strip along top of divider
     emissiveParts.push(
-      makeColoredBox(
+      box(
         isHeroRail ? 0.08 : 0.055,
         0.035,
         gutterLen - 0.4,
@@ -183,17 +136,17 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   ];
   returnXs.forEach((rx, rIdx) => {
     // Hooded front return cap
-    staticParts.push(makeColoredBox(0.34, 0.42, 0.52, '#0f172a', rx, 0.21, 1.05));
+    staticParts.push(box(0.34, 0.42, 0.52, '#0f172a', rx, 0.21, 1.05));
     // Metallic hood accent stripe
     emissiveParts.push(
-      makeColoredBox(0.35, 0.05, 0.46, Math.abs(rx) < 1.2 ? '#38bdf8' : '#f97316', rx, 0.36, 1.05),
+      box(0.35, 0.05, 0.46, Math.abs(rx) < 1.2 ? '#38bdf8' : '#f97316', rx, 0.36, 1.05),
     );
     // Twin ball-rack rails extending back to z = +2.35
     for (const s of [-0.08, 0.08]) {
-      staticParts.push(makeColoredBox(0.035, 0.04, 1.15, '#94a3b8', rx + s, 0.32, 1.85));
+      staticParts.push(box(0.035, 0.04, 1.15, '#94a3b8', rx + s, 0.32, 1.85));
     }
     // Support post at rear of rack
-    staticParts.push(makeColoredBox(0.24, 0.36, 0.14, '#1e293b', rx, 0.18, 2.38));
+    staticParts.push(box(0.24, 0.36, 0.14, '#1e293b', rx, 0.18, 2.38));
 
     // Register 3 resting decorative house balls per rack
     const palette = rackColors[rIdx % rackColors.length]!;
@@ -208,30 +161,30 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   });
 
   // Wide Masking Unit Housing spanning all 5 lanes (z = -18.25)
-  staticParts.push(makeColoredBox(11.6, 1.55, 0.55, '#0f172a', 0, 1.72, -18.28));
+  staticParts.push(box(11.6, 1.55, 0.55, '#0f172a', 0, 1.72, -18.28));
   // Pin-deck under-glow light bar illuminating all 5 pin racks
-  emissiveParts.push(makeColoredBox(10.8, 0.06, 0.14, '#fff7ed', 0, 0.94, -18.08));
+  emissiveParts.push(box(10.8, 0.06, 0.14, '#fff7ed', 0, 0.94, -18.08));
 
   // Side pillars flanking the pin deck (outside the 5 lanes)
   for (const side of [-1, 1] as const) {
-    staticParts.push(makeColoredBox(0.65, 4.4, 2.4, '#1e293b', side * 6.0, 2.0, -19.2));
+    staticParts.push(box(0.65, 4.4, 2.4, '#1e293b', side * 6.0, 2.0, -19.2));
   }
 
   // Left & Right Architectural Alley Side Walls with warm wood wainscoting & neon chevrons
   for (const side of [-1, 1] as const) {
     const wx = side * 6.45;
     // Upper acoustic dark-blue wall
-    staticParts.push(makeColoredBox(0.3, 4.8, 30.0, '#162038', wx, 2.4, -7.5));
+    staticParts.push(box(0.3, 4.8, 30.0, '#162038', wx, 2.4, -7.5));
     // Lower warm wood wainscoting
-    staticParts.push(makeColoredBox(0.36, 1.35, 30.0, '#6e4527', wx - side * 0.04, 0.65, -7.5));
+    staticParts.push(box(0.36, 1.35, 30.0, '#6e4527', wx - side * 0.04, 0.65, -7.5));
     // Warm wood molding trim
-    staticParts.push(makeColoredBox(0.42, 0.1, 30.0, '#b97a45', wx - side * 0.06, 1.35, -7.5));
+    staticParts.push(box(0.42, 0.1, 30.0, '#b97a45', wx - side * 0.06, 1.35, -7.5));
 
     // Vertical wall pilasters + glowing neon sconce bars along the hall
     for (let z = 3; z >= -17; z -= 4.0) {
-      staticParts.push(makeColoredBox(0.28, 4.6, 0.34, '#243452', wx - side * 0.16, 2.3, z));
+      staticParts.push(box(0.28, 4.6, 0.34, '#243452', wx - side * 0.16, 2.3, z));
       emissiveParts.push(
-        makeColoredBox(
+        box(
           0.06,
           1.45,
           0.08,
@@ -247,15 +200,15 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   // Ceiling rafters & warm glowing pendant lamps spanning the hall
   for (let z = 2.5; z >= -16.5; z -= 4.75) {
     // Structural ceiling crossbeam
-    staticParts.push(makeColoredBox(13.2, 0.24, 0.28, '#1e293b', 0, 4.45, z));
+    staticParts.push(box(13.2, 0.24, 0.28, '#1e293b', 0, 4.45, z));
     // 3 warm pendant lamps hanging from each beam
     for (const px of [-3.6, 0, 3.6]) {
-      staticParts.push(makeColoredBox(0.04, 0.55, 0.04, '#334155', px, 4.1, z));
+      staticParts.push(box(0.04, 0.55, 0.04, '#334155', px, 4.1, z));
       staticParts.push(
-        makeColoredGeo(new THREE.ConeGeometry(0.24, 0.18, 8), '#334155', px, 3.78, z),
+        colored(new THREE.ConeGeometry(0.24, 0.18, 8), '#334155', px, 3.78, z),
       );
       emissiveParts.push(
-        makeColoredGeo(new THREE.SphereGeometry(0.11, 7, 6), '#fef3c7', px, 3.7, z),
+        colored(new THREE.SphereGeometry(0.11, 7, 6), '#fef3c7', px, 3.7, z),
       );
     }
   }
@@ -269,12 +222,12 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   ];
   for (const mon of monitorPlacements) {
     // Hanging rods
-    staticParts.push(makeColoredBox(0.05, 1.5, 0.05, '#475569', mon.x - 0.55, mon.y + 1.05, mon.z));
-    staticParts.push(makeColoredBox(0.05, 1.5, 0.05, '#475569', mon.x + 0.55, mon.y + 1.05, mon.z));
+    staticParts.push(box(0.05, 1.5, 0.05, '#475569', mon.x - 0.55, mon.y + 1.05, mon.z));
+    staticParts.push(box(0.05, 1.5, 0.05, '#475569', mon.x + 0.55, mon.y + 1.05, mon.z));
     // Sleek dark TV bezel housing
-    staticParts.push(makeColoredBox(1.88, 0.88, 0.14, '#0f172a', mon.x, mon.y, mon.z, 0.14, mon.rotY, 0));
+    staticParts.push(box(1.88, 0.88, 0.14, '#0f172a', mon.x, mon.y, mon.z, 0.14, mon.rotY, 0));
     // Subtle glowing top trim
-    emissiveParts.push(makeColoredBox(1.82, 0.04, 0.15, '#38bdf8', mon.x, mon.y + 0.43, mon.z + 0.02, 0.14, mon.rotY, 0));
+    emissiveParts.push(box(1.82, 0.04, 0.15, '#38bdf8', mon.x, mon.y + 0.43, mon.z + 0.02, 0.14, mon.rotY, 0));
   }
 
   // Cozy Retro Bowling Booths / Benches & Round Café Tables in Concourse + Visible Sideline Gallery
@@ -285,9 +238,9 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
     { x: 4.4, z: 3.55, color: '#e11d48', rotY: 0 },
   ];
   for (const seat of seatingGroups) {
-    staticParts.push(makeColoredBox(1.75, 0.14, 0.54, seat.color, seat.x, 0.42, seat.z));
-    staticParts.push(makeColoredBox(1.75, 0.52, 0.14, seat.color, seat.x, 0.72, seat.z + 0.24));
-    staticParts.push(makeColoredBox(1.55, 0.36, 0.42, '#1e293b', seat.x, 0.18, seat.z));
+    staticParts.push(box(1.75, 0.14, 0.54, seat.color, seat.x, 0.42, seat.z));
+    staticParts.push(box(1.75, 0.52, 0.14, seat.color, seat.x, 0.72, seat.z + 0.24));
+    staticParts.push(box(1.55, 0.36, 0.42, '#1e293b', seat.x, 0.18, seat.z));
   }
 
   // Visible left & right sideline spectator booths lining the outer walls (clearly visible on TV!)
@@ -299,31 +252,29 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   ];
   for (const b of sideBooths) {
     // Bench seat & backrest along outer wall facing inward toward the lanes
-    staticParts.push(makeColoredBox(0.56, 0.14, 1.9, b.color, b.x, 0.42, b.z));
-    staticParts.push(makeColoredBox(0.14, 0.56, 1.9, b.color, b.x + b.side * 0.24, 0.74, b.z));
-    staticParts.push(makeColoredBox(0.46, 0.36, 1.72, '#1e293b', b.x, 0.18, b.z));
+    staticParts.push(box(0.56, 0.14, 1.9, b.color, b.x, 0.42, b.z));
+    staticParts.push(box(0.14, 0.56, 1.9, b.color, b.x + b.side * 0.24, 0.74, b.z));
+    staticParts.push(box(0.46, 0.36, 1.72, '#1e293b', b.x, 0.18, b.z));
     // Small snack table beside each sideline booth
     const tz = b.z + 1.25;
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 8), '#e2e8f0', b.x, 0.68, tz));
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.66, 6), '#475569', b.x, 0.34, tz));
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.036, 0.028, 0.12, 6), '#facc15', b.x - b.side * 0.08, 0.76, tz));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 8), '#e2e8f0', b.x, 0.68, tz));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.045, 0.045, 0.66, 6), '#475569', b.x, 0.34, tz));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.036, 0.028, 0.12, 6), '#facc15', b.x - b.side * 0.08, 0.76, tz));
   }
 
   // Round café tables with soda cups near benches
   const tableXs = [-3.1, 3.1];
   for (const tx of tableXs) {
     const tz = 3.55;
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 10), '#e2e8f0', tx, 0.72, tz));
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 6), '#475569', tx, 0.36, tz));
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.22, 0.25, 0.04, 8), '#334155', tx, 0.02, tz));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 10), '#e2e8f0', tx, 0.72, tz));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 6), '#475569', tx, 0.36, tz));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.22, 0.25, 0.04, 8), '#334155', tx, 0.02, tz));
     // Cute soda cups on table
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.042, 0.032, 0.14, 7), '#ef4444', tx - 0.12, 0.82, tz + 0.05));
-    staticParts.push(makeColoredGeo(new THREE.CylinderGeometry(0.042, 0.032, 0.14, 7), '#38bdf8', tx + 0.11, 0.82, tz - 0.06));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.042, 0.032, 0.14, 7), '#ef4444', tx - 0.12, 0.82, tz + 0.05));
+    staticParts.push(colored(new THREE.CylinderGeometry(0.042, 0.032, 0.14, 7), '#38bdf8', tx + 0.11, 0.82, tz - 0.06));
   }
 
-  const staticGeo = mergeGeometries(staticParts, false);
-  for (const g of staticParts) g.dispose();
-  if (!staticGeo) throw new Error('Failed to merge static alley geometry');
+  const staticGeo = mergeParts(staticParts);
 
   const staticMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -332,9 +283,7 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
   });
   const staticMesh = new THREE.Mesh(staticGeo, staticMat);
 
-  const emissiveGeo = mergeGeometries(emissiveParts, false);
-  for (const g of emissiveParts) g.dispose();
-  if (!emissiveGeo) throw new Error('Failed to merge emissive alley geometry');
+  const emissiveGeo = mergeParts(emissiveParts);
 
   const emissiveMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
@@ -355,9 +304,7 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
     );
   });
 
-  const signageGeo = mergeGeometries(signageParts, false);
-  for (const g of signageParts) g.dispose();
-  if (!signageGeo) throw new Error('Failed to merge signage geometry');
+  const signageGeo = mergeParts(signageParts);
 
   const signageTex = createAlleySignageAtlasTexture();
   const signageMat = new THREE.MeshStandardMaterial({

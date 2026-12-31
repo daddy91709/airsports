@@ -4,6 +4,12 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export const SHUFFLEBOARD_CONSTANTS = {
@@ -28,12 +34,7 @@ export interface ShufflePuckState {
   active: boolean;
 }
 
-export interface ShufflePlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type ShufflePlayerConfig = SportPlayerConfig;
 
 export interface ShuffleConfig {
   players: ShufflePlayerConfig[];
@@ -86,9 +87,6 @@ export function evaluatePuckZonePoints(z: number): number {
   return 7;
 }
 
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-
 export class ShuffleboardSportModule
   implements SportModule<ShuffleConfig, ShuffleInput, ShuffleboardSnapshot, ShuffleEvent>
 {
@@ -118,15 +116,10 @@ export class ShuffleboardSportModule
   }
 
   public reset(config?: ShuffleConfig): void {
-    const list: ShufflePlayerConfig[] = config?.players?.length
-      ? config.players
-      : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    const pucksEach = list.length === 1 ? 3 : 2;
-    this.players = list.slice(0, 4).map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-      themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+    const roster = buildRoster(config?.players, { max: 4 });
+    const pucksEach = roster.length === 1 ? 3 : 2;
+    this.players = roster.map((p) => ({
+      ...p,
       roundScores: [null, null],
       totalScore: 0,
       pucksLeft: pucksEach,
@@ -144,15 +137,8 @@ export class ShuffleboardSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<ShufflePlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   public applyInput(input: ShuffleInput): void {

@@ -12,16 +12,17 @@ import {
   type GolfHoleDefinition,
   evalMovingObstaclePose,
 } from './golf-courses.js';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type GolfPhase = 'aiming' | 'rolling' | 'cup_drop' | 'water_reset' | 'game_over';
 
-export interface GolfPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type GolfPlayerConfig = SportPlayerConfig;
 
 export interface GolfConfig {
   players: GolfPlayerConfig[];
@@ -133,18 +134,10 @@ export class GolfSportModule
   }
 
   public reset(config?: GolfConfig): void {
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-    const list: GolfPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
+    const roster = buildRoster(config?.players);
 
-    this.players = list.map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[idx % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[idx % defaultColors.length]!,
+    this.players = roster.map((p) => ({
+      ...p,
       holeStrokes: Array(GOLF_HOLES.length).fill(null) as Array<number | null>,
       currentHoleStrokes: 0,
       totalStrokes: 0,
@@ -167,15 +160,8 @@ export class GolfSportModule
     }
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: { name?: string; characterId?: CharacterId; themeColor?: ThemeColorId },
-  ): void {
-    const target = this.players.find((p) => p.playerId === playerId);
-    if (!target) return;
-    if (meta.name) target.name = meta.name;
-    if (meta.characterId) target.characterId = meta.characterId;
-    if (meta.themeColor) target.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   private computeAngleToCup(x: number, z: number, hole: GolfHoleDefinition): number {
@@ -384,6 +370,10 @@ export class GolfSportModule
       this.phaseTimer += dt;
       if (this.phaseTimer >= 1.25) {
         if (this.phase === 'water_reset') {
+          if (this.isStrokeCapReached(hole)) {
+            this.onBallSunk(hole);
+            return;
+          }
           this.placeBallAt(this.lastSafePos.x, this.lastSafePos.y, this.lastSafePos.z);
           this.baseAimToCupRad = this.computeAngleToCup(this.lastSafePos.x, this.lastSafePos.z, hole);
           this.aimAngleRad = this.baseAimToCupRad;
@@ -445,6 +435,10 @@ export class GolfSportModule
 
         // Fell off island edge safety
         if (pos.y < -1.0) {
+          if (this.isStrokeCapReached(hole)) {
+            this.onBallSunk(hole);
+            return;
+          }
           this.placeBallAt(this.lastSafePos.x, this.lastSafePos.y, this.lastSafePos.z);
           this.baseAimToCupRad = this.computeAngleToCup(this.lastSafePos.x, this.lastSafePos.z, hole);
           this.aimAngleRad = this.baseAimToCupRad;
@@ -501,8 +495,12 @@ export class GolfSportModule
     this.phaseTimer = 0;
   }
 
+  /** Stroke cap (par + 4) so party pace stays lively. */
+  private isStrokeCapReached(hole: GolfHoleDefinition): boolean {
+    return (this.players[this.activePlayerIndex]?.currentHoleStrokes ?? 0) >= hole.par + 4;
+  }
+
   private onStrokeSettled(hole: GolfHoleDefinition): void {
-    const active = this.players[this.activePlayerIndex]!;
     const pos = this.ballBody!.translation();
     this.playerBallPositions[this.activePlayerIndex] = {
       x: pos.x,
@@ -510,8 +508,7 @@ export class GolfSportModule
       z: pos.z,
     };
 
-    // Stroke cap guard (par + 4) so party pace stays lively
-    if (active.currentHoleStrokes >= hole.par + 4) {
+    if (this.isStrokeCapReached(hole)) {
       this.onBallSunk(hole);
       return;
     }

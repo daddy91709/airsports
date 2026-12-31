@@ -1,19 +1,30 @@
 import * as THREE from 'three';
-import { PINGPONG_CONSTANTS, type PingPongSnapshot } from '@airsports/game-core';
+import {
+  PINGPONG_CONSTANTS,
+  type PingPongSnapshot,
+  isBracketPhase,
+} from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
   createFoodBodyGeometry,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-  getCharacterAnchor,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
 import { buildPingPongEnvironment } from './pingpongEnvironment.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  createCrown,
+  createDepthPrepassMaterial,
+  createPartGeometries,
+  npcPose,
+  placeCrown,
+  setGhostMode,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface LoftNpcSpec {
   characterId: CharacterId;
@@ -44,28 +55,22 @@ const TRAIL_SAMPLES = 14;
  * - Free live 3D paddle motion mirroring Right/Left-Handed setup & Forehand/Backhand rubber flip.
  */
 export class PingPongScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildPingPongEnvironment>;
 
   private playerBodyMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
-  private playerLimbMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
-  private playerEyeMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   private playerDepthMat: THREE.MeshBasicMaterial;
   private playerDepthMeshes: [THREE.Mesh, THREE.Mesh];
   private playerMeshes: [THREE.Mesh, THREE.Mesh];
-  private playerLimbs: [THREE.InstancedMesh, THREE.InstancedMesh];
-  private playerExtremities: [THREE.InstancedMesh, THREE.InstancedMesh];
-  private playerEyes: [THREE.InstancedMesh, THREE.InstancedMesh];
+  private playerParts: [CharacterParts, CharacterParts];
   private playerCharIds: [CharacterId, CharacterId] = ['pizza', 'nigiri'];
 
   private foodMat: THREE.MeshStandardMaterial;
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private npcLimbs: THREE.InstancedMesh;
-  private npcExtremities: THREE.InstancedMesh;
-  private npcEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private npcParts: CharacterParts;
 
   private paddleMeshes: [THREE.Mesh, THREE.Mesh];
   private paddleFlipY: [number, number] = [Math.PI, 0];
@@ -85,22 +90,15 @@ export class PingPongScene {
 
   private clock = 0;
   private cheerTimer = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
-  private readonly tmpMat = new THREE.Matrix4();
-  private readonly tmpPos = new THREE.Vector3();
-  private readonly tmpQuat = new THREE.Quaternion();
-  private readonly tmpEuler = new THREE.Euler();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.playerPoses = [this.poseSolver.createOutput(), this.poseSolver.createOutput()];
     this.npcPoses = LOFT_NPCS.map(() => this.poseSolver.createOutput());
 
@@ -129,26 +127,11 @@ export class PingPongScene {
     // 1. Symmetric per-player materials & meshes (allows clean translucency per viewport!)
     const mkBodyMat = () =>
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    const mkLimbMat = () =>
-      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    const mkEyeMat = () =>
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 });
 
     this.playerBodyMats = [mkBodyMat(), mkBodyMat()];
-    this.playerLimbMats = [mkLimbMat(), mkLimbMat()];
-    this.playerEyeMats = [mkEyeMat(), mkEyeMat()];
-    this.playerDepthMat = new THREE.MeshBasicMaterial({
-      colorWrite: false,
-      depthWrite: true,
-      transparent: true,
-      polygonOffset: true,
-      polygonOffsetFactor: 0.5,
-      polygonOffsetUnits: 1,
-    });
+    this.playerDepthMat = createDepthPrepassMaterial();
 
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const extGeo = new THREE.SphereGeometry(1, 10, 8);
-    const eyeGeo = createSharedEyeballGeometry();
+    const geometries = createPartGeometries(10, 10, 8);
 
     this.playerDepthMeshes = [
       new THREE.Mesh(charCache.getGeometry('pizza'), this.playerDepthMat),
@@ -158,47 +141,22 @@ export class PingPongScene {
       new THREE.Mesh(charCache.getGeometry('pizza'), this.playerBodyMats[0]),
       new THREE.Mesh(charCache.getGeometry('nigiri'), this.playerBodyMats[1]),
     ];
-    this.playerLimbs = [
-      new THREE.InstancedMesh(limbGeo, this.playerLimbMats[0], 8),
-      new THREE.InstancedMesh(limbGeo, this.playerLimbMats[1], 8),
-    ];
-    this.playerExtremities = [
-      new THREE.InstancedMesh(extGeo, this.playerLimbMats[0], 4),
-      new THREE.InstancedMesh(extGeo, this.playerLimbMats[1], 4),
-    ];
-    this.playerEyes = [
-      new THREE.InstancedMesh(eyeGeo, this.playerEyeMats[0], 2),
-      new THREE.InstancedMesh(eyeGeo, this.playerEyeMats[1], 2),
-    ];
-    for (let i = 0; i < 2; i++) {
-      this.playerDepthMeshes[i]!.renderOrder = 4;
-      this.playerDepthMeshes[i]!.visible = false;
-      this.playerLimbs[i]!.frustumCulled = false;
-      this.playerExtremities[i]!.frustumCulled = false;
-      this.playerEyes[i]!.frustumCulled = false;
-      this.scene.add(
-        this.playerDepthMeshes[i]!,
-        this.playerMeshes[i]!,
-        this.playerLimbs[i]!,
-        this.playerExtremities[i]!,
-        this.playerEyes[i]!,
-      );
-    }
+    const addParts = (i: 0 | 1): CharacterParts => {
+      this.playerDepthMeshes[i].renderOrder = 4;
+      this.playerDepthMeshes[i].visible = false;
+      this.scene.add(this.playerDepthMeshes[i], this.playerMeshes[i]);
+      return new CharacterParts(this.scene, 1, { geometries });
+    };
+    this.playerParts = [addParts(0), addParts(1)];
 
     // 2. Spectators
     this.foodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    const byChar = new Map<CharacterId, number[]>();
-    LOFT_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(createFoodBodyGeometry(cid), this.foodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      LOFT_NPCS.map((n) => n.characterId),
+      this.foodMat,
+      createFoodBodyGeometry,
+    );
     this.unsubChars = charCache.subscribe((cid, geo) => {
       for (let i = 0; i < 2; i++) {
         if (this.playerCharIds[i] === cid) {
@@ -208,14 +166,7 @@ export class PingPongScene {
       }
     });
 
-    const npcLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.npcLimbs = new THREE.InstancedMesh(limbGeo, npcLimbMat, NPC_COUNT * 8);
-    this.npcLimbs.frustumCulled = false;
-    this.npcExtremities = new THREE.InstancedMesh(extGeo, npcLimbMat, NPC_COUNT * 4);
-    this.npcExtremities.frustumCulled = false;
-    this.npcEyes = new THREE.InstancedMesh(eyeGeo, mkEyeMat(), NPC_COUNT * 2);
-    this.npcEyes.frustumCulled = false;
-    this.scene.add(this.npcLimbs, this.npcExtremities, this.npcEyes);
+    this.npcParts = new CharacterParts(this.scene, NPC_COUNT, { geometries });
 
     // 3. Solid Paddles (renderOrder = 6 so they stay crystal clear over translucent heroes)
     const padMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 });
@@ -266,12 +217,7 @@ export class PingPongScene {
     this.haloRing.visible = false;
     this.scene.add(this.haloRing);
 
-    this.crownMesh = new THREE.Mesh(
-      createGoldenCrownGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.68 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene);
   }
 
   public setLeaderPlayerId(id: string | null): void {
@@ -293,67 +239,11 @@ export class PingPongScene {
   }
 
   private setPlayerGhostMode(idx: 0 | 1, translucent: boolean, crownIdx: number | null): void {
-    const opacity = translucent ? 0.34 : 1.0;
-    const depthWrite = !translucent;
-    const order = translucent ? 5 : 0;
-    for (const mat of [this.playerBodyMats[idx], this.playerLimbMats[idx], this.playerEyeMats[idx]]) {
-      mat.transparent = translucent;
-      mat.opacity = opacity;
-      mat.depthWrite = depthWrite;
-      mat.needsUpdate = true;
-    }
     this.playerDepthMeshes[idx].visible = translucent;
-    this.playerMeshes[idx].renderOrder = order;
-    this.playerLimbs[idx].renderOrder = order;
-    this.playerExtremities[idx].renderOrder = order;
-    this.playerEyes[idx].renderOrder = order;
-    this.playerEyes[idx].visible = !translucent;
+    setGhostMode(this.playerMeshes[idx], this.playerParts[idx], translucent, 0.34);
     if (crownIdx === idx) {
       this.crownMesh.visible = !translucent;
     }
-  }
-
-  private writePlayerShared(idx: 0 | 1, pose: CharacterFrameOutput): void {
-    const limbs = this.playerLimbs[idx];
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      limbs.setMatrixAt(i, this.tmpMat);
-    }
-    const exts = this.playerExtremities[idx];
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      exts.setMatrixAt(i, this.tmpMat);
-    }
-    const eyes = this.playerEyes[idx];
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    eyes.setMatrixAt(0, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    eyes.setMatrixAt(1, this.tmpMat);
-    limbs.instanceMatrix.needsUpdate = true;
-    exts.instanceMatrix.needsUpdate = true;
-    eyes.instanceMatrix.needsUpdate = true;
-  }
-
-  private writeNpcShared(slot: number, pose: CharacterFrameOutput): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.npcLimbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.npcExtremities.setMatrixAt(eb + i, this.tmpMat);
-    }
-    const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.npcEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.npcEyes.setMatrixAt(yb + 1, this.tmpMat);
   }
 
   public update(snap: PingPongSnapshot, dt: number): void {
@@ -399,7 +289,8 @@ export class PingPongScene {
       this.playerMeshes[idx]!.position.copy(pose.bodyPos);
       this.playerMeshes[idx]!.quaternion.copy(pose.bodyQuat);
       this.playerMeshes[idx]!.scale.copy(pose.bodyScale);
-      this.writePlayerShared(idx, pose);
+      this.playerParts[idx].write(0, pose);
+      this.playerParts[idx].commit();
 
       // Free live 3D paddle for both players (mirrored by side & handedness + rubber color flip on backhand!)
       const dirSign = idx === 0 ? 1 : -1;
@@ -468,53 +359,22 @@ export class PingPongScene {
     if (crownIdx !== null) {
       const p = snap.players[crownIdx]!;
       const pose = this.playerPoses[crownIdx]!;
-      const anchor = getCharacterAnchor(p.characterId);
-      const bob = Math.sin(this.clock * 4.2) * 0.012;
-      this.tmpPos.set(0, (anchor.crownY + bob) * pose.bodyScale.y, 0);
-      this.tmpPos.applyQuaternion(pose.bodyQuat);
-      this.crownMesh.position.copy(pose.bodyPos).add(this.tmpPos);
-      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
-      this.tmpQuat.setFromEuler(this.tmpEuler);
-      this.crownMesh.quaternion.copy(pose.bodyQuat).multiply(this.tmpQuat);
+      placeCrown(this.crownMesh, pose, p.characterId, this.clock);
     }
 
     const excited = this.cheerTimer > 0 || snap.phase === 'game_over';
     LOFT_NPCS.forEach((n, idx) => {
       const pose = this.npcPoses[idx]!;
-      this.poseSolver.solve(
-        {
-          characterId: n.characterId,
-          rootX: n.x,
-          rootY: n.y,
-          rootZ: n.z,
-          baseYaw: n.yaw,
-          reaction: excited ? 'seated_cheer' : 'seated_idle',
-          reactionTime: this.clock,
-          clock: this.clock,
-          swingProgress: 0,
-          seedOffset: n.seed,
-        },
-        pose,
-      );
-      this.writeNpcShared(idx, pose);
+      this.poseSolver.solve(npcPose(n, excited ? 'seated_cheer' : 'seated_idle', this.clock), pose);
+      this.npcParts.write(idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.npcLimbs.instanceMatrix.needsUpdate = true;
-    this.npcExtremities.instanceMatrix.needsUpdate = true;
-    this.npcEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.npcParts.commit();
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     const isBracket =
-      snap.phase === 'bracket_intro' ||
-      snap.phase === 'bracket_between' ||
+      isBracketPhase(snap.phase) ||
       (snap.phase === 'game_over' && Boolean(snap.tournament));
     const isSplitScreen = !isBracket && !snap.players[0].isAi && !snap.players[1].isAi;
     const lr = Math.min(1, dt * 4.5);
@@ -576,51 +436,17 @@ export class PingPongScene {
       this.renderer.render(this.scene, this.cameraP1);
     }
 
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.playerBodyMats.forEach((m) => m.dispose());
-    this.playerLimbMats.forEach((m) => m.dispose());
-    this.playerEyeMats.forEach((m) => m.dispose());
-    this.playerDepthMat.dispose();
-    this.playerLimbs[0].geometry.dispose();
-    this.playerExtremities[0].geometry.dispose();
-    this.playerEyes[0].geometry.dispose();
-    this.foodMat.dispose();
-    for (const g of this.npcBodyGroups.values()) g.mesh.geometry.dispose();
-    (this.npcLimbs.material as THREE.Material).dispose();
-    (this.npcEyes.material as THREE.Material).dispose();
-    this.paddleMeshes[0].geometry.dispose();
-    (this.paddleMeshes[0].material as THREE.Material).dispose();
-    this.ballMesh.geometry.dispose();
-    (this.ballMesh.material as THREE.Material).dispose();
-    this.ballTrail.geometry.dispose();
-    (this.ballTrail.material as THREE.Material).dispose();
-    this.haloRing.geometry.dispose();
-    (this.haloRing.material as THREE.Material).dispose();
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
     this.renderer.setScissorTest(false);
   }
 }

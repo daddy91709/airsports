@@ -1,51 +1,11 @@
-import type { TennisSnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { getCharacterById, getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
-import type { HubPointerView } from './PartyHub.js';
+import { PointerHandLayer } from './PointerHandLayer.js';
+import type { SportHudProps } from './hudState.js';
+import { DuelResult, HudControls } from './hudKit.js';
 
-export interface TennisSlotScreenPos {
-  index: 0 | 1 | 2 | 3;
-  x: number;
-  y: number;
-}
-
-interface TennisHudProps {
-  snapshot: TennisSnapshot;
-  connectedPlayers: PlayerSummary[];
-  partyHostId: string | null;
-  leaderPlayerId: string | null;
-  pointers: HubPointerView[];
-  slotScreenPositions: TennisSlotScreenPos[];
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onSelectSlot: (slotIndex: 0 | 1 | 2 | 3) => void;
-  onStartMatch: () => void;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-}
-
-export function TennisHud(props: TennisHudProps) {
-  const {
-    snapshot,
-    leaderPlayerId,
-    pointers,
-    slotScreenPositions,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onSelectSlot,
-    onStartMatch,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-  } = props;
+export function TennisHud(props: SportHudProps<'tennis'>) {
+  const { snapshot, leaderPlayerId, pointers, pickerPositions, onPickOption, onStartMatch } = props;
 
   const isPicking = snapshot.phase === 'pick_slots';
   const [g0, g1] = snapshot.teamGames;
@@ -57,22 +17,7 @@ export function TennisHud(props: TennisHudProps) {
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
       <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-end gap-2 pointer-events-auto">
-          {showTelemetry && (
-            <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-lime-300 font-mono text-[11px]">
-              {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-            </span>
-          )}
-          <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-            Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-          </button>
-          <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            {muted ? 'Audio: OFF' : 'Audio: ON'}
-          </button>
-          <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            Reset
-          </button>
-        </div>
+        <HudControls hud={props} accent="lime" />
 
         {/* Classic Doubles Tennis Scoreboard */}
         {!isPicking && (
@@ -112,7 +57,7 @@ export function TennisHud(props: TennisHudProps) {
           </div>
 
           <div class="fixed inset-0 pointer-events-none z-20">
-            {slotScreenPositions.map((sp) => {
+            {pickerPositions.map((sp) => {
               const occ = snapshot.pickAssignments[sp.index];
               const isHovered = Object.values(snapshot.hoveredSlots).includes(sp.index);
               const teamLabel = sp.index < 2 ? 'TEAM A (NEAR)' : 'TEAM B (FAR)';
@@ -124,7 +69,7 @@ export function TennisHud(props: TennisHudProps) {
                 <button
                   key={sp.index}
                   data-tennis-slot={sp.index}
-                  onClick={() => onSelectSlot(sp.index)}
+                  onClick={() => onPickOption(sp.index)}
                   class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 w-40 h-24 rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
                     occ
                       ? 'bg-slate-900/88 border-white shadow-2xl'
@@ -155,60 +100,9 @@ export function TennisHud(props: TennisHudProps) {
                 </button>
               );
             })}
-
-            {/* Gloved pointer hands floating over the 4 grey boxes (matching PartyHub & Basketball) */}
-            {pointers
-              .filter((p) => p.visible)
-              .map((ptr) => {
-                const tc = getThemeColorById(ptr.themeColor);
-                const ch = getCharacterById(ptr.characterId);
-                const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
-                const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
-                const px = ptr.x * vw - 11.5;
-                const py = ptr.y * vh - 5.6;
-                return (
-                  <div
-                    key={ptr.playerId}
-                    data-tennis-hand={ptr.playerId}
-                    class="fixed left-0 top-0 pointer-events-none z-40 will-change-transform"
-                    style={{
-                      transform: `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotate(${ptr.tiltRad.toFixed(3)}rad)`,
-                    }}
-                  >
-                    <div class="relative w-12 h-14">
-                      <svg viewBox="0 0 64 76" class="w-full h-full">
-                        <path
-                          d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
-                          transform="translate(1.5 3)"
-                          fill="rgba(15,23,42,0.22)"
-                        />
-                        <path
-                          d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
-                          fill="#ffffff"
-                          stroke={tc.hex}
-                          stroke-width="4.5"
-                          stroke-linejoin="round"
-                        />
-                        <path
-                          d="M27 32v10M35 33v9M43 37v7"
-                          stroke={tc.hex}
-                          stroke-width="2.5"
-                          stroke-linecap="round"
-                          opacity="0.55"
-                        />
-                      </svg>
-                      <div
-                        class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black flex items-center gap-0.5 shadow-md whitespace-nowrap border border-white"
-                        style={{ backgroundColor: tc.hex }}
-                      >
-                        <span>P{ptr.slot}</span>
-                        <span class="text-[11px] leading-none">{ch.emoji}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
           </div>
+
+          <PointerHandLayer pointers={pointers} attr="tennis-hand" />
 
           <div class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-auto">
             <button
@@ -227,28 +121,14 @@ export function TennisHud(props: TennisHudProps) {
       )}
 
       {snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-lime-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
-          <div class="text-xs font-black tracking-[0.2em] text-lime-300 uppercase">Doubles Champions</div>
-          <div class="text-4xl mt-2 flex justify-center gap-3">
-            {winners.map((w) => (
-              <span key={w.playerId}>{getCharacterById(w.characterId).emoji}</span>
-            ))}
-          </div>
-          <h2 class="text-3xl font-black text-white mt-1">
-            🏆 TEAM {snapshot.winnerTeam === 0 ? 'A' : 'B'}!
-          </h2>
-          <p class="text-xs font-bold text-slate-300 mt-1">
-            {winners.map((w) => w.name).join(' & ')} • Games {g0}–{g1}
-          </p>
-          <div class="mt-5 flex gap-3 justify-center">
-            <button onClick={onResetGame} class="px-5 py-2.5 rounded-full bg-lime-400 hover:bg-lime-300 text-slate-950 font-black text-sm cursor-pointer">
-              Rematch
-            </button>
-            <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-              Main Menu
-            </button>
-          </div>
-        </div>
+        <DuelResult
+          hud={props}
+          accent="lime"
+          title="Doubles Champions"
+          winners={winners}
+          headline={`TEAM ${snapshot.winnerTeam === 0 ? 'A' : 'B'}!`}
+          detail={`${winners.map((w) => w.name).join(' & ')} • Games ${g0}–${g1}`}
+        />
       )}
 
       <div />

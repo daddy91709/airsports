@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BOWLING_CONSTANTS,
   getStandardPinRack,
@@ -8,7 +6,6 @@ import {
   type RollRecordResult,
 } from '@airsports/game-core';
 import {
-  CHARACTER_CATALOG,
   THEME_COLOR_CATALOG,
   type CharacterId,
   type ThemeColorId,
@@ -20,13 +17,9 @@ import {
   buildAlleyEnvironment,
   type AlleyStaticBuild,
 } from './alleyEnvironment.js';
-import { CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-  getCharacterAnchor,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
@@ -36,13 +29,19 @@ import {
   createLaneTexture,
   createPinTexture,
 } from './textures.js';
-
-export interface RenderTelemetry {
-  drawCalls: number;
-  triangles: number;
-  fps: number;
-  cameraMode: 'aiming' | 'follow' | 'impact' | 'reset' | 'celebration';
-}
+import { mergeParts } from './geometryKit.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  applyPose,
+  createCrown,
+  createPartGeometries,
+  placeCrown,
+  resizeCamera,
+  stepBurst,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface BurstParticle {
   x: number;
@@ -177,12 +176,7 @@ function createPinsetterSweeperGeometry(): THREE.BufferGeometry {
   leftArm.translate(-0.56, 0.26, 0.01);
   const rightArm = new THREE.BoxGeometry(0.055, 0.42, 0.06).toNonIndexed();
   rightArm.translate(0.56, 0.26, 0.01);
-  const merged = mergeGeometries([bar, topLip, leftArm, rightArm], false);
-  bar.dispose();
-  topLip.dispose();
-  leftArm.dispose();
-  rightArm.dispose();
-  if (!merged) throw new Error('Failed to build pinsetter sweeper geometry');
+  const merged = mergeParts([bar, topLip, leftArm, rightArm]);
   merged.computeVertexNormals();
   return merged;
 }
@@ -223,22 +217,19 @@ function createPinsetterTableGeometry(): THREE.BufferGeometry {
     parts.push(rod);
   }
 
-  const merged = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  if (!merged) throw new Error('Failed to build pinsetter table geometry');
+  const merged = mergeParts(parts);
   merged.computeVertexNormals();
   return merged;
 }
 
 /**
  * High-performance 60fps stylized Three.js Bowling Renderer.
- * Features all 8 cute low-poly food characters with stylized black limbs & expressive eyes,
+ * Features all 12 cute low-poly food characters with stylized black limbs & expressive eyes,
  * themed player bowling balls, 5-lane real bowling alley with live simulated neighbor games,
  * ambient food NPCs, and < 35 draw calls.
  */
 export class BowlingScene {
-  private renderer: THREE.WebGLRenderer;
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
   private alleyBuild!: AlleyStaticBuild;
@@ -255,9 +246,6 @@ export class BowlingScene {
   private pinsetterTableInstanced!: THREE.InstancedMesh;
   private neighborBallsInstanced!: THREE.InstancedMesh;
   private readonly standardRack = getStandardPinRack();
-  private charCache: CharacterAssetCache;
-  private readonly ownsRenderer: boolean;
-  private readonly ownsCharCache: boolean;
   private unsubChars: (() => void) | null = null;
   private trailLine!: THREE.Line;
   private trailPositions!: Float32Array;
@@ -272,10 +260,8 @@ export class BowlingScene {
   private heroCrownMesh!: THREE.Mesh;
   private leaderPlayerId: string | null = null;
   private activeHeroCharId: CharacterId = 'pizza';
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private sharedLimbsInstanced!: THREE.InstancedMesh;
-  private sharedExtremitiesInstanced!: THREE.InstancedMesh;
-  private sharedEyesInstanced!: THREE.InstancedMesh;
+  private crowd!: CrowdBodies;
+  private parts!: CharacterParts;
   private poseSolver = new CharacterPoseSolver();
   private heroPose: CharacterFrameOutput;
   private npcPoses: CharacterFrameOutput[];
@@ -321,47 +307,20 @@ export class BowlingScene {
   private readonly camCurrentLook = new THREE.Vector3(0, 0.35, -10.5);
 
   private cameraMode: RenderTelemetry['cameraMode'] = 'aiming';
-  private fpsSamples = 0;
-  private fpsAccum = 0;
-  private currentFps = 60;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private resizeObserver: ResizeObserver;
+  private readonly stats: RenderStats;
   private laneTex!: THREE.CanvasTexture;
 
   constructor(
-    private readonly container: HTMLElement,
-    sharedRenderer?: THREE.WebGLRenderer,
-    sharedCharCache?: CharacterAssetCache,
+    private readonly renderer: THREE.WebGLRenderer,
+    container: HTMLElement,
+    private readonly charCache: CharacterAssetCache,
   ) {
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = Array.from({ length: TOTAL_CHARACTERS - 1 }, () =>
       this.poseSolver.createOutput(),
     );
 
-    if (sharedRenderer) {
-      this.renderer = sharedRenderer;
-      this.ownsRenderer = false;
-    } else {
-      this.ownsRenderer = true;
-      this.renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        powerPreference: 'high-performance',
-        alpha: false,
-      });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.setSize(
-        container.clientWidth || window.innerWidth,
-        container.clientHeight || window.innerHeight,
-      );
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.12;
-      container.appendChild(this.renderer.domElement);
-    }
-
-    this.ownsCharCache = !sharedCharCache;
-    this.charCache = sharedCharCache ?? new CharacterAssetCache();
+    this.stats = new RenderStats(this.renderer);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#111930');
@@ -384,12 +343,8 @@ export class BowlingScene {
     this.buildTrailAndAimGuide();
     this.buildParticles();
 
-    void this.tryLoadOptimizedPinGlb();
+    void replaceGeometryWithGlb('/assets/bowling_pin.glb', [this.pinInstanced]);
     this.charCache.loadAllBlenderGlbs();
-
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
-    this.resizeObserver.observe(container);
-    window.addEventListener('resize', this.handleResize);
   }
 
   private setupLights(): void {
@@ -534,10 +489,7 @@ export class BowlingScene {
       if (this.activeHeroCharId === cid) {
         this.heroBodyMesh.geometry = geo;
       }
-      const npcGroup = this.npcBodyGroups.get(cid);
-      if (npcGroup) {
-        npcGroup.mesh.geometry = geo;
-      }
+      this.crowd.setGeometry(cid, geo);
     });
     this.foodMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -553,103 +505,21 @@ export class BowlingScene {
     this.scene.add(this.heroBodyMesh);
 
     // 1b. Golden Champion Crown worn by the #1 leaderboard leader (1 draw call when visible)
-    const crownGeo = createGoldenCrownGeometry();
-    const crownMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.22,
-      metalness: 0.58,
-    });
-    this.heroCrownMesh = new THREE.Mesh(crownGeo, crownMat);
-    this.heroCrownMesh.visible = false;
+    this.heroCrownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.58 });
     this.heroCrownMesh.frustumCulled = false;
-    this.scene.add(this.heroCrownMesh);
 
     // 2. Group all 10 ambient NPCs (4 neighbor bowlers + 6 spectators) by CharacterId
     // so duplicate species share 1 InstancedMesh (only 7 draw calls total for 10 NPC bodies!)
-    const npcSpeciesSlots = new Map<CharacterId, number[]>();
-    const allNpcCharIds: CharacterId[] = [
-      ...this.neighborSim.lanes.map((l) => l.characterId),
-      ...AMBIENT_SPECTATORS.map((s) => s.characterId),
-    ];
-    allNpcCharIds.forEach((charId, npcIdx) => {
-      const arr = npcSpeciesSlots.get(charId) ?? [];
-      arr.push(npcIdx);
-      npcSpeciesSlots.set(charId, arr);
-    });
-
-    for (const [charId, slots] of npcSpeciesSlots.entries()) {
-      const im = new THREE.InstancedMesh(this.foodGeos[charId], this.foodMat, slots.length);
-      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(charId, { mesh: im, slots });
-    }
-
-    // 3. Shared stylized black limbs across ALL 11 characters (1 draw call!)
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
-    const blackLimbMat = new THREE.MeshStandardMaterial({
-      color: '#111827',
-      roughness: 0.46,
-      metalness: 0.08,
-    });
-    this.sharedLimbsInstanced = new THREE.InstancedMesh(
-      limbGeo,
-      blackLimbMat,
-      TOTAL_CHARACTERS * 8,
+    this.crowd = new CrowdBodies(
+      this.scene,
+      [...this.neighborSim.lanes, ...AMBIENT_SPECTATORS].map((npc) => npc.characterId),
+      this.foodMat,
+      (id) => this.foodGeos[id],
     );
-    this.sharedLimbsInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.sharedLimbsInstanced.frustumCulled = false;
-    this.scene.add(this.sharedLimbsInstanced);
 
-    // 4. Shared stylized black hands & feet across ALL 11 characters (1 draw call!)
-    const extGeo = new THREE.SphereGeometry(1, 16, 12);
-    this.sharedExtremitiesInstanced = new THREE.InstancedMesh(
-      extGeo,
-      blackLimbMat,
-      TOTAL_CHARACTERS * 4,
-    );
-    this.sharedExtremitiesInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.sharedExtremitiesInstanced.frustumCulled = false;
-    this.scene.add(this.sharedExtremitiesInstanced);
-
-    // 5. Shared big expressive eyes across ALL 11 characters (1 draw call!)
-    const eyeGeo = createSharedEyeballGeometry();
-    const eyeMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.16,
-      metalness: 0.06,
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARACTERS, {
+      geometries: createPartGeometries(14, 16, 12),
     });
-    this.sharedEyesInstanced = new THREE.InstancedMesh(
-      eyeGeo,
-      eyeMat,
-      TOTAL_CHARACTERS * 2,
-    );
-    this.sharedEyesInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.sharedEyesInstanced.frustumCulled = false;
-    this.scene.add(this.sharedEyesInstanced);
-  }
-
-  private async tryLoadOptimizedPinGlb(): Promise<void> {
-    try {
-      const pinUrl = resolvePublicAssetUrl('/assets/bowling_pin.glb');
-      const resp = await fetch(pinUrl, { method: 'HEAD' });
-      if (!resp.ok) return;
-      const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(pinUrl);
-      let foundGeo: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((obj) => {
-        if (!foundGeo && obj instanceof THREE.Mesh && obj.geometry) {
-          foundGeo = obj.geometry;
-        }
-      });
-      if (foundGeo) {
-        const oldGeo = this.pinInstanced.geometry;
-        this.pinInstanced.geometry = foundGeo;
-        oldGeo.dispose();
-      }
-    } catch {
-      // Procedural USBC LatheGeometry remains seamlessly active
-    }
   }
 
   public getLoadedCharacterGlbs(): CharacterId[] {
@@ -823,31 +693,6 @@ export class BowlingScene {
     return this.activeHeroCharId;
   }
 
-  private writeCharacterSharedInstances(charSlot: number, pose: CharacterFrameOutput): void {
-    // 8 stylized black limb segments
-    const limbBase = charSlot * 8;
-    for (let s = 0; s < 8; s++) {
-      const seg = pose.segments[s]!;
-      composeLimbSegmentMatrix(seg.start, seg.end, seg.radius, this.tmpMat);
-      this.sharedLimbsInstanced.setMatrixAt(limbBase + s, this.tmpMat);
-    }
-
-    // 4 black hands & feet
-    const extBase = charSlot * 4;
-    for (let e = 0; e < 4; e++) {
-      const ext = pose.extremities[e]!;
-      this.tmpMat.compose(ext.pos, pose.bodyQuat, ext.scale);
-      this.sharedExtremitiesInstanced.setMatrixAt(extBase + e, this.tmpMat);
-    }
-
-    // 2 big expressive eyes
-    const eyeBase = charSlot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.sharedEyesInstanced.setMatrixAt(eyeBase, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.sharedEyesInstanced.setMatrixAt(eyeBase + 1, this.tmpMat);
-  }
-
   public update(snapshot: BowlingSnapshot, dtSeconds: number): void {
     this.clock += dtSeconds;
     if (this.crowdCheerTimer > 0) {
@@ -959,10 +804,8 @@ export class BowlingScene {
     );
 
     // Apply hero body transform + shared limbs/eyes at slot 0
-    this.heroBodyMesh.position.copy(this.heroPose.bodyPos);
-    this.heroBodyMesh.quaternion.copy(this.heroPose.bodyQuat);
-    this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
-    this.writeCharacterSharedInstances(0, this.heroPose);
+    applyPose(this.heroBodyMesh, this.heroPose);
+    this.parts.write(0, this.heroPose);
 
     // Royal Golden Crown perched atop the #1 party leader's head
     const showHeroCrown = Boolean(
@@ -971,18 +814,7 @@ export class BowlingScene {
     );
     this.heroCrownMesh.visible = showHeroCrown;
     if (showHeroCrown) {
-      const anchor = getCharacterAnchor(this.activeHeroCharId);
-      const bob = Math.sin(this.clock * 4.2) * 0.012;
-      this.tmpPos.set(
-        0,
-        (anchor.crownY + bob) * this.heroPose.bodyScale.y,
-        0,
-      );
-      this.tmpPos.applyQuaternion(this.heroPose.bodyQuat);
-      this.heroCrownMesh.position.copy(this.heroPose.bodyPos).add(this.tmpPos);
-      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
-      this.tmpQuat.setFromEuler(this.tmpEuler);
-      this.heroCrownMesh.quaternion.copy(this.heroPose.bodyQuat).multiply(this.tmpQuat);
+      placeCrown(this.heroCrownMesh, this.heroPose, this.activeHeroCharId, this.clock);
       this.heroCrownMesh.scale.setScalar(1.05);
     }
 
@@ -1044,7 +876,7 @@ export class BowlingScene {
         },
         pose,
       );
-      this.writeCharacterSharedInstances(1 + li, pose);
+      this.parts.write(1 + li, pose);
 
       // Update neighbor lane's rolling ball instance
       if (lane.ballVisible) {
@@ -1088,22 +920,12 @@ export class BowlingScene {
         },
         pose,
       );
-      this.writeCharacterSharedInstances(1 + npcIdx, pose);
+      this.parts.write(1 + npcIdx, pose);
     }
 
     // Flush NPC body InstancedMeshes grouped by CharacterId
-    for (const group of this.npcBodyGroups.values()) {
-      for (let idx = 0; idx < group.slots.length; idx++) {
-        const npcIdx = group.slots[idx]!;
-        const pose = this.npcPoses[npcIdx]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        group.mesh.setMatrixAt(idx, this.tmpMat);
-      }
-      group.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.sharedLimbsInstanced.instanceMatrix.needsUpdate = true;
-    this.sharedExtremitiesInstanced.instanceMatrix.needsUpdate = true;
-    this.sharedEyesInstanced.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.parts.commit();
     this.neighborBallsInstanced.instanceMatrix.needsUpdate = true;
 
     // 6. Compute Hero Pinsetter Sweeper & Rack Table state + ALL 50 instanced pins & shadows
@@ -1377,28 +1199,7 @@ export class BowlingScene {
 
     // 10. Update celebration particles
     if (this.particlesActive) {
-      let anyAlive = false;
-      for (let i = 0; i < PARTICLE_COUNT; i++) {
-        const p = this.particles[i]!;
-        if (p.life > 0) {
-          anyAlive = true;
-          p.life -= dtSeconds;
-          p.vy -= 7.2 * dtSeconds;
-          p.x += p.vx * dtSeconds;
-          p.y += p.vy * dtSeconds;
-          p.z += p.vz * dtSeconds;
-          this.particlePositions[i * 3] = p.x;
-          this.particlePositions[i * 3 + 1] = p.y;
-          this.particlePositions[i * 3 + 2] = p.z;
-        } else {
-          this.particlePositions[i * 3 + 1] = -20;
-        }
-      }
-      this.particlePoints.geometry.attributes['position']!.needsUpdate = true;
-      if (!anyAlive) {
-        this.particlesActive = false;
-        this.particlePoints.visible = false;
-      }
+      this.particlesActive = stepBurst(this.particlePoints, this.particles, dtSeconds, 7.2, { hiddenY: -20 });
     }
 
     // 11. Dynamic cinematic camera
@@ -1406,16 +1207,7 @@ export class BowlingScene {
 
     // 12. Render & capture real draw calls / FPS
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-
-    this.fpsAccum += dtSeconds;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dtSeconds);
   }
 
   private updateCamera(snapshot: BowlingSnapshot, dt: number): void {
@@ -1476,26 +1268,15 @@ export class BowlingScene {
     this.camera.lookAt(this.camCurrentLook);
   }
 
-  public getRenderTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: this.cameraMode,
-    };
+  public getTelemetry(): RenderTelemetry {
+    return this.stats.telemetry(this.cameraMode);
   }
 
-  private handleResize = (): void => {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
-  };
+  public resize(width: number, height: number): void {
+    resizeCamera(this.camera, width, height);
+  }
 
   public dispose(): void {
-    this.resizeObserver.disconnect();
-    window.removeEventListener('resize', this.handleResize);
     this.unsubChars?.();
     this.unsubChars = null;
     for (const tex of this.ballTextureCache.values()) {
@@ -1506,15 +1287,6 @@ export class BowlingScene {
     for (const d of this.alleyBuild.disposables) {
       d.dispose();
     }
-    if (this.ownsCharCache) {
-      for (const geo of Object.values(this.foodGeos)) {
-        geo.dispose();
-      }
-    }
     this.foodMat.dispose();
-    if (this.ownsRenderer) {
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
-    }
   }
 }

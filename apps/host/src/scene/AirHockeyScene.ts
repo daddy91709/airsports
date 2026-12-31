@@ -1,16 +1,23 @@
 import * as THREE from 'three';
 import { AIRHOCKEY_CONSTANTS, type AirHockeySnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
   createFoodBodyGeometry,
-  createSharedEyeballGeometry,
   type CharacterFrameOutput,
 } from './characters.js';
 import { buildAirHockeyEnvironment } from './airhockeyEnvironment.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  createPartGeometries,
+  npcPose,
+  resizeCamera,
+  stepBurst,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface ArcadeNpcSpec {
   characterId: CharacterId;
@@ -41,17 +48,15 @@ const SPARK_COUNT = 64;
  * - Glowing puck speed trail & impact sparks, < 26 draw calls.
  */
 export class AirHockeyScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildAirHockeyEnvironment>;
 
   private foodMat: THREE.MeshStandardMaterial;
   private playerMeshes: [THREE.Mesh, THREE.Mesh];
   private playerCharIds: [CharacterId, CharacterId] = ['pizza', 'hotdog'];
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private sharedLimbs: THREE.InstancedMesh;
-  private sharedExtremities: THREE.InstancedMesh;
-  private sharedEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private parts: CharacterParts;
 
   private malletMeshes: [THREE.Mesh, THREE.Mesh];
   private malletMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
@@ -79,19 +84,15 @@ export class AirHockeyScene {
 
   private clock = 0;
   private cheerTimer = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
-  private readonly tmpMat = new THREE.Matrix4();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.playerPoses = [this.poseSolver.createOutput(), this.poseSolver.createOutput()];
     this.npcPoses = ARCADE_NPCS.map(() => this.poseSolver.createOutput());
 
@@ -122,35 +123,18 @@ export class AirHockeyScene {
     ];
     this.scene.add(this.playerMeshes[0], this.playerMeshes[1]);
 
-    const byChar = new Map<CharacterId, number[]>();
-    ARCADE_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(createFoodBodyGeometry(cid), this.foodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      ARCADE_NPCS.map((n) => n.characterId),
+      this.foodMat,
+      createFoodBodyGeometry,
+    );
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.playerCharIds[0] === cid) this.playerMeshes[0].geometry = geo;
       if (this.playerCharIds[1] === cid) this.playerMeshes[1].geometry = geo;
     });
 
-    const limbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.sharedLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8), limbMat, TOTAL_CHARS * 8);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), limbMat, TOTAL_CHARS * 4);
-    this.sharedExtremities.frustumCulled = false;
-    this.sharedEyes = new THREE.InstancedMesh(
-      createSharedEyeballGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
-      TOTAL_CHARS * 2,
-    );
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExtremities, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { geometries: createPartGeometries(8, 8, 6) });
 
     // Mallets & Puck (Blender GLBs)
     this.malletMats = [
@@ -315,28 +299,7 @@ export class AirHockeyScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private writeShared(slot: number, pose: CharacterFrameOutput): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.sharedLimbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.sharedExtremities.setMatrixAt(eb + i, this.tmpMat);
-    }
-    const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.sharedEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: AirHockeySnapshot, dt: number): void {
@@ -378,7 +341,7 @@ export class AirHockeyScene {
       this.playerMeshes[idx]!.position.copy(pose.bodyPos);
       this.playerMeshes[idx]!.quaternion.copy(pose.bodyQuat);
       this.playerMeshes[idx]!.scale.copy(pose.bodyScale);
-      this.writeShared(idx, pose);
+      this.parts.write(idx, pose);
     }
 
     // Puck & trail
@@ -400,87 +363,27 @@ export class AirHockeyScene {
     const excited = this.cheerTimer > 0 || snap.phase === 'game_over';
     ARCADE_NPCS.forEach((n, idx) => {
       const pose = this.npcPoses[idx]!;
-      this.poseSolver.solve(
-        {
-          characterId: n.characterId,
-          rootX: n.x,
-          rootY: n.y,
-          rootZ: n.z,
-          baseYaw: n.yaw,
-          reaction: excited ? 'seated_cheer' : 'seated_idle',
-          reactionTime: this.clock,
-          clock: this.clock,
-          swingProgress: 0,
-          seedOffset: n.seed,
-        },
-        pose,
-      );
-      this.writeShared(2 + idx, pose);
+      this.poseSolver.solve(npcPose(n, excited ? 'seated_cheer' : 'seated_idle', this.clock), pose);
+      this.parts.write(2 + idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExtremities.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.parts.commit();
 
     // Sparks
     if (this.sparksActive) {
-      let alive = false;
-      for (let i = 0; i < SPARK_COUNT; i++) {
-        const s = this.sparks[i]!;
-        if (s.life > 0) {
-          alive = true;
-          s.life -= dt;
-          s.vy -= 5.2 * dt;
-          s.x += s.vx * dt;
-          s.y = Math.max(ty + 0.02, s.y + s.vy * dt);
-          s.z += s.vz * dt;
-          this.sparkPositions[i * 3] = s.x;
-          this.sparkPositions[i * 3 + 1] = s.y;
-          this.sparkPositions[i * 3 + 2] = s.z;
-        } else {
-          this.sparkPositions[i * 3 + 1] = -10;
-        }
-      }
-      this.sparksPoints.geometry.attributes['position']!.needsUpdate = true;
-      if (!alive) {
-        this.sparksActive = false;
-        this.sparksPoints.visible = false;
-      }
+      this.sparksActive = stepBurst(this.sparksPoints, this.sparks, dt, 5.2, { floor: ty + 0.02 });
     }
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.scoreBoardMesh.geometry.dispose();
-    (this.scoreBoardMesh.material as THREE.Material).dispose();
-    this.scoreTex.dispose();
   }
 }

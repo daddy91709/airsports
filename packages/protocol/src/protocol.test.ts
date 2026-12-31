@@ -7,6 +7,7 @@ import {
   SequenceGuard,
   generateRoomCode,
   getMinigameById,
+  isControllerCtrlMessage,
   isCtrlMessage,
   isImuAimPoseMessage,
   isPointerPoseMessage,
@@ -88,6 +89,34 @@ describe('@airsports/protocol', () => {
       }),
     ).toBe(true);
     expect(isPointerPoseMessage({ type: 'POINTER_POSE', x: 'bad' })).toBe(false);
+  });
+
+  it('rejects incomplete or absurd messages from phones', () => {
+    const dart = (release: unknown) => isControllerCtrlMessage({ type: 'DART_RELEASE', release });
+    expect(dart({ aimX: 0, aimY: 0.1, power: 0.7, stability: 1 })).toBe(true);
+    expect(dart(undefined)).toBe(false);
+    expect(dart({ aimX: 0, aimY: 0.1, power: 0.7 })).toBe(false);
+    // NaN becomes null in JSON
+    expect(dart({ aimX: null, aimY: 0.1, power: 0.7, stability: 1 })).toBe(false);
+    expect(dart({ aimX: 0, aimY: 0.1, power: 1e9, stability: 1 })).toBe(false);
+
+    const boxing = (action: unknown) => isControllerCtrlMessage({ type: 'BOXING_ACTION', action });
+    expect(boxing({ kind: 'uppercut' })).toBe(true);
+    expect(boxing({ kind: 'uppercut', power: 'max' })).toBe(false);
+    expect(boxing({ kind: 'kick', power: 1 })).toBe(false);
+
+    expect(isControllerCtrlMessage({ type: 'TENNIS_SELECT_SLOT', slotIndex: 4 })).toBe(false);
+    expect(isControllerCtrlMessage({ type: 'HAPTIC', pattern: 'strike' })).toBe(false);
+    expect(isControllerCtrlMessage({ type: 'toString' })).toBe(false);
+    expect(isControllerCtrlMessage(null)).toBe(false);
+  });
+
+  it('rejects poses with a missing or non-finite value', () => {
+    const pose = { type: 'IMU_AIM_POSE', seq: 1, t: 1, lateralOffset: 0, aimYaw: 0, pitch: 0, roll: 0, swingProgress: 0, spinHint: 0 };
+    expect(isImuAimPoseMessage(pose)).toBe(true);
+    expect(isImuAimPoseMessage({ ...pose, lateralOffset: null })).toBe(false);
+    expect(isImuAimPoseMessage({ ...pose, aimY: NaN })).toBe(false);
+    expect(isPointerPoseMessage({ type: 'POINTER_POSE', seq: 1, x: 0, y: 0 })).toBe(false);
   });
 
   it('exposes multi-page minigame catalog with Bowling playable', () => {

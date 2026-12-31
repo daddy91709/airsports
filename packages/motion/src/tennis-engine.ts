@@ -5,6 +5,7 @@ import {
   clamp,
 } from '@airsports/protocol';
 import { computeTipHeadingRad } from './calibrator.js';
+import { wrapAngle } from './filters.js';
 import { normalizeImuSample } from './normalize.js';
 import type { MotionPlatform, RawImuSample, RotationRateOrder } from './types.js';
 
@@ -22,13 +23,6 @@ export interface TennisMotionOutput {
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const COOLDOWN_MS = 280;
-
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 /**
  * Full-swing Tennis 2v2 motion engine:

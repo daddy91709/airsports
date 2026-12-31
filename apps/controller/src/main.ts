@@ -19,12 +19,9 @@ import {
   type DartReleasePayload,
   type FrisbeeThrowPayload,
   type GolfPuttPayload,
-  type JetSkiActionPayload,
   type PingPongHandedness,
   type PingPongStrokePayload,
-  type RaftingStrokePayload,
   type ShuffleboardSlidePayload,
-  type SumoShovePayload,
   type HostMode,
   type MinigameId,
   type PostGameChoice,
@@ -113,7 +110,7 @@ import {
   saveUserPreferences,
 } from './services/preferences.js';
 import { WakeLockService } from './services/wakelock.js';
-import { ControllerTransport } from './services/transport.js';
+import { ControllerTransport, REPLACED_MESSAGE } from './services/transport.js';
 import { CharacterPreview3D } from './services/characterPreview3d.js';
 
 interface DeviceMotionConstructorWithPermission {
@@ -185,6 +182,7 @@ interface AppState {
   moneyRackIndex: number | null;
   isMoneyBall: boolean;
   callout: string;
+  bracket: boolean;
   errorText: string;
   lateralOffsetM: number;
   aimYaw: number;
@@ -324,7 +322,11 @@ function sendC(msg: Record<string, unknown>): void {
 function sendUi(action: UiActionKind, value?: number): void {
   sendC({ type: 'UI_ACTION', action, ...(value !== undefined ? { value } : {}) });
 }
+// The tab that connected last owns the seat; older ones must not take it back by themselves
+const TAB_KEY = 'airsports_tab';
+const tabId = String(Math.random());
 function connectTransport(): void {
+  try { localStorage.setItem(TAB_KEY, tabId); } catch {}
   transport.connect(state.signalingUrl, state.roomCode, state.playerName, guestId, state.characterId, state.themeColor);
 }
 function sendPoseThrottle(
@@ -427,7 +429,7 @@ function setBracketPad(
   overBig = 'MATCH DONE!',
 ): void {
   const pad = $(padId);
-  const br = state.callout.includes('TOURNAMENT BRACKET');
+  const br = state.bracket;
   const spec = !state.canThrow && state.turnPhase !== 'game_over' && state.turnPhase !== 'resetting';
   if (pad) {
     pad.classList.toggle('active', state.holding);
@@ -505,6 +507,7 @@ const state: AppState = {
   moneyRackIndex: null,
   isMoneyBall: false,
   callout: '',
+  bracket: false,
   errorText: '',
   lateralOffsetM: 0,
   aimYaw: 0,
@@ -661,6 +664,53 @@ function startRoomPolling(): void {
   }, 2500);
 }
 
+// Per tab, so a page reload takes the seat back without asking again
+const ROOM_KEY = 'airsports_room';
+function saveActiveRoom(on: boolean): void {
+  try {
+    if (!on) { sessionStorage.removeItem(ROOM_KEY); return; }
+    const { roomCode, characterId, themeColor } = state;
+    sessionStorage.setItem(ROOM_KEY, JSON.stringify({ roomCode, characterId, themeColor }));
+    const url = new URL(location.href);
+    url.searchParams.set('room', roomCode);
+    history.replaceState(null, '', url);
+  } catch {}
+}
+
+function replacedByOtherTab(): boolean {
+  try { return (localStorage.getItem(TAB_KEY) ?? tabId) !== tabId; } catch { return false; }
+}
+
+function leaveSession(message = ''): void {
+  sessionActive = false;
+  stopAutoReconnect();
+  saveActiveRoom(false);
+  void wakeLock.disable();
+  state.reconnecting = false;
+  state.errorText = message;
+  state.screen = 'join';
+  render();
+}
+
+async function resumeAfterReload(): Promise<void> {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_KEY) ?? 'null') as Partial<AppState> | null;
+    if (!saved || saved.roomCode !== state.roomCode) return;
+    const { characterId, themeColor } = saved;
+    if (isValidCharacterId(characterId)) state.characterId = characterId;
+    if (isValidThemeColorId(themeColor)) state.themeColor = themeColor;
+    render();
+    if (state.inputMode === 'imu') {
+      state.sensorStatus = await requestMotionPermissionsIfNeeded();
+      // iOS may ask for a tap first: leave the filled-in form to the player
+      if (state.sensorStatus === 'denied') return;
+      if (state.sensorStatus === 'unavailable') state.inputMode = 'touch';
+    }
+    void wakeLock.enable();
+    connectTransport();
+  } catch {}
+}
+
 function scheduleAutoReconnect(): void {
   if (!sessionActive || state.screen !== 'play') return;
   if (autoReconnectTimer !== null) return;
@@ -669,6 +719,7 @@ function scheduleAutoReconnect(): void {
   autoReconnectTimer = window.setTimeout(() => {
     autoReconnectTimer = null;
     if (!sessionActive || state.screen !== 'play' || transport.isSocketOpen()) return;
+    if (replacedByOtherTab()) { leaveSession(REPLACED_MESSAGE); return; }
     connectTransport();
   }, delayMs);
 }
@@ -699,6 +750,7 @@ const transport = new ControllerTransport({
     // Never overwrite the user's saved favorite avatar if this room forced a fallback,
     // and never overwrite blank saved name with an auto-generated "Player N".
     applyThemeAccent();
+    saveActiveRoom(true);
 
     state.screen = 'play';
     state.errorText = '';
@@ -723,7 +775,7 @@ const transport = new ControllerTransport({
   },
   onCtrlMessage: (msg: CtrlMessage) => {
     if (msg.type === 'HUB_STATE') {
-      const { mode: prevMode, activeGameId: prevGame, isHost: prevIsHost, myVote: prevMyVote } = state.hub;
+      const { mode: prevMode, activeGameId: prevGame, isHost: prevIsHost } = state.hub;
       if (msg.mode !== 'hub' || prevMode !== 'hub') lastHoveredGameId = null;
       if (msg.hoveredGameId) lastHoveredGameId = msg.hoveredGameId;
       state.hub = {
@@ -770,8 +822,6 @@ const transport = new ControllerTransport({
           if (msg.activeGameId) resetters[msg.activeGameId]?.();
         }
         render();
-      } else if (state.screen === 'play' && prevMyVote !== msg.myVote) {
-        updateDynamicHud();
       } else {
         updateDynamicHud();
       }
@@ -789,6 +839,7 @@ const transport = new ControllerTransport({
       state.moneyRackIndex = msg.moneyRackIndex ?? null;
       state.isMoneyBall = Boolean(msg.isMoneyBall);
       state.callout = msg.lastCallout ?? '';
+      state.bracket = Boolean(msg.bracket);
       if (
         state.hub.activeGameId === 'golf' &&
         msg.phase === 'aiming' &&
@@ -825,14 +876,9 @@ const transport = new ControllerTransport({
       ensureValidSelectedCharacter();
     }
     if (state.screen === 'play' && state.reconnecting) {
-      // Retry quietly while reconnecting unless the room was destroyed
-      if (code === 'INVALID_ROOM') {
-        sessionActive = false;
-        stopAutoReconnect();
-        state.reconnecting = false;
-        state.errorText = message;
-        state.screen = 'join';
-        render();
+      // Retry quietly: after a server restart the TV needs a moment to reopen the room
+      if (code === 'INVALID_ROOM' && autoReconnectAttempt > 12) {
+        leaveSession(message);
         return;
       }
       scheduleAutoReconnect();
@@ -840,11 +886,12 @@ const transport = new ControllerTransport({
     }
     if (state.screen === 'join') {
       transport.disconnect();
+      if (code === 'INVALID_ROOM') saveActiveRoom(false);
     }
     state.errorText = message;
     render();
   },
-  onDisconnect: (reason) => {
+  onDisconnect: (reason, final) => {
     if (sensorWatchdogTimer !== null) {
       clearTimeout(sensorWatchdogTimer);
       sensorWatchdogTimer = null;
@@ -852,13 +899,8 @@ const transport = new ControllerTransport({
     state.holding = false;
     swipeActive = false;
 
-    if (reason === 'Host ended the session' || !sessionActive || state.screen !== 'play') {
-      sessionActive = false;
-      stopAutoReconnect();
-      state.reconnecting = false;
-      state.errorText = reason;
-      state.screen = 'join';
-      render();
+    if (final || !sessionActive || state.screen !== 'play') {
+      leaveSession(reason);
       return;
     }
 
@@ -1361,7 +1403,6 @@ function updateDynamicHud(): void {
   const simpleHud: Partial<Record<MinigameId, [string?, string?, string?]>> = {
     clayshooting: [`R${state.frame || 1}/3`, `${state.roll} shell${state.roll === 1 ? '' : 's'}`, `${state.totalScore}`],
     cornhole: [`R${state.frame || 1}/3`, `${state.roll} bag${state.roll === 1 ? '' : 's'}`, `${state.totalScore}`],
-    dogfight: [undefined, undefined, `${state.totalScore}/3`],
     chefflip: [`${state.frame}`, `x${state.roll}`, `${state.totalScore}`],
     rafting: [`#${state.frame || 1}`, `${state.roll}G`, `${state.totalScore}m`],
     sumo: [`R${state.frame || 1}/3`, `${state.roll}W`, `${state.totalScore} KO`],
@@ -1390,6 +1431,7 @@ function updateDynamicHud(): void {
   }
   if (g === 'tennis') { if (state.turnPhase === 'picking') { updatePointerCursorDom(); return; } setTxt('stat-score', `${state.totalScore}/2`); setTxt('stat-roll', `x${state.frame}`); setTxt('callout-text', state.callout); return; }
   const setStats = (f?: string, r?: string, s?: string) => { if (f) setTxt('stat-frame', f); if (r) setTxt('stat-roll', r); if (s) setTxt('stat-score', s); };
+  if (g === 'dogfight') { setStats(undefined, undefined, `${state.totalScore}/3`); setBracketPad('df-pad', 'HOLD TO FIRE', 'Tilt or drag'); return; }
   if (g === 'airhockey') { setStats(undefined, undefined, `${state.totalScore}/7`); setBracketPad('airhockey-pad', 'MOVE MALLET', 'Drag or tilt'); return; }
   if (g === 'shuffleboard') { setStats(`Rd ${state.frame || 1}/2`, `${state.roll}`, `${state.totalScore}`); setTurnPad('shuffle-pad', 'SLIDE PUCK', 'Drag & lift', undefined, undefined, 'DECK DONE!'); return; }
   if (g === 'pingpong') { setStats(`x${state.frame}`, undefined, `${state.totalScore}/11`); setBracketPad('pingpong-pad', (state.inputMode === 'imu' ? state.holding : state.ppPowerMode) ? 'POWER SWING' : 'MOVE & SWIPE', 'Hold+swing for Spin/Smash'); return; }
@@ -1701,8 +1743,7 @@ function render(): void {
   }
 
   if (g === 'dogfight') {
-    const br = state.callout.includes('BRACKET') && state.hub.isHost;
-    const p = mountSport(root, topbarHtml, [['Balloons', 'stat-score', `${state.totalScore}/3`]], 'df-pad', '✈️', br ? 'START' : 'HOLD TO FIRE', state.inputMode === 'imu' ? 'Tilt • Hold' : 'Drag • Hold', () => dogfightEngine.recenter());
+    const p = mountSport(root, topbarHtml, [['Balloons', 'stat-score', `${state.totalScore}/3`]], 'df-pad', '✈️', 'HOLD TO FIRE', state.inputMode === 'imu' ? 'Tilt • Hold' : 'Drag • Hold', () => dogfightEngine.recenter());
     if (p) {
       let dr = false;
       const sendDf = (e: PointerEvent) => {
@@ -1713,7 +1754,7 @@ function render(): void {
       const stop = () => { if (!dr) return; dr = state.holding = false; sendC({ type: 'DOGFIGHT_FIRE', firing: false }); };
       p.onpointerdown = (e) => {
         e.preventDefault(); haptics.unlock();
-        if (br) { sendUi('START_GAME'); return; }
+        if (state.bracket) { if (state.hub.isHost) sendUi('START_GAME'); return; }
         p.setPointerCapture(e.pointerId); state.holding = dr = true;
         sendC({ type: 'DOGFIGHT_FIRE', firing: true });
         if (state.inputMode === 'touch') sendDf(e);
@@ -1810,7 +1851,7 @@ function render(): void {
     if (p) {
       let dr = false;
       const push = (e: PointerEvent) => { const [x, y] = padNorm(p, e); const o = airhockeyEngine.setManualPosition(x, -y); if (state.canThrow) sendPoseThrottle(20, o.normX, 0, o.normY); };
-      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) { sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); dr = true; if (state.inputMode === 'touch') push(e); };
+      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.bracket && state.hub.isHost) { sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); dr = true; if (state.inputMode === 'touch') push(e); };
       p.onpointermove = (e) => { if (dr && state.inputMode === 'touch') push(e); };
       p.onpointerup = p.onpointercancel = () => { dr = false; };
     }
@@ -1877,7 +1918,7 @@ function render(): void {
       p.onpointerdown = (e) => {
         e.preventDefault(); haptics.unlock();
         if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; }
-        if (state.callout.includes('TOURNAMENT BRACKET')) { if (state.hub.isHost) sendUi('START_GAME'); return; }
+        if (state.bracket) { if (state.hub.isHost) sendUi('START_GAME'); return; }
         p.setPointerCapture(e.pointerId);
         if (state.inputMode === 'imu') { state.holding = true; haptics.trigger('hold'); updateDynamicHud(); return; }
         dn = true; sx = e.clientX; sy = e.clientY; lx = clamp(padNorm(p, e)[0], -0.95, 0.95); sendPose(lx, 0, state.ppPowerMode);
@@ -1913,7 +1954,7 @@ function render(): void {
     }
     if (p) {
       let sx = 0, sy = 0, dn = false;
-      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; } if (state.callout.includes('TOURNAMENT BRACKET')) { if (state.hub.isHost) sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); if (state.inputMode === 'imu') state.holding = true; else { dn = true; sx = e.clientX; sy = e.clientY; } };
+      p.onpointerdown = (e) => { e.preventDefault(); haptics.unlock(); if (state.turnPhase === 'game_over') { sendUi('RESET_GAME'); return; } if (state.bracket) { if (state.hub.isHost) sendUi('START_GAME'); return; } p.setPointerCapture(e.pointerId); if (state.inputMode === 'imu') state.holding = true; else { dn = true; sx = e.clientX; sy = e.clientY; } };
       p.onpointerup = (e) => { if (state.inputMode === 'imu') { state.holding = false; return; } if (!dn) return; dn = false; const dx = e.clientX - sx, dy = sy - e.clientY; haptics.trigger('release'); sendBox({ kind: dy > 28 ? 'uppercut' : dx > 22 ? 'hook_right' : 'jab_left', power: 0.92, source: 'touch', clientTimestampMs: nowMs() }); };
       p.onpointercancel = () => { dn = state.holding = false; };
     }
@@ -1979,7 +2020,7 @@ function render(): void {
       p.onpointerdown = (e) => {
         e.preventDefault(); haptics.unlock();
         if (state.turnPhase === 'game_over') { activeTouchGuardAngle = null; sendUi('RESET_GAME'); return; }
-        if (state.callout.includes('TOURNAMENT BRACKET') && state.hub.isHost) { activeTouchGuardAngle = null; sendUi('START_GAME'); return; }
+        if (state.bracket && state.hub.isHost) { activeTouchGuardAngle = null; sendUi('START_GAME'); return; }
         p.setPointerCapture(e.pointerId);
         if (state.inputMode === 'imu') state.holding = true; else { dn = true; sx = lx = e.clientX; sy = ly = e.clientY; }
         updateDynamicHud();
@@ -2077,7 +2118,7 @@ function render(): void {
 
   bindExitButton();
   onClick('manual-reconn-btn', () => { stopAutoReconnect(); connectTransport(); });
-  onClick('leave-room-btn', () => { sessionActive = false; stopAutoReconnect(); state.reconnecting = false; transport.disconnect(); state.screen = 'join'; render(); });
+  onClick('leave-room-btn', () => { transport.disconnect(); leaveSession(); });
   onClick('nudge-left', () => nudgeLateral(-0.07));
   onClick('nudge-right', () => nudgeLateral(0.07));
   onClick('recal-btn', () => {
@@ -2194,3 +2235,4 @@ function bindExitButton(): void {
 };
 
 render();
+void resumeAfterReload();

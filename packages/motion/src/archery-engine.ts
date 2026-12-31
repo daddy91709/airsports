@@ -1,5 +1,6 @@
 import { type ArcheryReleasePayload, type ControllerPhase, clamp } from '@airsports/protocol';
 import { computeTipHeadingRad } from './calibrator.js';
+import { wrapAngle } from './filters.js';
 import type { RawImuSample } from './types.js';
 
 export interface ArcheryMotionOutput {
@@ -19,13 +20,6 @@ const AIM_RANGE_M = 0.72;
 const FULL_DRAW_MS = 1050;
 const FATIGUE_START_MS = 2400;
 const MIN_DRAW_RELEASE = 0.25;
-
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 /**
  * Hold-to-Draw motion engine for Olympic Archery.

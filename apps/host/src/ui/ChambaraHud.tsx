@@ -1,130 +1,21 @@
-import type { ChambaraBracketMatch, ChambaraSnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { isBracketPhase } from '@airsports/game-core';
+import { getCharacterById, getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import type { SportHudProps } from './hudState.js';
+import { DuelResult, HudControls } from './hudKit.js';
+import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
 
-interface ChambaraHudProps {
-  snapshot: ChambaraSnapshot;
-  roomCode: string;
-  connectedPlayers: PlayerSummary[];
-  leaderPlayerId: string | null;
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-  onAdvanceBracket?: () => void;
-}
-
-function BracketMatchCard(props: {
-  match: ChambaraBracketMatch;
-  isCurrent: boolean;
-  leaderPlayerId: string | null;
-}) {
-  const { match, isCurrent, leaderPlayerId } = props;
-  const row = (
-    slot: ChambaraBracketMatch['p1'],
-    score: number,
-    isWinner: boolean,
-    fallback: string,
-  ) => {
-    const ch = slot ? getCharacterById(slot.characterId) : null;
-    const tc = slot ? getThemeColorById(slot.themeColor) : null;
-    return (
-      <div
-        class={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border ${
-          isWinner
-            ? 'bg-amber-400/20 border-amber-300/70 text-white'
-            : 'bg-slate-900/75 border-white/10 text-slate-200'
-        }`}
-      >
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-lg leading-none">{ch ? ch.emoji : '❔'}</span>
-          <span
-            class="text-xs font-black truncate"
-            style={tc ? { color: tc.hex } : undefined}
-          >
-            {slot && leaderPlayerId === slot.playerId ? '👑 ' : ''}
-            {slot ? slot.name : fallback}
-          </span>
-        </div>
-        <span class="font-mono text-xs font-black text-amber-300">
-          {match.isBye && !slot ? 'BYE' : match.status === 'done' ? score : ''}
-        </span>
-      </div>
-    );
-  };
-
-  return (
-    <div
-      class={`rounded-2xl p-3 bg-slate-950/90 border-2 shadow-xl transition-all ${
-        isCurrent
-          ? 'border-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.45)] scale-[1.03]'
-          : match.status === 'done'
-            ? 'border-emerald-400/50'
-            : 'border-white/15'
-      }`}
-    >
-      <div class="flex items-center justify-between mb-2">
-        <span class="text-[10px] font-black uppercase tracking-widest text-amber-300">
-          {match.label}
-        </span>
-        <span
-          class={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
-            isCurrent
-              ? 'bg-amber-400 text-slate-950'
-              : match.status === 'done'
-                ? 'bg-emerald-500/25 text-emerald-300'
-                : 'bg-slate-800 text-slate-400'
-          }`}
-        >
-          {match.isBye ? 'BYE' : isCurrent ? 'UP NEXT' : match.status === 'done' ? 'FINAL' : 'BO3'}
-        </span>
-      </div>
-      <div class="flex flex-col gap-1.5">
-        {row(match.p1, match.p1Score, Boolean(match.p1 && match.winnerId === match.p1.playerId), 'TBD')}
-        {row(
-          match.p2,
-          match.p2Score,
-          Boolean(match.p2 && match.winnerId === match.p2.playerId),
-          match.isBye ? 'BYE (Advances)' : 'TBD',
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function ChambaraHud(props: ChambaraHudProps) {
-  const {
-    snapshot,
-    roomCode,
-    connectedPlayers,
-    leaderPlayerId,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-    onAdvanceBracket,
-  } = props;
+export function ChambaraHud(props: SportHudProps<'chambara'>) {
+  const { snapshot, leaderPlayerId } = props;
 
   const [f0, f1] = snapshot.fighters;
   const c0 = getCharacterById(f0.characterId);
   const c1 = getCharacterById(f1.characterId);
   const t0 = getThemeColorById(f0.themeColor);
   const t1 = getThemeColorById(f1.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const winner = snapshot.fighters.find((f) => f.playerId === snapshot.winnerPlayerId) ?? f0;
 
-  const isBracketOverlay =
-    Boolean(snapshot.tournament) &&
-    (snapshot.phase === 'bracket_intro' || snapshot.phase === 'bracket_between');
+  const isBracketOverlay = isBracketPhase(snapshot.phase);
   const isSplitScreen =
     !isBracketOverlay &&
     !(Boolean(snapshot.tournament) && snapshot.isGameFinished) &&
@@ -136,14 +27,6 @@ export function ChambaraHud(props: ChambaraHudProps) {
     const distToEdge = isLeft ? activeR + x : activeR - x;
     return Math.max(0, Math.min(100, Math.round((distToEdge / (activeR * 1.4)) * 100)));
   };
-
-  const tState = snapshot.tournament;
-  const championSlot =
-    tState?.championId
-      ? tState.matches[2].p1?.playerId === tState.championId
-        ? tState.matches[2].p1
-        : tState.matches[2].p2
-      : null;
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
@@ -163,22 +46,7 @@ export function ChambaraHud(props: ChambaraHudProps) {
             )}
           </div>
 
-          <div class="flex items-center gap-2 pointer-events-auto">
-            {showTelemetry && (
-              <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-amber-300 font-mono text-[11px]">
-                {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-              </span>
-            )}
-            <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-              Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-            </button>
-            <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-              {muted ? 'Audio: OFF' : 'Audio: ON'}
-            </button>
-            <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-              Reset
-            </button>
-          </div>
+          <HudControls hud={props} accent="amber" />
         </div>
 
         {/* VS Duel Bar (hidden behind full bracket screen) */}
@@ -271,87 +139,14 @@ export function ChambaraHud(props: ChambaraHudProps) {
       </div>
 
       {/* Tournament Single-Elimination Bracket Screen (Before & After Every Match + Final!) */}
-      {tState && (isBracketOverlay || snapshot.isGameFinished) && (
-        <div class="relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl bg-slate-950/90 border-2 border-amber-300/80 rounded-3xl p-6 shadow-2xl">
-          <div class="text-center mb-4">
-            <div class="text-[11px] font-black tracking-[0.22em] text-amber-300 uppercase">
-              {snapshot.isGameFinished
-                ? '🏆 TOURNAMENT COMPLETE'
-                : snapshot.phase === 'bracket_intro'
-                  ? '⚔️ SINGLE-ELIMINATION BRACKET • BEST OF 3'
-                  : '⚔️ UPDATED TOURNAMENT BRACKET'}
-            </div>
-            <h2 class="text-2xl sm:text-3xl font-black text-white mt-0.5">
-              {snapshot.isGameFinished && championSlot
-                ? `${getCharacterById(championSlot.characterId).emoji} ${championSlot.name} is Champion!`
-                : `Next: ${f0.name} vs ${f1.name}`}
-            </h2>
-          </div>
-
-          <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
-            <div class="flex flex-col gap-3">
-              <BracketMatchCard
-                match={tState.matches[0]}
-                isCurrent={!snapshot.isGameFinished && tState.currentMatchIndex === 0}
-                leaderPlayerId={leaderPlayerId}
-              />
-              <BracketMatchCard
-                match={tState.matches[1]}
-                isCurrent={!snapshot.isGameFinished && tState.currentMatchIndex === 1}
-                leaderPlayerId={leaderPlayerId}
-              />
-            </div>
-
-            {/* Connecting bracket lines */}
-            <div class="w-8 h-32 border-y-2 border-r-2 border-amber-300/60 rounded-r-xl" />
-
-            <div class="flex flex-col gap-3">
-              <BracketMatchCard
-                match={tState.matches[2]}
-                isCurrent={!snapshot.isGameFinished && tState.currentMatchIndex === 2}
-                leaderPlayerId={leaderPlayerId}
-              />
-              {snapshot.isGameFinished && championSlot && (
-                <div class="rounded-2xl p-3 bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-amber-500/25 border border-amber-300 text-center">
-                  <div class="text-[10px] font-black uppercase tracking-widest text-amber-200">
-                    Sunset Pagoda Champion
-                  </div>
-                  <div class="text-lg font-black text-white">
-                    👑 {getCharacterById(championSlot.characterId).emoji} {championSlot.name}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div class="mt-5 flex items-center justify-center gap-3">
-            {snapshot.isGameFinished ? (
-              <>
-                <button onClick={onResetGame} class="px-5 py-2.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-black text-sm cursor-pointer">
-                  New Tournament
-                </button>
-                <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-                  Main Menu
-                </button>
-              </>
-            ) : (
-              <>
-                <span class="text-xs font-bold text-slate-300">
-                  Starting in {Math.max(1, Math.ceil(tState.autoAdvanceSec))}s...
-                </span>
-                {onAdvanceBracket && (
-                  <button
-                    onClick={onAdvanceBracket}
-                    class="px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow cursor-pointer"
-                  >
-                    Start Match Now →
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      <TournamentBracketOverlay
+        hud={props}
+        snapshot={snapshot}
+        subtitle="⚔️ SINGLE-ELIMINATION BRACKET • BEST OF 3"
+        championLabel="Sunset Pagoda Champion"
+        nextMatchLabel={`${f0.name} vs ${f1.name}`}
+        accent="rose"
+      />
 
       {/* Center Action Callout (non-bracket play) */}
       {!isBracketOverlay && snapshot.lastCallout && !snapshot.isGameFinished && (
@@ -366,25 +161,15 @@ export function ChambaraHud(props: ChambaraHudProps) {
       )}
 
       {/* Standard 1P/2P Victory Podium (no tournament) */}
-      {!tState && snapshot.isGameFinished && (
-        <div class="relative z-20 self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
-          <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">
-            Sunset Pagoda Swordmaster
-          </div>
-          <div class="text-5xl mt-2">{getCharacterById(winner.characterId).emoji}</div>
-          <h2 class="text-3xl font-black text-white mt-1">🏆 {winner.name}</h2>
-          <p class="text-xs font-bold text-slate-300 mt-1">
-            {f0.name} {f0.roundsWon} – {f1.roundsWon} {f1.name}
-          </p>
-          <div class="mt-5 flex gap-3 justify-center">
-            <button onClick={onResetGame} class="px-5 py-2.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-black text-sm cursor-pointer">
-              Rematch
-            </button>
-            <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-              Main Menu
-            </button>
-          </div>
-        </div>
+      {!snapshot.tournament && snapshot.isGameFinished && (
+        <DuelResult
+          hud={props}
+          accent="amber"
+          buttonAccent="rose"
+          title="Sunset Pagoda Swordmaster"
+          winners={[winner]}
+          detail={`${f0.name} ${f0.roundsWon} – ${f1.roundsWon} ${f1.name}`}
+        />
       )}
 
       <div />

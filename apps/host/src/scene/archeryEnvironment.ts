@@ -1,58 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { box, cyl, mergeParts, sphere } from './geometryKit.js';
 
 export interface ArcheryEnvBuild {
   staticMesh: THREE.Mesh;
   bannerGroup: THREE.Group;
   signageMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function colored(
-  raw: THREE.BufferGeometry,
-  hex: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  m.compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(1, 1, 1),
-  );
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hex);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z, rx, ry, rz);
-}
-
-function cyl(rt: number, rb: number, h: number, segs: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.CylinderGeometry(rt, rb, h, segs), col, x, y, z, rx, ry, rz);
-}
-
-function sphere(r: number, col: string, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) {
-  const raw = new THREE.SphereGeometry(r, 12, 8);
-  raw.scale(sx, sy, sz);
-  return colored(raw, col, x, y, z);
 }
 
 function createFestivalBannerTexture(): THREE.CanvasTexture {
@@ -161,9 +114,7 @@ export function buildArcheryEnvironment(): ArcheryEnvBuild {
     parts.push(cyl(0.06, 0.08, 4.2, 8, '#475569', sx * 0.95, 2.1, -16));
   }
 
-  const staticGeo = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  if (!staticGeo) throw new Error('Failed to merge archery environment');
+  const staticGeo = mergeParts(parts);
   const staticMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.72,

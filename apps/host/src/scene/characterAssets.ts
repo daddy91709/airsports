@@ -15,7 +15,7 @@ export function resolvePublicAssetUrl(url: string): string {
 }
 
 /**
- * Shared singleton cache of all 8 smooth Blender `.glb` food character body geometries
+ * Shared singleton cache of all 12 smooth Blender `.glb` food character body geometries
  * so switching between Bowling, Darts, and Mini Golf is instant with zero duplicate fetches.
  */
 export class CharacterAssetCache {
@@ -141,4 +141,20 @@ export async function loadSingleGlbGeometry(url: string): Promise<THREE.BufferGe
   } catch {
     return null;
   }
+}
+
+/** Swaps the placeholder shape of `meshes` for the GLB one; without the file they keep it. */
+export async function replaceGeometryWithGlb(
+  url: string,
+  meshes: readonly THREE.Mesh[],
+  prepare?: (geometry: THREE.BufferGeometry) => void,
+): Promise<void> {
+  const loaded = await loadSingleGlbGeometry(url);
+  if (!loaded) return;
+  prepare?.(loaded);
+  for (const mesh of meshes) {
+    mesh.geometry.dispose();
+    mesh.geometry = loaded.clone();
+  }
+  loaded.dispose();
 }

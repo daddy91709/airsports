@@ -38,7 +38,8 @@ export class EmaVec3 {
   }
 }
 
-function wrapAngle(rad: number): number {
+/** Same angle in [-PI, PI]. */
+export function wrapAngle(rad: number): number {
   let a = rad;
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;

@@ -1,17 +1,23 @@
 import * as THREE from 'three';
 import { TENNIS_CONSTANTS, type TennisSnapshot } from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
   createFoodBodyGeometry,
-  createSharedEyeballGeometry,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
 import { buildTennisEnvironment } from './tennisEnvironment.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  createPartGeometries,
+  npcPose,
+  resizeCamera,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface StandNpcSpec {
   characterId: CharacterId;
@@ -40,7 +46,7 @@ const TRAIL_SAMPLES = 16;
  * - Classic wide doubles broadcast camera during match play showing all 4 food players & rackets.
  */
 export class TennisScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildTennisEnvironment>;
 
@@ -53,10 +59,8 @@ export class TennisScene {
     'onigiri',
   ];
   private racketMeshes: [THREE.Mesh, THREE.Mesh, THREE.Mesh, THREE.Mesh];
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private sharedLimbs: THREE.InstancedMesh;
-  private sharedExtremities: THREE.InstancedMesh;
-  private sharedEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private parts: CharacterParts;
 
   private ballMesh: THREE.Mesh;
   private ballTrail: THREE.Line;
@@ -81,20 +85,16 @@ export class TennisScene {
   private camTargetLook = new THREE.Vector3(0, 0, 0);
   private camCurrentLook = new THREE.Vector3(0, 0, 0);
 
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
-  private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpProj = new THREE.Vector3();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.playerPoses = [
       this.poseSolver.createOutput(),
       this.poseSolver.createOutput(),
@@ -130,36 +130,19 @@ export class TennisScene {
     ];
     this.scene.add(...this.playerMeshes);
 
-    const byChar = new Map<CharacterId, number[]>();
-    STAND_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(createFoodBodyGeometry(cid), this.foodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      STAND_NPCS.map((n) => n.characterId),
+      this.foodMat,
+      createFoodBodyGeometry,
+    );
     this.unsubChars = charCache.subscribe((cid, geo) => {
       for (let i = 0; i < 4; i++) {
         if (this.playerCharIds[i] === cid) this.playerMeshes[i]!.geometry = geo;
       }
     });
 
-    const limbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.sharedLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8), limbMat, TOTAL_CHARS * 8);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), limbMat, TOTAL_CHARS * 4);
-    this.sharedExtremities.frustumCulled = false;
-    this.sharedEyes = new THREE.InstancedMesh(
-      createSharedEyeballGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
-      TOTAL_CHARS * 2,
-    );
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExtremities, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { geometries: createPartGeometries(8, 8, 6) });
 
     // 4 Blender Tennis Rackets
     const rMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.18 });
@@ -238,28 +221,7 @@ export class TennisScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private writeShared(slot: number, pose: CharacterFrameOutput): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.sharedLimbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.sharedExtremities.setMatrixAt(eb + i, this.tmpMat);
-    }
-    const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.sharedEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: TennisSnapshot, dt: number): void {
@@ -303,7 +265,7 @@ export class TennisScene {
       this.playerMeshes[i]!.position.copy(pose.bodyPos);
       this.playerMeshes[i]!.quaternion.copy(pose.bodyQuat);
       this.playerMeshes[i]!.scale.copy(pose.bodyScale);
-      this.writeShared(i, pose);
+      this.parts.write(i, pose);
 
       // Attach racket cleanly to right hand!
       const rk = this.racketMeshes[i]!;
@@ -339,34 +301,11 @@ export class TennisScene {
     const excited = this.cheerTimer > 0 || snap.phase === 'game_over';
     STAND_NPCS.forEach((n, idx) => {
       const pose = this.npcPoses[idx]!;
-      this.poseSolver.solve(
-        {
-          characterId: n.characterId,
-          rootX: n.x,
-          rootY: n.y,
-          rootZ: n.z,
-          baseYaw: n.yaw,
-          reaction: excited ? 'seated_cheer' : 'seated_idle',
-          reactionTime: this.clock,
-          clock: this.clock,
-          swingProgress: 0,
-          seedOffset: n.seed,
-        },
-        pose,
-      );
-      this.writeShared(4 + idx, pose);
+      this.poseSolver.solve(npcPose(n, excited ? 'seated_cheer' : 'seated_idle', this.clock), pose);
+      this.parts.write(4 + idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExtremities.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.parts.commit();
 
     // Single shared camera: overhead top-down for `pick_slots`, wide broadcast during play!
     if (snap.phase === 'pick_slots') {
@@ -382,24 +321,11 @@ export class TennisScene {
     this.camera.lookAt(this.camCurrentLook);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {

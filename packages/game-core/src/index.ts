@@ -1,4 +1,6 @@
 export * from './sport-module.js';
+export * from './random.js';
+export * from './roster.js';
 export * from './tournament.js';
 export * from './constants.js';
 export * from './scoring.js';

@@ -4,6 +4,12 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export const ARCHERY_CONSTANTS = {
@@ -185,12 +191,7 @@ export function computeArrowLanding(
   };
 }
 
-export interface ArcheryPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type ArcheryPlayerConfig = SportPlayerConfig;
 
 export interface ArcheryConfig {
   players: ArcheryPlayerConfig[];
@@ -260,9 +261,6 @@ export type ArcheryEvent =
   | { type: 'ARROW_HIT'; playerId: string; hit: ArcheryArrowHit; callout: string }
   | { type: 'GAME_OVER'; winnerPlayerId: string; players: ArcheryPlayerSnapshot[] };
 
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-
 export class ArcherySportModule
   implements SportModule<ArcheryConfig, ArcheryInput, ArcherySnapshot, ArcheryEvent>
 {
@@ -302,14 +300,9 @@ export class ArcherySportModule
   }
 
   public reset(config?: ArcheryConfig): void {
-    const list: ArcheryPlayerConfig[] = config?.players?.length
-      ? config.players
-      : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    this.players = list.slice(0, 4).map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-      themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+    const roster = buildRoster(config?.players, { max: 4 });
+    this.players = roster.map((p) => ({
+      ...p,
       rounds: [],
       currentTurnScore: 0,
       totalScore: 0,
@@ -331,15 +324,8 @@ export class ArcherySportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<ArcheryPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   private getRoundCond(): ArcheryRoundCondition {

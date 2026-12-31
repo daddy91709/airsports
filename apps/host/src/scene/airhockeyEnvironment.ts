@@ -1,48 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AIRHOCKEY_CONSTANTS } from '@airsports/game-core';
+import { box, colored, mergeParts } from './geometryKit.js';
 
 export interface AirHockeyEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function colored(
-  raw: THREE.BufferGeometry,
-  hex: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  m.compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(1, 1, 1),
-  );
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hex);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number) {
-  return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z);
 }
 
 /**
@@ -139,11 +102,8 @@ export function buildAirHockeyEnvironment(): AirHockeyEnvBuild {
     emissive.push(box(gw * 2, 0.06, 0.04, goalCol, 0, ty + 0.02, endSign * (hl + railW + 0.02)));
   }
 
-  const staticGeo = mergeGeometries(parts, false);
-  const emissiveGeo = mergeGeometries(emissive, false);
-  for (const p of parts) p.dispose();
-  for (const e of emissive) e.dispose();
-  if (!staticGeo || !emissiveGeo) throw new Error('Failed to merge airhockey environment');
+  const staticGeo = mergeParts(parts);
+  const emissiveGeo = mergeParts(emissive);
 
   return {
     staticMesh: new THREE.Mesh(

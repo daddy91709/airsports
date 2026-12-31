@@ -1,92 +1,10 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { addBox, addCone, addCyl, addSphere, mergeParts } from './geometryKit.js';
 
 export interface CornholeEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   disposables: Array<{ dispose(): void }>;
-}
-
-function colorize(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  const c = new THREE.Color(hex);
-  const count = g.attributes['position']!.count;
-  const arr = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.deleteAttribute('uv');
-  return g;
-}
-
-function addBox(
-  list: THREE.BufferGeometry[],
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-  ry = 0,
-  rx = 0,
-): void {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (rx) g.rotateX(rx);
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCyl(
-  list: THREE.BufferGeometry[],
-  rt: number,
-  rb: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.CylinderGeometry(rt, rb, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCone(
-  list: THREE.BufferGeometry[],
-  r: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.ConeGeometry(r, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addSphere(
-  list: THREE.BufferGeometry[],
-  r: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.SphereGeometry(r, 8, 6);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
 }
 
 /**
@@ -126,7 +44,7 @@ export function buildCornholeEnvironment(): CornholeEnvBuild {
   for (const px of poleXs) {
     for (const pz of poleZs) {
       addCyl(solid, 0.06, 0.08, 3.8, 8, px, 1.9, pz, '#1f2937');
-      addSphere(glow, 0.11, px, 3.82, pz, '#fde047');
+      addSphere(glow, 0.11, 1, 1, 1, px, 3.82, pz, '#fde047');
     }
   }
   for (const pz of poleZs) {
@@ -134,7 +52,7 @@ export function buildCornholeEnvironment(): CornholeEnvBuild {
       const t = i / 8;
       const bx = -4.6 + t * 9.2;
       const sag = Math.sin(t * Math.PI) * 0.42;
-      addSphere(glow, 0.095, bx, 3.72 - sag, pz, i % 2 === 0 ? '#fef08a' : '#fbbf24');
+      addSphere(glow, 0.095, 1, 1, 1, bx, 3.72 - sag, pz, i % 2 === 0 ? '#fef08a' : '#fbbf24');
     }
     addBox(solid, 9.2, 0.025, 0.025, 0, 3.55, pz, '#111827');
   }
@@ -171,10 +89,8 @@ export function buildCornholeEnvironment(): CornholeEnvBuild {
   addBox(glow, 1.1, 1.2, 0.1, -8.2, 2.3, -17.85, '#fde047');
   addBox(glow, 1.1, 1.2, 0.1, -4.8, 2.3, -17.85, '#fde047');
 
-  const staticGeo = mergeGeometries(solid, false)!;
-  const emissiveGeo = mergeGeometries(glow, false)!;
-  for (const g of solid) g.dispose();
-  for (const g of glow) g.dispose();
+  const staticGeo = mergeParts(solid);
+  const emissiveGeo = mergeParts(glow);
 
   const staticMat = new THREE.MeshStandardMaterial({
     vertexColors: true,

@@ -1,21 +1,23 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { type JetSkiSnapshot, jetskiWaveHeight } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
-import {
-  type CharacterFrameOutput,
-  CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-} from './characters.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
+import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import {
   type JetSkiEnvBuild,
   buildJetSkiEnvironment,
   createJetSkiRampGeometry,
 } from './jetskiEnvironment.js';
+import {
+  CharacterParts,
+  RenderStats,
+  createCrown,
+  createPartGeometries,
+  resizeCamera,
+  scalePose,
+  stepDrift,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface SkiVisual {
   root: THREE.Group;
@@ -32,7 +34,7 @@ interface SkiVisual {
  * / dynamic pack chase cam (2–4P), and ocean spray particles!
  */
 export class JetSkiScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: JetSkiEnvBuild;
   private readonly unsubChars: () => void;
@@ -42,9 +44,7 @@ export class JetSkiScene {
   private readonly buoysInst: THREE.InstancedMesh;
   private readonly rampsInst: THREE.InstancedMesh;
   private readonly crownMesh: THREE.Mesh;
-  private readonly sharedLimbs: THREE.InstancedMesh;
-  private readonly sharedExt: THREE.InstancedMesh;
-  private readonly sharedEyes: THREE.InstancedMesh;
+  private parts: CharacterParts;
   private readonly sprayPts: THREE.Points;
   private readonly pPos: Float32Array;
   private readonly pVel: Array<{ x: number; y: number; z: number; life: number }> = [];
@@ -59,20 +59,16 @@ export class JetSkiScene {
   private readonly tmpColor = new THREE.Color();
 
   private leaderPlayerId: string | null = null;
-  private disposed = false;
   private camInitialized = false;
   private clock = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private currentFps = 60;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
+  private readonly stats: RenderStats;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#38bdf8');
     this.scene.fog = new THREE.Fog('#7dd3fc', 85, 260);
 
@@ -137,26 +133,13 @@ export class JetSkiScene {
     }
     fbSkiGeo.dispose();
 
-    const crownGeo = createGoldenCrownGeometry();
-    this.crownMesh = new THREE.Mesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.6 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.6 });
 
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
-    const extGeo = new THREE.SphereGeometry(1, 7, 6);
-    const eyeGeo = createSharedEyeballGeometry();
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.6 });
-    const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16 });
-    this.sharedLimbs = new THREE.InstancedMesh(limbGeo, darkMat, 4 * 8);
-    this.sharedExt = new THREE.InstancedMesh(extGeo, darkMat, 4 * 4);
-    this.sharedEyes = new THREE.InstancedMesh(eyeGeo, eyeMat, 4 * 2);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExt.frustumCulled = false;
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExt, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, 4, {
+      geometries: createPartGeometries(7, 7, 6),
+      limb: { roughness: 0.6 },
+      eye: { roughness: 0.16 },
+    });
     this.poses = [0, 1, 2, 3].map(() => this.poseSolver.createOutput());
 
     this.pPos = new Float32Array(56 * 3);
@@ -175,24 +158,8 @@ export class JetSkiScene {
       }
     });
 
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/jetski.glb'), (gltf) => {
-      if (this.disposed) return;
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((o) => {
-        if (!found && o instanceof THREE.Mesh && o.geometry) found = o.geometry.clone();
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        // Bow is -Z in GLB; riders travel +Z -> rotateY(PI)
-        g.rotateY(Math.PI);
-        for (const s of this.skis) {
-          s.hull.geometry.dispose();
-          s.hull.geometry = g.clone();
-        }
-        g.dispose();
-      }
-    });
+    // Bow is -Z in GLB; riders travel +Z -> rotateY(PI)
+    void replaceGeometryWithGlb('/assets/jetski.glb', this.skis.map((s) => s.hull), (g) => g.rotateY(Math.PI));
   }
 
   public setLeaderPlayerId(playerId: string | null): void {
@@ -219,8 +186,7 @@ export class JetSkiScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: JetSkiSnapshot, dt: number): void {
@@ -315,28 +281,9 @@ export class JetSkiScene {
         pose,
       );
 
-      const scale = 1.06;
-      this.tmpScale.copy(pose.bodyScale).multiplyScalar(scale);
-      this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, this.tmpScale);
-      sv.charMesh.matrix.copy(this.tmpMat);
-
-      for (let k = 0; k < 8; k++) {
-        const seg = pose.segments[k]!;
-        composeLimbSegmentMatrix(seg.start, seg.end, seg.radius * scale, this.tmpMat);
-        this.sharedLimbs.setMatrixAt(i * 8 + k, this.tmpMat);
-      }
-      for (let k = 0; k < 4; k++) {
-        const ex = pose.extremities[k]!;
-        this.tmpScale.copy(ex.scale).multiplyScalar(scale);
-        this.tmpMat.compose(ex.pos, pose.bodyQuat, this.tmpScale);
-        this.sharedExt.setMatrixAt(i * 4 + k, this.tmpMat);
-      }
-      this.tmpScale.copy(pose.leftEyeScale).multiplyScalar(scale);
-      this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2, this.tmpMat);
-      this.tmpScale.copy(pose.rightEyeScale).multiplyScalar(scale);
-      this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2 + 1, this.tmpMat);
+      scalePose(pose, 1.06);
+      sv.charMesh.matrix.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
+      this.parts.write(i, pose);
 
       if (r.playerId === this.leaderPlayerId) {
         this.crownMesh.visible = true;
@@ -344,9 +291,7 @@ export class JetSkiScene {
         this.crownMesh.rotation.y = this.clock * 1.8;
       }
     }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExt.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.parts.commit();
 
     // Behind-the-back hero chase cam (1P) or elevated dynamic pack chase cam (2–4P)
     const focus = humans.length > 0 ? humans : [snap.riders[0]!];
@@ -379,66 +324,18 @@ export class JetSkiScene {
     }
     this.camera.lookAt(this.tmpPosB);
 
-    if (this.sprayPts.visible) {
-      let alive = 0;
-      for (let i = 0; i < this.pVel.length; i++) {
-        const v = this.pVel[i]!;
-        if (v.life <= 0) continue;
-        v.life -= dt;
-        v.y -= 10.5 * dt;
-        this.pPos[i * 3] = (this.pPos[i * 3] ?? 0) + v.x * dt;
-        this.pPos[i * 3 + 1] = Math.max(0, (this.pPos[i * 3 + 1] ?? 0) + v.y * dt);
-        this.pPos[i * 3 + 2] = (this.pPos[i * 3 + 2] ?? 0) + v.z * dt;
-        if (v.life > 0) alive++;
-      }
-      (this.sprayPts.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-      if (alive === 0) this.sprayPts.visible = false;
-    }
+    stepDrift(this.sprayPts, this.pVel, dt, 10.5, 0);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'follow',
-    };
+    return this.stats.telemetry('follow');
   }
 
   public dispose(): void {
-    this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.heroFoodMat.dispose();
-    this.rivalFoodMat.dispose();
-    for (const s of this.skis) {
-      s.hull.geometry.dispose();
-      s.hullMat.dispose();
-    }
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
-    for (const inst of [
-      this.sharedLimbs,
-      this.sharedExt,
-      this.sharedEyes,
-      this.buoysInst,
-      this.rampsInst,
-    ]) {
-      inst.geometry.dispose();
-      (inst.material as THREE.Material).dispose();
-    }
-    this.sprayPts.geometry.dispose();
-    (this.sprayPts.material as THREE.Material).dispose();
   }
 }

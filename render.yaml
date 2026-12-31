@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     branch: main
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     healthCheckPath: /health
     buildCommand: npm ci --include=dev && npm run build -w @airsports/protocol && npm run build -w @airsports/signaling
     startCommand: node apps/signaling/dist/index.js

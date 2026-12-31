@@ -1,5 +1,6 @@
 import { clamp } from '@airsports/protocol';
 import { computeTipHeadingRad } from './calibrator.js';
+import { wrapAngle } from './filters.js';
 
 export interface PointerOutput {
   x: number;
@@ -20,13 +21,6 @@ const EMA_ALPHA = 0.28;
 const DEADBAND = 0.002;
 const HEADING_HALF_RANGE_RAD = 0.44; // ~25 deg left/right spans the full TV screen
 const PITCH_HALF_RANGE_RAD = 0.36;   // ~21 deg up/down spans the full TV screen
-
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 /**
  * Cross-platform pointing hand tracker using OS-fused DeviceOrientationEvent
