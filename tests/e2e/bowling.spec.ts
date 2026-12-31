@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -678,8 +678,6 @@ test('Character uniqueness, theme color selection, and mid-match reconnect on ow
 
   // Also test full page reload reconnect (like reopening Safari/Chrome on phone) on P2's turn!
   await ctrl2Page.reload();
-  await expect(ctrl2Page.locator('.rejoin-banner')).toContainText('P2');
-  await ctrl2Page.click('#connect-touch-btn');
   await ctrl2Page.waitForSelector('#hold-pad');
 
   await ctrl2Page.waitForFunction(
@@ -3395,5 +3393,97 @@ test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch 
   expect(ctrlErrors).toEqual([]);
 
   await c1Ctx.close();
+  await hostContext.close();
+});
+
+test('Sessions: TV and phone reloads resume the party, a second window or tab takes over cleanly', async ({
+  browser,
+}) => {
+  type Debug = {
+    getRoomCode: () => string;
+    getControllerUrl: () => string;
+    getConnectedPlayers: () => Array<{ playerId: string; connected: boolean }>;
+    getHubState: () => { mode: string; leaderboard: Array<{ playerId: string; totalWins: number }> };
+    awardTestWin: (playerId: string) => void;
+    enterHub: () => void;
+    launchGame: (id: string, skipBriefing?: boolean) => void;
+  };
+  type Phone = { getState: () => { screen: string; playerId: string; reconnecting: boolean; hub: { mode: string } } };
+  const tv = <T,>(page: Page, fn: (d: Debug) => T) =>
+    page.evaluate(`(${fn.toString()})(window.__AIRSPORTS_DEBUG__)`) as Promise<T>;
+  const phoneState = (page: Page) =>
+    page.evaluate(() => (window as unknown as Record<string, Phone>)['__AIRSPORTS_CONTROLLER__']!.getState());
+
+  const hostContext = await browser.newContext();
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const hostPage = await hostContext.newPage();
+  const phone = await phoneContext.newPage();
+  const errors: string[] = [];
+  for (const page of [hostPage, phone]) page.on('pageerror', (e) => errors.push(String(e)));
+
+  const sigUrl = `ws://127.0.0.1:${SIGNALING_PORT}`;
+  const ctrlOrigin = `http://127.0.0.1:${CONTROLLER_PORT}`;
+  await hostPage.goto(
+    `http://127.0.0.1:${HOST_PORT}/?debug=1&sig=${encodeURIComponent(sigUrl)}&controller=${encodeURIComponent(ctrlOrigin)}`,
+  );
+  await expect.poll(() => tv(hostPage, (d) => d?.getRoomCode() ?? '')).toHaveLength(4);
+  const roomCode = await tv(hostPage, (d) => d.getRoomCode());
+  await phone.goto(await tv(hostPage, (d) => d.getControllerUrl()));
+  await phone.fill('#name-input', 'Ada');
+  await phone.click('#connect-touch-btn');
+  await expect.poll(async () => (await phoneState(phone)).screen).toBe('play');
+  const { playerId } = await phoneState(phone);
+  await expect.poll(() => tv(hostPage, (d) => d.getConnectedPlayers().length)).toBe(1);
+  await tv(hostPage, (d) => {
+    d.enterHub();
+    d.awardTestWin(d.getConnectedPlayers()[0]!.playerId);
+    d.launchGame('darts', true);
+  });
+
+  const expectPartyOn = async (page: Page) => {
+    await expect
+      .poll(() => tv(page, (d) => d && [d.getRoomCode(), ...d.getConnectedPlayers().map((p) => `${p.playerId}:${p.connected}`)]), {
+        timeout: 15000,
+      })
+      .toEqual([roomCode, `${playerId}:true`]);
+    const hub = await tv(page, (d) => d.getHubState());
+    expect(hub.mode).toBe('hub');
+    expect(hub.leaderboard).toMatchObject([{ playerId, totalWins: 1 }]);
+  };
+
+  // TV reload mid-match: same room, player and wins, straight to the Hub
+  await hostPage.reload();
+  await expect(hostPage.getByText('Match interrupted')).toBeVisible();
+  await expectPartyOn(hostPage);
+  await expect.poll(async () => (await phoneState(phone)).hub.mode, { timeout: 15000 }).toBe('hub');
+
+  // Phone reload: back on the same seat without a tap
+  await phone.reload();
+  await expect.poll(async () => phoneState(phone), { timeout: 15000 }).toMatchObject({ screen: 'play', playerId });
+  await expectPartyOn(hostPage);
+
+  // The QR code scanned twice: the newest tab plays, the older one steps aside
+  const secondTab = await phoneContext.newPage();
+  await secondTab.goto(phone.url());
+  await secondTab.click('#connect-touch-btn');
+  await expect.poll(async () => (await phoneState(phone)).screen, { timeout: 15000 }).toBe('join');
+  await expect(phone.getByText('Playing in another tab')).toBeVisible();
+  await phone.waitForTimeout(4000);
+  expect(await phoneState(secondTab)).toMatchObject({ screen: 'play', playerId, reconnecting: false });
+
+  // TV window duplicated: the new one owns the party, the old one says so and can take it back
+  const popup = hostContext.waitForEvent('page');
+  await hostPage.evaluate(() => void window.open(location.href));
+  const secondTv = await popup;
+  await expectPartyOn(secondTv);
+  await expect(hostPage.getByText('Party open in another window')).toBeVisible();
+  await hostPage.waitForTimeout(3500);
+  await expectPartyOn(secondTv);
+  await hostPage.click('text=Play here instead');
+  await expectPartyOn(hostPage);
+  await expect(secondTv.getByText('Party open in another window')).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await phoneContext.close();
   await hostContext.close();
 });

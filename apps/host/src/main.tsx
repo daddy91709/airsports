@@ -89,6 +89,11 @@ import {
   topScorerIds,
 } from './game/matchLifecycle.js';
 import { HostTransport } from './network/HostTransport.js';
+import {
+  loadPartySession,
+  savePartySession,
+  type PartyWins,
+} from './network/partySession.js';
 import type { BowlingScene, RenderTelemetry } from './scene/BowlingScene.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
 import type { CharacterReaction } from './scene/characters.js';
@@ -362,7 +367,8 @@ async function bootstrap(): Promise<void> {
   const initialMode: HostMode = params.get('autostart') === '1' ? 'game' : 'lobby';
 
   // Persistent per-session party win store (keyed by playerId)
-  const winStore: Record<string, Partial<Record<MinigameId, number>>> = {};
+  const savedParty = loadPartySession();
+  const winStore: PartyWins = savedParty?.wins ?? {};
   let matchWinAwarded = false;
 
   // Live pointer state per player (display* values are smoothed directly on GPU transforms)
@@ -453,6 +459,7 @@ async function bootstrap(): Promise<void> {
     roomCode: '',
     controllerUrl: resolveControllerUrl('', signalingUrl),
     signalingStatus: 'connecting',
+    replacedByOtherWindow: false,
     connectedPlayers: [],
     partyHostId: null,
     qrModalOpen: false,
@@ -2130,6 +2137,19 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let ownsParty = true;
+  const saveParty = () => {
+    const room = transport.getSession();
+    // A window that lost the party must not overwrite it with stale data
+    if (!room || !ownsParty) return;
+    savePartySession({
+      room,
+      wins: winStore,
+      started: hudState.mode !== 'lobby',
+      inMatch: hudState.mode === 'game' && !isActiveGameFinished(),
+    });
+  };
+
   const transport = new HostTransport({
     onRoomCreated: (code) => {
       hudState.roomCode = code;
@@ -2138,6 +2158,10 @@ async function bootstrap(): Promise<void> {
     },
     onPlayersChange: (players: PlayerSummary[]) => {
       hudState.connectedPlayers = players;
+      // A player leaves the list only when the seat was given away, and ids are never reused
+      const isGone = (id: string) => !players.some((p) => p.playerId === id);
+      for (const id of [...pointerMap.keys()].filter(isGone)) pointerMap.delete(id);
+      for (const id of Object.keys(winStore).filter(isGone)) delete winStore[id];
       // Seed pointer slots for newly joined players
       players.forEach((p, idx) => {
         if (!pointerMap.has(p.playerId)) {
@@ -2900,6 +2924,12 @@ async function bootstrap(): Promise<void> {
       hudState.signalingStatus = status;
       hudDirty = true;
     },
+    onReplaced: () => {
+      ownsParty = false;
+      if (hudState.mode !== 'lobby') enterHub();
+      hudState.replacedByOtherWindow = true;
+      hudDirty = true;
+    },
   });
 
   const resetActiveGame = () => {
@@ -2917,7 +2947,25 @@ async function bootstrap(): Promise<void> {
     hudDirty = true;
   };
 
+  if (savedParty) {
+    transport.restoreSession(savedParty.room);
+    if (savedParty.started && initialMode === 'lobby') {
+      enterHub();
+      if (savedParty.inMatch) showHubToast('Match interrupted: pick a game to play again');
+    }
+  }
   transport.connect(signalingUrl);
+  // `pagehide` covers reloads; the interval covers a browser that crashes or is killed
+  window.setInterval(saveParty, 15_000);
+  window.addEventListener('pagehide', () => {
+    saveParty();
+    ownsParty = false;
+    // Closing the links here lets phones notice at once instead of waiting for a timeout
+    transport.dispose();
+  });
+  window.addEventListener('pageshow', (ev) => {
+    if (ev.persisted) window.location.reload();
+  });
 
   const actions = {
     onEnterHub: () => enterHub(),

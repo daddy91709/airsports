@@ -7,6 +7,7 @@ import {
   DEFAULT_SLOT_THEME_COLORS,
   MAX_PLAYERS_PER_ROOM,
   PROTOCOL_VERSION,
+  WS_CLOSE_REPLACED,
   type CharacterId,
   type PlayerSummary,
   type ResumeSeat,
@@ -51,6 +52,8 @@ export interface SignalingServerOptions {
   tls?: { key: Buffer; cert: Buffer } | null;
   /** How long a room survives without its host before it is closed. */
   hostGraceMs?: number;
+  /** Same, when the TV page was closed on purpose: just enough to come back from a page reload. */
+  hostReloadGraceMs?: number;
   /** How long an offline player's seat and character stay reserved when someone else needs them. */
   seatReserveMs?: number;
   /** How long a seat must be offline before it can be reclaimed by name from another browser. */
@@ -110,6 +113,7 @@ export async function createSignalingServer(
   options: SignalingServerOptions = {},
 ): Promise<RunningSignalingServer> {
   const hostGraceMs = options.hostGraceMs ?? 60_000;
+  const hostReloadGraceMs = options.hostReloadGraceMs ?? 20_000;
   const seatReserveMs = options.seatReserveMs ?? 120_000;
   const nameReclaimDelayMs = options.nameReclaimDelayMs ?? 8_000;
   const maxRooms = options.maxRooms ?? 500;
@@ -321,7 +325,8 @@ export async function createSignalingServer(
     }
   };
 
-  const cleanupSocket = (ws: WebSocket, deliberate = true): void => {
+  /** `switched`: the socket stays open but moves to another room. */
+  const cleanupSocket = (ws: WebSocket, why: 'switched' | 'closed' | 'lost'): void => {
     const meta = socketMeta.get(ws);
     if (!meta) return;
     socketMeta.delete(ws);
@@ -331,12 +336,15 @@ export async function createSignalingServer(
 
     if (meta.role === 'host') {
       if (room.hostWs !== ws) return;
-      if (deliberate) {
+      if (why === 'switched') {
         closeRoom(room, 'ended');
         return;
       }
       room.hostWs = null;
-      room.hostGraceTimer = setTimeout(() => closeRoom(room, 'timeout'), hostGraceMs);
+      room.hostGraceTimer =
+        why === 'closed'
+          ? setTimeout(() => closeRoom(room, 'ended'), hostReloadGraceMs)
+          : setTimeout(() => closeRoom(room, 'timeout'), hostGraceMs);
       room.hostGraceTimer.unref();
     } else {
       const seat = room.seats.get(meta.peerId);
@@ -350,7 +358,7 @@ export async function createSignalingServer(
         v: PROTOCOL_VERSION,
         roomCode: room.code,
         playerId: seat.id,
-        reason: deliberate ? 'left' : 'disconnected',
+        reason: why === 'lost' ? 'disconnected' : 'left',
       });
     }
   };
@@ -362,7 +370,7 @@ export async function createSignalingServer(
     const staleWs = room.hostWs;
     if (staleWs && staleWs !== ws) {
       socketMeta.delete(staleWs);
-      staleWs.terminate();
+      staleWs.close(WS_CLOSE_REPLACED);
     }
     if (room.hostGraceTimer) clearTimeout(room.hostGraceTimer);
     room.hostGraceTimer = null;
@@ -411,7 +419,7 @@ export async function createSignalingServer(
 
         switch (parsed.type) {
           case 'CREATE_ROOM': {
-            cleanupSocket(ws);
+            cleanupSocket(ws, 'switched');
             const preferred =
               typeof parsed.preferredCode === 'string' ? parsed.preferredCode : undefined;
             if (preferred && resumeRoom(ws, normalizeRoomCode(preferred), parsed.resumeToken)) return;
@@ -459,7 +467,7 @@ export async function createSignalingServer(
           }
 
           case 'JOIN_ROOM': {
-            cleanupSocket(ws);
+            cleanupSocket(ws, 'switched');
             const rawCode = typeof parsed.roomCode === 'string' ? parsed.roomCode : '';
             const code = normalizeRoomCode(rawCode);
             const room = rooms.get(code);
@@ -533,7 +541,7 @@ export async function createSignalingServer(
                 const oldWs = reclaimSeat.ws;
                 socketMeta.delete(oldWs);
                 try {
-                  oldWs.close();
+                  oldWs.close(WS_CLOSE_REPLACED);
                 } catch {
                   // ignore
                 }
@@ -764,8 +772,8 @@ export async function createSignalingServer(
       }
     });
 
-    ws.on('close', (code) => cleanupSocket(ws, DELIBERATE_CLOSE_CODES.has(code)));
-    ws.on('error', () => cleanupSocket(ws, false));
+    ws.on('close', (code) => cleanupSocket(ws, DELIBERATE_CLOSE_CODES.has(code) ? 'closed' : 'lost'));
+    ws.on('error', () => cleanupSocket(ws, 'lost'));
   });
 
   await new Promise<void>((resolve, reject) => {

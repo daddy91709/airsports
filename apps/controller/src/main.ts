@@ -663,6 +663,49 @@ function startRoomPolling(): void {
   }, 2500);
 }
 
+// Per tab, so a page reload takes the seat back without asking again
+const ROOM_KEY = 'airsports_room';
+function saveActiveRoom(on: boolean): void {
+  try {
+    if (!on) { sessionStorage.removeItem(ROOM_KEY); return; }
+    const { roomCode, characterId, themeColor } = state;
+    sessionStorage.setItem(ROOM_KEY, JSON.stringify({ roomCode, characterId, themeColor }));
+    const url = new URL(location.href);
+    url.searchParams.set('room', roomCode);
+    history.replaceState(null, '', url);
+  } catch {}
+}
+
+function leaveSession(message = ''): void {
+  sessionActive = false;
+  stopAutoReconnect();
+  saveActiveRoom(false);
+  void wakeLock.disable();
+  state.reconnecting = false;
+  state.errorText = message;
+  state.screen = 'join';
+  render();
+}
+
+async function resumeAfterReload(): Promise<void> {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_KEY) ?? 'null') as Partial<AppState> | null;
+    if (!saved || saved.roomCode !== state.roomCode) return;
+    const { characterId, themeColor } = saved;
+    if (isValidCharacterId(characterId)) state.characterId = characterId;
+    if (isValidThemeColorId(themeColor)) state.themeColor = themeColor;
+    render();
+    if (state.inputMode === 'imu') {
+      state.sensorStatus = await requestMotionPermissionsIfNeeded();
+      // iOS may ask for a tap first: leave the filled-in form to the player
+      if (state.sensorStatus === 'denied') return;
+      if (state.sensorStatus === 'unavailable') state.inputMode = 'touch';
+    }
+    void wakeLock.enable();
+    connectTransport();
+  } catch {}
+}
+
 function scheduleAutoReconnect(): void {
   if (!sessionActive || state.screen !== 'play') return;
   if (autoReconnectTimer !== null) return;
@@ -701,6 +744,7 @@ const transport = new ControllerTransport({
     // Never overwrite the user's saved favorite avatar if this room forced a fallback,
     // and never overwrite blank saved name with an auto-generated "Player N".
     applyThemeAccent();
+    saveActiveRoom(true);
 
     state.screen = 'play';
     state.errorText = '';
@@ -828,12 +872,7 @@ const transport = new ControllerTransport({
     if (state.screen === 'play' && state.reconnecting) {
       // Retry quietly: after a server restart the TV needs a moment to reopen the room
       if (code === 'INVALID_ROOM' && autoReconnectAttempt > 12) {
-        sessionActive = false;
-        stopAutoReconnect();
-        state.reconnecting = false;
-        state.errorText = message;
-        state.screen = 'join';
-        render();
+        leaveSession(message);
         return;
       }
       scheduleAutoReconnect();
@@ -841,11 +880,12 @@ const transport = new ControllerTransport({
     }
     if (state.screen === 'join') {
       transport.disconnect();
+      if (code === 'INVALID_ROOM') saveActiveRoom(false);
     }
     state.errorText = message;
     render();
   },
-  onDisconnect: (reason) => {
+  onDisconnect: (reason, final) => {
     if (sensorWatchdogTimer !== null) {
       clearTimeout(sensorWatchdogTimer);
       sensorWatchdogTimer = null;
@@ -853,13 +893,8 @@ const transport = new ControllerTransport({
     state.holding = false;
     swipeActive = false;
 
-    if (reason === 'Host ended the session' || !sessionActive || state.screen !== 'play') {
-      sessionActive = false;
-      stopAutoReconnect();
-      state.reconnecting = false;
-      state.errorText = reason;
-      state.screen = 'join';
-      render();
+    if (final || !sessionActive || state.screen !== 'play') {
+      leaveSession(reason);
       return;
     }
 
@@ -2077,7 +2112,7 @@ function render(): void {
 
   bindExitButton();
   onClick('manual-reconn-btn', () => { stopAutoReconnect(); connectTransport(); });
-  onClick('leave-room-btn', () => { sessionActive = false; stopAutoReconnect(); state.reconnecting = false; transport.disconnect(); state.screen = 'join'; render(); });
+  onClick('leave-room-btn', () => { transport.disconnect(); leaveSession(); });
   onClick('nudge-left', () => nudgeLateral(-0.07));
   onClick('nudge-right', () => nudgeLateral(0.07));
   onClick('recal-btn', () => {
@@ -2194,3 +2229,4 @@ function bindExitButton(): void {
 };
 
 render();
+void resumeAfterReload();

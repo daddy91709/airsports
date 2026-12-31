@@ -85,6 +85,8 @@ export interface HostHudState {
   roomCode: string;
   controllerUrl: string;
   signalingStatus: 'connecting' | 'online' | 'offline';
+  /** The party moved to another window of this browser. */
+  replacedByOtherWindow: boolean;
   connectedPlayers: PlayerSummary[];
   partyHostId: string | null;
   qrModalOpen: boolean;
@@ -164,6 +166,22 @@ function getCalloutStyle(callout: BowlingCallout): { theme: CalloutTheme; sub?: 
 
 export function App(props: { state: HostHudState; actions: HostHudActions }) {
   const { state, actions } = props;
+
+  if (state.replacedByOtherWindow) {
+    return (
+      <div class="pointer-events-auto fixed inset-0 flex flex-col items-center justify-center gap-6 bg-slate-950 text-center text-white">
+        <h1 class="text-5xl font-black">Party open in another window</h1>
+        <p class="text-xl text-slate-300">Your room {state.roomCode} and the scores moved there.</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          class="rounded-2xl bg-sky-500 px-8 py-4 text-xl font-black"
+        >
+          Play here instead
+        </button>
+      </div>
+    );
+  }
 
   if (state.mode === 'lobby') {
     return (

@@ -3,10 +3,12 @@ import {
   PROTOCOL_VERSION,
   SequenceGuard,
   WEBRTC_FALLBACK_TIMEOUT_MS,
+  WS_CLOSE_REPLACED,
   type CtrlMessage,
   type ImuAimPoseMessage,
   type PlayerSummary,
   type PointerPoseMessage,
+  type ResumeSeat,
   type RoomTransport,
   type SignalingMessage,
   type TransportMode,
@@ -30,6 +32,13 @@ interface ConnectedPeer {
   fallbackTimer: number | null;
 }
 
+/** What a reloaded TV page needs to take its room back. */
+export interface HostRoomSession {
+  roomCode: string;
+  resumeToken: string;
+  seats: ResumeSeat[];
+}
+
 export interface HostTransportCallbacks {
   onRoomCreated: (roomCode: string) => void;
   onPlayersChange: (players: PlayerSummary[]) => void;
@@ -38,6 +47,8 @@ export interface HostTransportCallbacks {
   onPointerPose?: (playerId: string, msg: PointerPoseMessage) => void;
   onCtrlMessage: (playerId: string, msg: CtrlMessage) => void;
   onStatusChange: (status: 'connecting' | 'online' | 'offline') => void;
+  /** The same party was opened in another window, which now owns the room. */
+  onReplaced?: () => void;
 }
 
 /** ICE often recovers from `disconnected` by itself (Wi-Fi roaming, short radio loss). */
@@ -82,6 +93,46 @@ export class HostTransport implements RoomTransport {
     this.openSocket();
   }
 
+  public getSession(): HostRoomSession | null {
+    if (!this.roomCode) return null;
+    return { roomCode: this.roomCode, resumeToken: this.resumeToken, seats: this.getSeats() };
+  }
+
+  /** Loads the room of a previous page load. Call before `connect()`: phones start offline and rejoin on their own. */
+  public restoreSession({ roomCode, resumeToken, seats }: HostRoomSession): void {
+    this.roomCode = roomCode;
+    this.resumeToken = resumeToken;
+    for (const { guestId, ...seat } of seats) {
+      this.peers.set(
+        seat.playerId,
+        this.createPeer(
+          {
+            ...seat,
+            sessionId: seat.playerId,
+            accountId: null,
+            connected: false,
+            calibrated: true,
+            transport: 'disconnected',
+          },
+          guestId,
+          false,
+        ),
+      );
+    }
+    this.emitPlayers();
+  }
+
+  private getSeats(): ResumeSeat[] {
+    return Array.from(this.peers.values(), ({ guestId, summary: s }) => ({
+      playerId: s.playerId,
+      guestId,
+      name: s.name,
+      slot: s.slot,
+      characterId: s.characterId,
+      themeColor: s.themeColor,
+    }));
+  }
+
   private openSocket(): void {
     if (this.disposed) return;
     if (this.reconnectTimer !== null) {
@@ -101,16 +152,7 @@ export class HostTransport implements RoomTransport {
         v: PROTOCOL_VERSION,
         preferredCode: this.roomCode || undefined,
         resumeToken: this.resumeToken || undefined,
-        seats: this.roomCode
-          ? Array.from(this.peers.values(), ({ guestId, summary: s }) => ({
-              playerId: s.playerId,
-              guestId,
-              name: s.name,
-              slot: s.slot,
-              characterId: s.characterId,
-              themeColor: s.themeColor,
-            }))
-          : undefined,
+        seats: this.roomCode ? this.getSeats() : undefined,
       });
     });
 
@@ -121,9 +163,18 @@ export class HostTransport implements RoomTransport {
       this.handleSignaling(parsed);
     });
 
-    ws.addEventListener('close', () => {
+    ws.addEventListener('close', (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      if (ev.code === WS_CLOSE_REPLACED) {
+        // Free the phones still linked to this window so they move to the new one
+        this.disposed = true;
+        for (const peer of this.peers.values()) this.markOffline(peer);
+        this.emitPlayers();
+        this.cb.onStatusChange('offline');
+        this.cb.onReplaced?.();
+        return;
+      }
       // Phones linked over WebRTC keep playing; the others wait, seat and wins intact, for the room to resume
       let changed = false;
       for (const peer of this.peers.values()) {
@@ -286,10 +337,20 @@ export class HostTransport implements RoomTransport {
   private admitPeer(player: PlayerSummary, guestId: string | null): void {
     const previous = this.peers.get(player.playerId);
     if (previous) this.cleanupPeer(previous);
-    const peer: ConnectedPeer = {
-      summary: { ...player, connected: true, transport: 'connecting' },
-      guestId: guestId ?? previous?.guestId ?? null,
-      signalingAlive: true,
+    const peer = this.createPeer(
+      { ...player, connected: true, transport: 'connecting' },
+      guestId ?? previous?.guestId ?? null,
+      true,
+    );
+    this.peers.set(player.playerId, peer);
+    this.armFallbackTimer(peer);
+  }
+
+  private createPeer(summary: PlayerSummary, guestId: string | null, signalingAlive: boolean): ConnectedPeer {
+    return {
+      summary,
+      guestId,
+      signalingAlive,
       pc: null,
       imuDc: null,
       ctrlDc: null,
@@ -299,8 +360,6 @@ export class HostTransport implements RoomTransport {
       seqGuard: new SequenceGuard(),
       fallbackTimer: null,
     };
-    this.peers.set(player.playerId, peer);
-    this.armFallbackTimer(peer);
   }
 
   private armFallbackTimer(peer: ConnectedPeer): void {

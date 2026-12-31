@@ -44,6 +44,8 @@ export class HapticsService {
 
   public trigger(pattern: HapticPattern): void {
     this.onPulse?.(pattern);
+    // Browsers block vibration until the first tap, e.g. when a reloaded page rejoins by itself
+    if (navigator.userActivation?.hasBeenActive === false) return;
 
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {

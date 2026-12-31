@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROTOCOL_VERSION, type PlayerSummary, type SignalingMessage } from '@airsports/protocol';
+import { PROTOCOL_VERSION, WS_CLOSE_REPLACED, type PlayerSummary, type SignalingMessage } from '@airsports/protocol';
 import { HostTransport } from './HostTransport.js';
 
 class FakeSocket extends EventTarget {
@@ -14,9 +14,9 @@ class FakeSocket extends EventTarget {
   send(raw: string) {
     this.sent.push(JSON.parse(raw) as SignalingMessage);
   }
-  close() {
+  close(code = 1006) {
     this.readyState = 3;
-    this.dispatchEvent(new Event('close'));
+    this.dispatchEvent(Object.assign(new Event('close'), { code }));
   }
   receive(msg: object) {
     this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ v: PROTOCOL_VERSION, ...msg }) }));
@@ -36,6 +36,7 @@ describe('HostTransport session recovery', () => {
   let players: PlayerSummary[] = [];
   let received: string[] = [];
   let transport: HostTransport;
+  let replaced = false;
   const socket = () => FakeSocket.all.at(-1)!;
 
   beforeEach(() => {
@@ -50,6 +51,7 @@ describe('HostTransport session recovery', () => {
       onImuPose: () => undefined,
       onCtrlMessage: (_id, msg) => received.push(msg.type),
       onStatusChange: () => undefined,
+      onReplaced: () => (replaced = true),
     });
     transport.connect('ws://test');
     socket().dispatchEvent(new Event('open'));
@@ -84,6 +86,26 @@ describe('HostTransport session recovery', () => {
     reconnect();
     socket().receive({ type: 'ROOM_CREATED', roomCode: 'ABCD', hostId: 'h', resumeToken: 'secret', players: [ada] });
     expect(players).toMatchObject([{ playerId: ada.playerId, connected: true }]);
+  });
+
+  it('takes the room back after a page reload', () => {
+    const session = transport.getSession()!;
+    transport.dispose();
+    transport.restoreSession(session);
+    expect(players).toMatchObject([{ playerId: ada.playerId, name: 'Ada', connected: false }]);
+    transport.connect('ws://test');
+    socket().dispatchEvent(new Event('open'));
+    expect(socket().sent[0]).toMatchObject({ preferredCode: 'ABCD', resumeToken: 'secret', seats: session.seats });
+    socket().receive({ type: 'ROOM_CREATED', roomCode: 'ABCD', hostId: 'h', resumeToken: 'secret', players: [ada] });
+    expect(players).toMatchObject([{ playerId: ada.playerId, connected: true }]);
+  });
+
+  it('stops for good when another window takes the room', () => {
+    socket().close(WS_CLOSE_REPLACED);
+    vi.advanceTimersByTime(60_000);
+    expect(replaced).toBe(true);
+    expect(players).toMatchObject([{ connected: false }]);
+    expect(FakeSocket.all).toHaveLength(1);
   });
 
   it('forgets a player only when the seat was given away', () => {

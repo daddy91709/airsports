@@ -34,7 +34,7 @@ AirSports is a zero-install motion party-sports web platform where a Smart TV or
 | `apps/host` | Shared `WebGLRenderer`, dynamic `sceneRegistry.ts` code-splitting, procedural audio, Preact + Tailwind TV HUD, Silk-safe SVG artwork & 21 custom animated briefings | `three`, `preact`, `qrcode`, `@airsports/game-core`, `@airsports/protocol` |
 | `apps/controller` | Ultra-lightweight (**< 45 KB gzipped**, zero Three.js) mobile controller with raw WebGL2 3D `.glb` turntable, QR auto-join, fullscreen/portrait lock, iOS Shake-to-Undo workaround, WakeLock, haptics, touch fallback | `@airsports/motion`, `@airsports/protocol` |
 | `assets/pipeline` | Headless Blender (`bpy`) generator script for 14 food characters & sport props, `gltf-transform` optimizer, sync into controller `public/characters/`, and automated budget validator | `@gltf-transform/core`, `@gltf-transform/functions` |
-| `tests/e2e` | Playwright E2E suite (**31 tests**) verifying 0 console/page errors, `< 35` draw calls per scene, `< 45 KB` controller budget, pairing, briefings, and visual screenshots | `@playwright/test` |
+| `tests/e2e` | Playwright E2E suite (**32 tests**) verifying 0 console/page errors, `< 35` draw calls per scene, `< 45 KB` controller budget, pairing, briefings, and visual screenshots | `@playwright/test` |
 
 ---
 
@@ -51,6 +51,8 @@ AirSports is a zero-install motion party-sports web platform where a Smart TV or
 4. **Mid-Match Disconnect & Seamless Rejoin**:
    - Persistent `guestId` binds returning phones back to their original seat (`P1..P4`), resets the monotonic `SequenceGuard` so fresh IMU frames are accepted immediately, and resyncs turn/hub state.
    - **Signaling drops do not end the party**: the server keeps a room for 60 s without its Host and a seat for 120 s without its phone. Host and phones reconnect on their own and reclaim the same room code and seats, even after a server restart. Phones already on P2P keep playing meanwhile.
+   - **Page reloads resume the party**: the TV tab keeps room token, seats and wins in `sessionStorage` (`apps/host/src/network/partySession.ts`, valid 10 min) and reopens in the Hub; a match in progress is not restored. The phone tab keeps its room code and rejoins by itself, unless the browser wants a tap before granting motion access (iOS). After a deliberate close of the TV page the server waits 20 s before ending the room, because it cannot tell a reload from a close.
+   - **One owner per seat and per room**: when a newer socket takes over, the old one is closed with `WS_CLOSE_REPLACED` (4001) and must not reconnect. Otherwise two tabs would steal the seat from each other forever.
    - Roster changes rebuild a match only if a connected player is missing from it and it has not really begun (`apps/host/src/game/matchLifecycle.ts`). In turn-based sports the Host plays for an absent player after 15 s.
 5. **Party Voting & Override Rules**:
    - Clicking an already-voted channel in the Party Hub toggles the vote off; returning to the Hub clears stale votes.
@@ -131,8 +133,8 @@ All **21 sports** plug into the shared lobby, Hub voting, briefing preloader, to
 | Host Frame Rate | 60 FPS desktop / smooth on Fire Stick | DRS `[1.0, 0.85, 0.72]`, zero `backdrop-blur-*`, paused WebGL in Lobby/Hub |
 | Host Draw Calls | `< 35` draw calls per frame (all 21 sports) | Checked in Playwright E2E via `renderer.info.render.calls` |
 | Controller Bundle Size | `< 45 KB` gzipped (`level: 9`), zero Three.js | Verified in build output & Playwright E2E (`~44.3 KB` gz) |
-| Unit & Motion Tests | 100% pass (31 files, 186 tests) | Deterministic Vitest suite (`npm test`) |
-| E2E Verification | 31/31 Playwright E2E, 0 console/page errors | `npx playwright test` (Host opened with `?debug=1`, which exposes `__AIRSPORTS_DEBUG__` in production builds) |
+| Unit & Motion Tests | 100% pass (31 files, 190 tests) | Deterministic Vitest suite (`npm test`) |
+| E2E Verification | 32/32 Playwright E2E, 0 console/page errors | `npx playwright test` (Host opened with `?debug=1`, which exposes `__AIRSPORTS_DEBUG__` in production builds) |
 | GLB Asset Budgets | Strict size, tri count, `COLOR_0`, bbox checks | `npm run assets:validate` (14 characters + sport props) |
 
 ---

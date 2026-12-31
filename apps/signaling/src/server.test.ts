@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { PROTOCOL_VERSION, type SignalingMessage } from '@airsports/protocol';
+import { PROTOCOL_VERSION, WS_CLOSE_REPLACED, type SignalingMessage } from '@airsports/protocol';
 import {
   type RunningSignalingServer,
   type SignalingServerOptions,
@@ -480,8 +480,8 @@ describe('@airsports/signaling server', () => {
     expect(resumed.players).toMatchObject([{ playerId: seat.playerId, connected: true }]);
   });
 
-  it('closes the room at once when the TV is closed, and after the grace period when it never returns', async () => {
-    await start({ hostGraceMs: 80 });
+  it('closes the room when the TV never returns, whether it was closed or lost its link', async () => {
+    await start({ hostGraceMs: 80, hostReloadGraceMs: 80 });
     for (const [close, reason] of [
       [(ws: WebSocket) => ws.close(1001), 'ended'],
       [(ws: WebSocket) => ws.terminate(), 'timeout'],
@@ -495,6 +495,43 @@ describe('@airsports/signaling server', () => {
       expect((await gone).reason).toBe(reason);
       expect(server!.getRoomCount()).toBe(0);
     }
+  });
+
+  it('keeps the room and its phones through a TV page reload', async () => {
+    await start({ hostReloadGraceMs: 80 });
+    const host = await open();
+    const phone = await open();
+    const room = await request(host, { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+    const seat = await join(phone, room.roomCode, 'ada');
+    host.close(1001);
+    await new Promise((r) => setTimeout(r, 30));
+    const resumed = await request(
+      await open(),
+      { type: 'CREATE_ROOM', preferredCode: room.roomCode, resumeToken: room.resumeToken },
+      'ROOM_CREATED',
+    );
+    expect(resumed.players).toMatchObject([{ playerId: seat.playerId, connected: true }]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server!.getRoomCount()).toBe(1);
+    expect(phone.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('tells a replaced TV window or phone tab not to come back', async () => {
+    await start();
+    const closeCode = (ws: WebSocket) => new Promise<number>((r) => ws.once('close', r));
+    const host = await open();
+    const room = await request(host, { type: 'CREATE_ROOM' }, 'ROOM_CREATED');
+    const phone = await open();
+    await join(phone, room.roomCode, 'ada');
+
+    const phoneClosed = closeCode(phone);
+    await join(await open(), room.roomCode, 'ada');
+    expect(await phoneClosed).toBe(WS_CLOSE_REPLACED);
+
+    const hostClosed = closeCode(host);
+    const { roomCode: preferredCode, resumeToken } = room;
+    await request(await open(), { type: 'CREATE_ROOM', preferredCode, resumeToken }, 'ROOM_CREATED');
+    expect(await hostClosed).toBe(WS_CLOSE_REPLACED);
   });
 
   it('restores player identities after a server restart from the seats held by the host', async () => {

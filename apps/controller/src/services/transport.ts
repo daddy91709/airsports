@@ -2,6 +2,7 @@ import {
   DATA_CHANNELS,
   PROTOCOL_VERSION,
   WEBRTC_FALLBACK_TIMEOUT_MS,
+  WS_CLOSE_REPLACED,
   type CharacterId,
   type CtrlMessage,
   type ImuChannelMessage,
@@ -27,7 +28,8 @@ export interface ControllerTransportCallbacks {
   onCtrlMessage: (msg: CtrlMessage) => void;
   onRttUpdate: (rttMs: number) => void;
   onError: (message: string, code?: string, takenCharacters?: CharacterId[]) => void;
-  onDisconnect: (reason: string) => void;
+  /** `final`: the seat or the room is gone, reconnecting makes no sense. */
+  onDisconnect: (reason: string, final?: boolean) => void;
 }
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -121,9 +123,14 @@ export class ControllerTransport {
         this.cb.onError('Could not reach signaling server. Check Wi-Fi / URL.');
       });
 
-      ws.addEventListener('close', () => {
+      ws.addEventListener('close', (ev) => {
         if (this.ws !== ws) return;
         this.ws = null;
+        if (ev.code === WS_CLOSE_REPLACED) {
+          this.disconnect();
+          this.cb.onDisconnect('Playing in another tab. Join to play here.', true);
+          return;
+        }
         // The P2P link is healthy: keep playing and rejoin signaling in the background
         if (this.isRtcOpen()) this.reopenSignaling();
         else this.drop();
@@ -291,7 +298,7 @@ export class ControllerTransport {
       case 'HOST_DISCONNECTED': {
         if (msg.reason === 'timeout' && this.isRtcOpen()) return;
         this.disconnect();
-        this.cb.onDisconnect('Host ended the session');
+        this.cb.onDisconnect('Host ended the session', true);
         return;
       }
       case 'RTC_ANSWER': {
