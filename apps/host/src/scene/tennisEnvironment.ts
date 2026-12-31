@@ -1,40 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TENNIS_CONSTANTS } from '@airsports/game-core';
+import { box, mergeParts } from './geometryKit.js';
 
 export interface TennisEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function colored(
-  raw: THREE.BufferGeometry,
-  hex: string,
-  x: number,
-  y: number,
-  z: number,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4().makeTranslation(x, y, z);
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hex);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number) {
-  return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z);
 }
 
 /**
@@ -94,11 +65,8 @@ export function buildTennisEnvironment(): TennisEnvBuild {
   parts.push(box(20, 1.4, 0.6, '#1e3a8a', 0, 0.7, -(hl + 3.8)));
   emissive.push(box(12, 0.18, 0.1, '#a3e635', 0, 1.45, -(hl + 3.45)));
 
-  const staticGeo = mergeGeometries(parts, false);
-  const emissiveGeo = mergeGeometries(emissive, false);
-  for (const p of parts) p.dispose();
-  for (const e of emissive) e.dispose();
-  if (!staticGeo || !emissiveGeo) throw new Error('Failed to merge tennis environment');
+  const staticGeo = mergeParts(parts);
+  const emissiveGeo = mergeParts(emissive);
 
   return {
     staticMesh: new THREE.Mesh(

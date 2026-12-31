@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHAMBARA_CONSTANTS } from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
+import { box, colored, cyl, mergeParts } from './geometryKit.js';
 
 export interface ChambaraSpectatorSpot {
   characterId: CharacterId;
@@ -117,47 +117,6 @@ export const CHAMBARA_SPECTATOR_SPOTS: ReadonlyArray<ChambaraSpectatorSpot> = ((
   }
   return list;
 })();
-
-function colored(
-  raw: THREE.BufferGeometry,
-  hex: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  m.compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(1, 1, 1),
-  );
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hex);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z, rx, ry, rz);
-}
-
-function cyl(rt: number, rb: number, h: number, segs: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.CylinderGeometry(rt, rb, h, segs), col, x, y, z, rx, ry, rz);
-}
 
 /** Transforms a local geometry into a stand's angled world coordinates (zero extra draw calls!). */
 function transformToStand(
@@ -328,8 +287,7 @@ export function buildChambaraEnvironment(): ChambaraEnvBuild {
     makeHollowRing(R1 - 0.02, R_MAX + 0.14, -0.56, 0.0, '#7c2d12', 40),
     makeHollowRing(R1 - 0.01, R_MAX + 0.18, -0.02, 0.04, '#dc2626', 40), // vermilion danger band
   ];
-  const outerGeo = mergeGeometries(outerParts, false)!;
-  outerParts.forEach((p) => p.dispose());
+  const outerGeo = mergeParts(outerParts);
   const outerRingMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.56,
@@ -344,8 +302,7 @@ export function buildChambaraEnvironment(): ChambaraEnvBuild {
     makeHollowRing(R2 - 0.01, R1 + 0.04, -0.01, 0.045, '#d97706', 40), // warm cedar mid ring
     makeHollowRing(R1 - 0.14, R1 + 0.02, 0.042, 0.052, '#ef4444', 40), // subtle danger edge trim
   ];
-  const midGeo = mergeGeometries(midParts, false)!;
-  midParts.forEach((p) => p.dispose());
+  const midGeo = mergeParts(midParts);
   const midRingMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.56,
@@ -364,8 +321,7 @@ export function buildChambaraEnvironment(): ChambaraEnvBuild {
     box(0.72, 0.02, 0.14, '#ffffff', 0, 0.062, 1.08),
     box(0.72, 0.02, 0.14, '#ffffff', 0, 0.062, -1.08),
   ];
-  const innerGeo = mergeGeometries(innerParts, false)!;
-  innerParts.forEach((p) => p.dispose());
+  const innerGeo = mergeParts(innerParts);
   const innerRingMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.54,
@@ -571,11 +527,8 @@ export function buildChambaraEnvironment(): ChambaraEnvBuild {
   emissive.push(colored(new THREE.SphereGeometry(5.0, 20, 14), '#fbbf24', 0, 4.6, -38));
   emissive.push(colored(new THREE.SphereGeometry(3.8, 18, 12), '#fb923c', 0, 3.8, 36));
 
-  const staticGeo = mergeGeometries(parts, false);
-  const emissiveGeo = mergeGeometries(emissive, false);
-  for (const p of parts) p.dispose();
-  for (const e of emissive) e.dispose();
-  if (!staticGeo || !emissiveGeo) throw new Error('Failed to merge chambara environment');
+  const staticGeo = mergeParts(parts);
+  const emissiveGeo = mergeParts(emissive);
 
   const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });

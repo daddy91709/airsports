@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RAFTING_COURSE_LENGTH, RAFTING_HALF_WIDTH, raftingRiverCenterX } from '@airsports/game-core';
+import { addBox, addCone, addCyl, colorize, mergeParts } from './geometryKit.js';
 
 export interface RaftingEnvBuild {
   staticMesh: THREE.Mesh;
@@ -8,72 +8,6 @@ export interface RaftingEnvBuild {
   waterMesh: THREE.Mesh;
   waterwheelMesh: THREE.Mesh;
   disposables: Array<{ dispose(): void }>;
-}
-
-function colorize(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  const c = new THREE.Color(hex);
-  const count = g.attributes['position']!.count;
-  const arr = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.deleteAttribute('uv');
-  return g;
-}
-
-function addBox(
-  list: THREE.BufferGeometry[],
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-  ry = 0,
-): void {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCyl(
-  list: THREE.BufferGeometry[],
-  rt: number,
-  rb: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.CylinderGeometry(rt, rb, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCone(
-  list: THREE.BufferGeometry[],
-  r: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.ConeGeometry(r, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
 }
 
 /**
@@ -197,15 +131,11 @@ export function buildRaftingEnvironment(): RaftingEnvBuild {
   rim.rotateY(Math.PI / 2);
   wheelParts.push(colorize(rim, '#78350f'));
   rim.dispose();
-  const waterwheelGeo = mergeGeometries(wheelParts, false)!;
-  for (const g of wheelParts) g.dispose();
+  const waterwheelGeo = mergeParts(wheelParts);
 
-  const staticGeo = mergeGeometries(solid, false)!;
-  const emissiveGeo = mergeGeometries(glow, false)!;
-  const waterGeo = mergeGeometries(waterGeos, false)!;
-  for (const g of solid) g.dispose();
-  for (const g of glow) g.dispose();
-  for (const g of waterGeos) g.dispose();
+  const staticGeo = mergeParts(solid);
+  const emissiveGeo = mergeParts(glow);
+  const waterGeo = mergeParts(waterGeos);
 
   const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });

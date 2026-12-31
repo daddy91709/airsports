@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   GOLF_CONSTANTS,
   type GolfHoleDefinition,
@@ -18,6 +17,7 @@ import {
 } from './characters.js';
 import { buildGolfIslandEnvironment } from './golfEnvironment.js';
 import type { RenderTelemetry } from './BowlingScene.js';
+import { colored, mergeParts } from './geometryKit.js';
 
 interface IslandNpcSpec {
   characterId: CharacterId;
@@ -42,29 +42,6 @@ const ISLAND_NPCS: readonly IslandNpcSpec[] = [
 
 const TOTAL_GOLF_CHARS = 1 + ISLAND_NPCS.length; // 8 total
 const PARTICLE_COUNT = 100;
-
-function coloredGeo(raw: THREE.BufferGeometry, hex: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  m.compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(1, 1, 1),
-  );
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const c = new THREE.Color(hex);
-  const cols = new Float32Array(g.getAttribute('position').count * 3);
-  for (let i = 0; i < g.getAttribute('position').count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
 
 /**
  * Stylized 3D Mini Golf Scene set on "Sunny Snack Island".
@@ -354,8 +331,8 @@ export class GolfScene {
 
     // Fairway turf slabs (vibrant emerald with crisp border trim)
     for (const f of hole.floorRects) {
-      parts.push(coloredGeo(new THREE.BoxGeometry(f.w, 0.16, f.d), '#16a34a', f.x, (f.y ?? 0) - 0.08, f.z));
-      parts.push(coloredGeo(new THREE.BoxGeometry(f.w - 0.16, 0.015, f.d - 0.16), '#22c55e', f.x, (f.y ?? 0) + 0.002, f.z));
+      parts.push(colored(new THREE.BoxGeometry(f.w, 0.16, f.d), '#16a34a', f.x, (f.y ?? 0) - 0.08, f.z));
+      parts.push(colored(new THREE.BoxGeometry(f.w - 0.16, 0.015, f.d - 0.16), '#22c55e', f.x, (f.y ?? 0) + 0.002, f.z));
     }
 
     // Wooden bumper rails
@@ -363,7 +340,7 @@ export class GolfScene {
       const h = w.height ?? GOLF_CONSTANTS.RAIL_HEIGHT;
       const th = w.thickness ?? GOLF_CONSTANTS.RAIL_THICKNESS;
       parts.push(
-        coloredGeo(
+        colored(
           new THREE.BoxGeometry(w.length, h, th),
           w.color ?? '#92400e',
           w.x,
@@ -380,16 +357,15 @@ export class GolfScene {
     for (const b of hole.bumpers) {
       const h = b.height ?? 0.24;
       parts.push(
-        coloredGeo(new THREE.CylinderGeometry(b.radius, b.radius, h, 16), b.color ?? '#fb7185', b.x, (b.y ?? 0) + h / 2, b.z),
+        colored(new THREE.CylinderGeometry(b.radius, b.radius, h, 16), b.color ?? '#fb7185', b.x, (b.y ?? 0) + h / 2, b.z),
       );
     }
 
     // Tee pad marker & dark recessed cup circle
-    parts.push(coloredGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.02, 16), '#fef3c7', hole.teePos.x, hole.teePos.y + 0.01, hole.teePos.z));
-    parts.push(coloredGeo(new THREE.CylinderGeometry(GOLF_CONSTANTS.CUP_RADIUS, GOLF_CONSTANTS.CUP_RADIUS, 0.025, 20), '#0f172a', hole.cupPos.x, hole.cupPos.y + 0.008, hole.cupPos.z));
+    parts.push(colored(new THREE.CylinderGeometry(0.14, 0.14, 0.02, 16), '#fef3c7', hole.teePos.x, hole.teePos.y + 0.01, hole.teePos.z));
+    parts.push(colored(new THREE.CylinderGeometry(GOLF_CONSTANTS.CUP_RADIUS, GOLF_CONSTANTS.CUP_RADIUS, 0.025, 20), '#0f172a', hole.cupPos.x, hole.cupPos.y + 0.008, hole.cupPos.z));
 
-    const merged = mergeGeometries(parts, false)!;
-    parts.forEach((p) => p.dispose());
+    const merged = mergeParts(parts);
     this.holeStaticMesh.geometry.dispose();
     this.holeStaticMesh.geometry = merged;
 
@@ -401,10 +377,9 @@ export class GolfScene {
     }
     if (hole.waterHazards.length > 0) {
       const wParts = hole.waterHazards.map((wh) =>
-        coloredGeo(new THREE.BoxGeometry(wh.w, 0.03, wh.d), '#06b6d4', wh.x, 0.015, wh.z),
+        colored(new THREE.BoxGeometry(wh.w, 0.03, wh.d), '#06b6d4', wh.x, 0.015, wh.z),
       );
-      const wm = mergeGeometries(wParts, false)!;
-      wParts.forEach((p) => p.dispose());
+      const wm = mergeParts(wParts);
       this.holeWaterMesh = new THREE.Mesh(
         wm,
         new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.15 }),

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { box, cyl, mergeParts } from './geometryKit.js';
 
 export interface BoxingEnvBuild {
   staticMesh: THREE.Mesh;
@@ -7,47 +7,6 @@ export interface BoxingEnvBuild {
   emissiveMat: THREE.MeshBasicMaterial;
   signageMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function colored(
-  raw: THREE.BufferGeometry,
-  hex: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  m.compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(1, 1, 1),
-  );
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hex);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(w: number, h: number, d: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.BoxGeometry(w, h, d), col, x, y, z, rx, ry, rz);
-}
-
-function cyl(rt: number, rb: number, h: number, segs: number, col: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-  return colored(new THREE.CylinderGeometry(rt, rb, h, segs), col, x, y, z, rx, ry, rz);
 }
 
 function createArenaBannerTexture(): THREE.CanvasTexture {
@@ -125,11 +84,8 @@ export function buildBoxingEnvironment(): BoxingEnvBuild {
   emissive.push(box(12.2, 0.12, 0.12, '#ec4899', 0, 0.15, -4.4));
   emissive.push(box(12.2, 0.12, 0.12, '#38bdf8', 0, 0.15, 4.4));
 
-  const staticGeo = mergeGeometries(parts, false);
-  const emissiveGeo = mergeGeometries(emissive, false);
-  for (const p of parts) p.dispose();
-  for (const e of emissive) e.dispose();
-  if (!staticGeo || !emissiveGeo) throw new Error('Failed to merge boxing environment');
+  const staticGeo = mergeParts(parts);
+  const emissiveGeo = mergeParts(emissive);
 
   const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.14 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });

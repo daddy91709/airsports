@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BOWLING_CONSTANTS,
   getStandardPinRack,
@@ -36,6 +35,7 @@ import {
   createLaneTexture,
   createPinTexture,
 } from './textures.js';
+import { mergeParts } from './geometryKit.js';
 
 export interface RenderTelemetry {
   drawCalls: number;
@@ -177,12 +177,7 @@ function createPinsetterSweeperGeometry(): THREE.BufferGeometry {
   leftArm.translate(-0.56, 0.26, 0.01);
   const rightArm = new THREE.BoxGeometry(0.055, 0.42, 0.06).toNonIndexed();
   rightArm.translate(0.56, 0.26, 0.01);
-  const merged = mergeGeometries([bar, topLip, leftArm, rightArm], false);
-  bar.dispose();
-  topLip.dispose();
-  leftArm.dispose();
-  rightArm.dispose();
-  if (!merged) throw new Error('Failed to build pinsetter sweeper geometry');
+  const merged = mergeParts([bar, topLip, leftArm, rightArm]);
   merged.computeVertexNormals();
   return merged;
 }
@@ -223,9 +218,7 @@ function createPinsetterTableGeometry(): THREE.BufferGeometry {
     parts.push(rod);
   }
 
-  const merged = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  if (!merged) throw new Error('Failed to build pinsetter table geometry');
+  const merged = mergeParts(parts);
   merged.computeVertexNormals();
   return merged;
 }

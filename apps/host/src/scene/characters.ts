@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeParts, setVertexColor } from './geometryKit.js';
 import { CHARACTER_CATALOG, type CharacterId } from '@airsports/protocol';
 
 export type CharacterReaction =
@@ -315,24 +315,12 @@ function makeColoredPart(
     geo.computeVertexNormals();
   }
 
-  const posAttr = geo.getAttribute('position');
-  const colors = new Float32Array(posAttr.count * 3);
-  const c = new THREE.Color(hexColor);
-  for (let i = 0; i < posAttr.count; i++) {
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  setVertexColor(geo, hexColor);
   return geo;
 }
 
-function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const merged = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  if (!merged) {
-    throw new Error('Failed to merge low-poly character parts');
-  }
+function mergeCharacterParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeParts(parts);
   merged.computeBoundingSphere();
   return merged;
 }
@@ -383,7 +371,7 @@ export function createSharedEyeballGeometry(): THREE.BufferGeometry {
       true,
     ),
   ];
-  return mergeParts(parts);
+  return mergeCharacterParts(parts);
 }
 
 /**
@@ -444,7 +432,7 @@ export function createGoldenCrownGeometry(): THREE.BufferGeometry {
     );
   }
 
-  return mergeParts(parts);
+  return mergeCharacterParts(parts);
 }
 
 /**
@@ -916,7 +904,7 @@ export function createFoodBodyGeometry(id: CharacterId): THREE.BufferGeometry {
   }
 
   addRosyCheeks(parts, spec);
-  return mergeParts(parts);
+  return mergeCharacterParts(parts);
 }
 
 export interface LimbSegmentPose {

@@ -1,73 +1,12 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DARTS_CONSTANTS } from '@airsports/game-core';
+import { box, cyl, mergeParts } from './geometryKit.js';
 
 export interface DartsPubBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   signageMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
-}
-
-function makeColoredGeo(
-  raw: THREE.BufferGeometry,
-  hexColor: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const g = raw.index ? raw.toNonIndexed() : raw.clone();
-  raw.dispose();
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
-  m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
-  g.applyMatrix4(m);
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  const count = g.getAttribute('position').count;
-  const cols = new Float32Array(count * 3);
-  const c = new THREE.Color(hexColor);
-  for (let i = 0; i < count; i++) {
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function box(
-  w: number,
-  h: number,
-  d: number,
-  color: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  return makeColoredGeo(new THREE.BoxGeometry(w, h, d), color, x, y, z, rx, ry, rz);
-}
-
-function cyl(
-  rt: number,
-  rb: number,
-  h: number,
-  segs: number,
-  color: string,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  return makeColoredGeo(new THREE.CylinderGeometry(rt, rb, h, segs), color, x, y, z, rx, ry, rz);
 }
 
 function makeUvQuad(
@@ -280,8 +219,7 @@ export function buildDartsPubEnvironment(): DartsPubBuild {
     makeUvQuad(1.38, 0.92, 0.5, 0, 1, 0.5, 1.55, 1.88, bz - 0.18, 0),
   ];
 
-  const mergedStatic = mergeGeometries(staticParts, false)!;
-  staticParts.forEach((p) => p.dispose());
+  const mergedStatic = mergeParts(staticParts);
   const staticMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.62,
@@ -289,14 +227,12 @@ export function buildDartsPubEnvironment(): DartsPubBuild {
   });
   const staticMesh = new THREE.Mesh(mergedStatic, staticMat);
 
-  const mergedEmissive = mergeGeometries(emissiveParts, false)!;
-  emissiveParts.forEach((p) => p.dispose());
+  const mergedEmissive = mergeParts(emissiveParts);
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const emissiveMesh = new THREE.Mesh(mergedEmissive, emissiveMat);
 
   const signageTex = createPubSignageTexture();
-  const mergedSignage = mergeGeometries(signageGeoParts, false)!;
-  signageGeoParts.forEach((p) => p.dispose());
+  const mergedSignage = mergeParts(signageGeoParts);
   const signageMat = new THREE.MeshBasicMaterial({ map: signageTex });
   const signageMesh = new THREE.Mesh(mergedSignage, signageMat);
 

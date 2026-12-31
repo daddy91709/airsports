@@ -1,63 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CLAYSHOOTING_CONSTANTS } from '@airsports/game-core';
+import { addBox, addCyl, mergeParts } from './geometryKit.js';
 
 export interface ClayShootingEnvBuild {
   staticMesh: THREE.Mesh;
   emissiveMesh: THREE.Mesh;
   disposables: Array<{ dispose(): void }>;
-}
-
-function colorize(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  const c = new THREE.Color(hex);
-  const count = g.attributes['position']!.count;
-  const arr = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.deleteAttribute('uv');
-  return g;
-}
-
-function addBox(
-  list: THREE.BufferGeometry[],
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-  ry = 0,
-  rx = 0,
-): void {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (rx) g.rotateX(rx);
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
-}
-
-function addCyl(
-  list: THREE.BufferGeometry[],
-  rt: number,
-  rb: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  hex: string,
-): void {
-  const g = new THREE.CylinderGeometry(rt, rb, h, segs);
-  g.translate(x, y, z);
-  list.push(colorize(g, hex));
-  g.dispose();
 }
 
 /**
@@ -140,10 +88,8 @@ export function buildClayShootingEnvironment(): ClayShootingEnvBuild {
     addBox(glow, 1.15, 0.52, 0.06, fx + (fx < 0 ? 0.58 : -0.58), 3.9, -18.5, '#f97316');
   }
 
-  const staticGeo = mergeGeometries(solid, false)!;
-  const emissiveGeo = mergeGeometries(glow, false)!;
-  for (const g of solid) g.dispose();
-  for (const g of glow) g.dispose();
+  const staticGeo = mergeParts(solid);
+  const emissiveGeo = mergeParts(glow);
 
   const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
