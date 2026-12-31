@@ -1,16 +1,20 @@
+import { type CharacterId, type ThemeColorId, clamp } from '@airsports/protocol';
 import {
-  type CharacterId,
-  type ThemeColorId,
-  clamp,
-} from '@airsports/protocol';
+  type SportPlayer,
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 import {
-  cloneTournamentBracket,
-  createSingleEliminationBracket,
-  recordBracketMatchWinner,
-  updateBracketMetadata,
-  type TournamentBracketSlot,
   type TournamentBracketState,
+  cloneTournamentBracket,
+  isBracketPhase,
+  openDuel,
+  recordBracketMatchWinner,
+  resolveDuelSide,
+  stepBracketCountdown,
+  updateBracketMetadata,
 } from './tournament.js';
 
 export const AIRHOCKEY_CONSTANTS = {
@@ -27,12 +31,7 @@ export const AIRHOCKEY_CONSTANTS = {
   BRACKET_AUTO_ADVANCE_S: 5.0,
 } as const;
 
-export interface AirHockeyPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type AirHockeyPlayerConfig = SportPlayerConfig;
 
 export interface AirHockeyConfig {
   players: AirHockeyPlayerConfig[];
@@ -131,24 +130,10 @@ export class AirHockeySportModule
     this.reset(config);
   }
 
-  private toSlot(p: AirHockeyPlayerConfig, fallbackIdx: number): TournamentBracketSlot {
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-    return {
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[fallbackIdx % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[fallbackIdx % defaultColors.length]!,
-    };
-  }
-
-  private loadPair(p0: TournamentBracketSlot, p1: TournamentBracketSlot, p1IsAi: boolean): void {
+  private loadPair(p0: SportPlayer, p1: SportPlayer, p1IsAi: boolean): void {
     this.players = [
       {
-        playerId: p0.playerId,
-        name: p0.name,
-        characterId: p0.characterId,
-        themeColor: p0.themeColor,
+        ...p0,
         isAi: false,
         score: 0,
         malletX: 0,
@@ -157,10 +142,7 @@ export class AirHockeySportModule
         malletVz: 0,
       },
       {
-        playerId: p1.playerId,
-        name: p1.name,
-        characterId: p1.characterId,
-        themeColor: p1.themeColor,
+        ...p1,
         isAi: p1IsAi,
         score: 0,
         malletX: 0,
@@ -189,61 +171,32 @@ export class AirHockeySportModule
   }
 
   public reset(config?: AirHockeyConfig): void {
-    const rawList: AirHockeyPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-
     this.winnerPlayerId = null;
     this.events = [];
 
-    if (rawList.length >= 3) {
-      const slots = rawList.slice(0, 4).map((p, i) => this.toSlot(p, i));
-      this.tournament = createSingleEliminationBracket(
-        slots,
-        AIRHOCKEY_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
-      );
-      const activeMatch = this.tournament.matches[this.tournament.currentMatchIndex];
-      this.loadPair(activeMatch.p1!, activeMatch.p2!, false);
+    const { tournament, pair, vsBot } = openDuel(config?.players, {
+      autoAdvanceSec: AIRHOCKEY_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
+      createBot: (p0) => ({
+        playerId: 'ai_hockey',
+        name: 'Chef Hot Dog',
+        characterId: AI_CHARS.find((c) => c !== p0.characterId)!,
+        themeColor: p0.themeColor === 'coral' ? 'amber' : 'coral',
+      }),
+    });
+    this.tournament = tournament;
+    this.loadPair(...pair, vsBot);
+    if (tournament) {
       this.phase = 'bracket_intro';
       this.lastCallout = 'TOURNAMENT BRACKET';
       return;
     }
-
-    this.tournament = null;
-    const p0 = this.toSlot(rawList[0]!, 0);
-    const p1Raw = rawList[1];
-    const aiChar = AI_CHARS.find((c) => c !== p0.characterId) ?? 'hotdog';
-    const p1: TournamentBracketSlot = p1Raw
-      ? this.toSlot(p1Raw, 1)
-      : {
-          playerId: 'ai_hockey',
-          name: 'Chef Hot Dog',
-          characterId: aiChar,
-          themeColor: p0.themeColor === 'coral' ? 'amber' : 'coral',
-        };
-    this.loadPair(p0, p1, !p1Raw);
     this.phase = 'playing';
     this.lastCallout = 'FACE OFF!';
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<AirHockeyPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
     updateBracketMetadata(this.tournament, playerId, meta);
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
-  }
-
-  private resolveIdx(playerId: string): 0 | 1 | null {
-    if (this.players[0].playerId === playerId) return 0;
-    if (this.players[1].playerId === playerId) return 1;
-    if (this.tournament || !this.players[1].isAi) return null;
-    return 0;
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   public applyInput(input: AirHockeyInput): void {
@@ -253,14 +206,14 @@ export class AirHockeySportModule
     }
 
     if (input.type === 'ADVANCE_BRACKET') {
-      if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
+      if (isBracketPhase(this.phase)) {
         this.phase = 'playing';
         this.lastCallout = 'FACE OFF!';
       }
       return;
     }
 
-    const idx = this.resolveIdx(input.playerId);
+    const idx = resolveDuelSide(this.players, this.tournament, input.playerId);
     if (idx === null) return;
     const hw = AIRHOCKEY_CONSTANTS.TABLE_HALF_W - AIRHOCKEY_CONSTANTS.MALLET_RADIUS - 0.02;
     const hl = AIRHOCKEY_CONSTANTS.TABLE_HALF_L - AIRHOCKEY_CONSTANTS.MALLET_RADIUS - 0.03;
@@ -286,15 +239,9 @@ export class AirHockeySportModule
 
     if (scorer.score >= AIRHOCKEY_CONSTANTS.POINTS_TO_WIN) {
       if (this.tournament) {
-        const winnerSlot: TournamentBracketSlot = {
-          playerId: scorer.playerId,
-          name: scorer.name,
-          characterId: scorer.characterId,
-          themeColor: scorer.themeColor,
-        };
         const res = recordBracketMatchWinner(
           this.tournament,
-          winnerSlot,
+          scorer,
           this.players[0].score,
           this.players[1].score,
           AIRHOCKEY_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
@@ -495,9 +442,8 @@ export class AirHockeySportModule
     const dt = Math.min(0.05, Math.max(0, dtSeconds));
     if (dt <= 0) return;
 
-    if ((this.phase === 'bracket_intro' || this.phase === 'bracket_between') && this.tournament) {
-      this.tournament.autoAdvanceSec = Math.max(0, this.tournament.autoAdvanceSec - dt);
-      if (this.tournament.autoAdvanceSec <= 0) {
+    if (isBracketPhase(this.phase) && this.tournament) {
+      if (stepBracketCountdown(this.tournament, dt)) {
         this.phase = 'playing';
         this.lastCallout = 'FACE OFF!';
       }

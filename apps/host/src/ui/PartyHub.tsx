@@ -18,20 +18,9 @@ import {
   SportMiniIcon,
   TrophyIcon,
 } from './HubArtwork.js';
-
-export interface HubPointerView {
-  playerId: string;
-  slot: number;
-  name: string;
-  characterId: PlayerSummary['characterId'];
-  themeColor: PlayerSummary['themeColor'];
-  x: number;
-  y: number;
-  tiltRad: number;
-  visible: boolean;
-  hoveredGameId: MinigameId | null;
-  hoveredTarget: string | null;
-}
+import { PointerHandLayer } from './PointerHandLayer.js';
+import { HUB_HAND_ATTR } from './PointerHands.js';
+import type { HubPointerView } from './hudState.js';
 
 export interface PartyHubProps {
   roomCode: string;
@@ -422,60 +411,7 @@ export function PartyHub(props: PartyHubProps) {
       </div>
 
       {/* Live Gloved Pointer Hands ("Manine") Overlay */}
-      <div class="pointer-events-none fixed inset-0 z-40 overflow-hidden">
-        {pointers.map((ptr) => {
-          if (!ptr.visible) return null;
-          const themeSpec = getThemeColorById(ptr.themeColor);
-          const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
-          const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
-          const px = ptr.x * vw - 11.5;
-          const py = ptr.y * vh - 5.6;
-          return (
-            <div
-              key={ptr.playerId}
-              data-hub-hand={ptr.playerId}
-              class="absolute left-0 top-0 will-change-transform"
-              style={{
-                transform: `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotate(${ptr.tiltRad.toFixed(3)}rad)`,
-              }}
-            >
-              <div class="relative w-12 h-14">
-                {/* Crisp white gloved pointing hand with player color outline */}
-                <svg viewBox="0 0 64 76" class="w-full h-full">
-                  <path
-                    d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
-                    transform="translate(1.5 3)"
-                    fill="rgba(15,23,42,0.22)"
-                  />
-                  <path
-                    d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
-                    fill="#ffffff"
-                    stroke={themeSpec.hex}
-                    stroke-width="4.5"
-                    stroke-linejoin="round"
-                  />
-                  {/* Glove knuckle lines */}
-                  <path
-                    d="M27 32v10M35 33v9M43 37v7"
-                    stroke={themeSpec.hex}
-                    stroke-width="2.5"
-                    stroke-linecap="round"
-                    opacity="0.55"
-                  />
-                </svg>
-                {/* Player Slot + Food Emoji Badge on Wrist */}
-                <div
-                  class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black flex items-center gap-0.5 shadow-md whitespace-nowrap border border-white"
-                  style={{ backgroundColor: themeSpec.hex }}
-                >
-                  <span>P{ptr.slot}</span>
-                  <FoodIcon id={ptr.characterId} className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <PointerHandLayer pointers={pointers} attr={HUB_HAND_ATTR} />
     </div>
   );
 }

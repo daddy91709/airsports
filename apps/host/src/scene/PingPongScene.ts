@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { PINGPONG_CONSTANTS, type PingPongSnapshot } from '@airsports/game-core';
+import {
+  PINGPONG_CONSTANTS,
+  type PingPongSnapshot,
+  isBracketPhase,
+} from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
@@ -370,8 +374,7 @@ export class PingPongScene {
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     const isBracket =
-      snap.phase === 'bracket_intro' ||
-      snap.phase === 'bracket_between' ||
+      isBracketPhase(snap.phase) ||
       (snap.phase === 'game_over' && Boolean(snap.tournament));
     const isSplitScreen = !isBracket && !snap.players[0].isAi && !snap.players[1].isAi;
     const lr = Math.min(1, dt * 4.5);

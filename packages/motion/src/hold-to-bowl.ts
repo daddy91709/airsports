@@ -1,6 +1,6 @@
 import { type BowlReleasePayload, type ControllerPhase, clamp } from '@airsports/protocol';
 import { MotionCalibrator, computeTipHeadingRad } from './calibrator.js';
-import { ComplementaryOrientationFilter, EmaVec3 } from './filters.js';
+import { ComplementaryOrientationFilter, EmaVec3, wrapAngle } from './filters.js';
 import { normalizeImuSample } from './normalize.js';
 import type {
   CalibrationData,
@@ -410,9 +410,3 @@ export class HoldToBowlEngine {
   }
 }
 
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}

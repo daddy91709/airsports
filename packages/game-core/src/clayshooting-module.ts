@@ -4,6 +4,12 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type ClayTrapId = 'left' | 'right' | 'center';
@@ -67,12 +73,7 @@ export function worldPointToClayAim(p: { x: number; y: number; z: number }): { a
   };
 }
 
-export interface ClayShootingPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type ClayShootingPlayerConfig = SportPlayerConfig;
 
 export interface ClayShootingConfig {
   players: ClayShootingPlayerConfig[];
@@ -217,18 +218,10 @@ export class ClayShootingSportModule
   }
 
   public reset(config?: ClayShootingConfig): void {
-    const rawList: ClayShootingPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'carrot'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
+    const roster = buildRoster(config?.players, { chars: ['pizza', 'burger', 'nigiri', 'carrot'] });
 
-    this.players = rawList.map((p, i) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[i % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[i % defaultColors.length]!,
+    this.players = roster.map((p) => ({
+      ...p,
       totalScore: 0,
       claysHit: 0,
       claysTotal: 0,
@@ -257,15 +250,8 @@ export class ClayShootingSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<ClayShootingPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   private getCurrentPullSpec(): PullSpec {

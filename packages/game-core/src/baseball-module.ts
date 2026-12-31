@@ -4,6 +4,13 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import { mulberry32 } from './random.js';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export const BASEBALL_CONSTANTS = {
@@ -40,17 +47,6 @@ export interface PitchSpec {
   wobble: number;
   surprise: boolean;
   isGolden: boolean;
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function makePitchSpec(kind: Exclude<PitchKind, 'golden'>, sideSign: 1 | -1): PitchSpec {
@@ -287,12 +283,7 @@ export function evaluateBaseballSwing(
   };
 }
 
-export interface BaseballPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type BaseballPlayerConfig = SportPlayerConfig;
 
 export interface BaseballConfig {
   players: BaseballPlayerConfig[];
@@ -350,9 +341,6 @@ export type BaseballEvent =
   | { type: 'STRIKE_OUT'; playerId: string }
   | { type: 'GAME_OVER'; winnerPlayerId: string; players: BaseballPlayerSnapshot[] };
 
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-
 export class BaseballSportModule
   implements SportModule<BaseballConfig, BaseballInput, BaseballSnapshot, BaseballEvent>
 {
@@ -390,14 +378,9 @@ export class BaseballSportModule
     this.rand = mulberry32(seed);
     this.pitchSequence = generateBatterPitchSequence(this.rand);
 
-    const list: BaseballPlayerConfig[] = config?.players?.length
-      ? config.players
-      : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    this.players = list.slice(0, 4).map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-      themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+    const roster = buildRoster(config?.players, { max: 4 });
+    this.players = roster.map((p) => ({
+      ...p,
       pitchPoints: [null, null, null, null, null],
       totalScore: 0,
       homeRuns: 0,
@@ -416,15 +399,8 @@ export class BaseballSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<BaseballPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   private currentPitch(): PitchSpec {

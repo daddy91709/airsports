@@ -10,16 +10,17 @@ import {
   type DartsCallout,
   scoreDartHit,
 } from './darts-scoring.js';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type DartsPhase = 'aiming' | 'flying' | 'impact' | 'turn_end' | 'game_over';
 
-export interface DartsPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type DartsPlayerConfig = SportPlayerConfig;
 
 export interface DartsConfig {
   players: DartsPlayerConfig[];
@@ -169,18 +170,10 @@ export class DartsSportModule
 
   public reset(config?: DartsConfig): void {
     this.maxRounds = config?.maxRounds ?? DARTS_CONSTANTS.MAX_ROUNDS;
-    const list: DartsPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
+    const roster = buildRoster(config?.players);
 
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-    this.players = list.map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[idx % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[idx % defaultColors.length]!,
+    this.players = roster.map((p) => ({
+      ...p,
       rounds: [],
       currentTurnScore: 0,
       totalScore: 0,
@@ -207,15 +200,8 @@ export class DartsSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: { name?: string; characterId?: CharacterId; themeColor?: ThemeColorId },
-  ): void {
-    const target = this.players.find((p) => p.playerId === playerId);
-    if (!target) return;
-    if (meta.name) target.name = meta.name;
-    if (meta.characterId) target.characterId = meta.characterId;
-    if (meta.themeColor) target.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   public applyInput(input: DartsInput): void {

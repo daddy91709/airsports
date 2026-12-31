@@ -4,6 +4,12 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export const BASKETBALL_CONSTANTS = {
@@ -107,12 +113,7 @@ export function evaluateBasketballShot(
   };
 }
 
-export interface BasketballPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type BasketballPlayerConfig = SportPlayerConfig;
 
 export interface BasketballConfig {
   players: BasketballPlayerConfig[];
@@ -183,9 +184,6 @@ export type BasketballEvent =
   | { type: 'SHOT_MISSED'; playerId: string; outcome: ShotOutcome }
   | { type: 'GAME_OVER'; winnerPlayerId: string; players: BasketballPlayerSnapshot[] };
 
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-
 export class BasketballSportModule
   implements SportModule<BasketballConfig, BasketballInput, BasketballSnapshot, BasketballEvent>
 {
@@ -224,14 +222,9 @@ export class BasketballSportModule
   }
 
   public reset(config?: BasketballConfig): void {
-    const list: BasketballPlayerConfig[] = config?.players?.length
-      ? config.players
-      : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    this.players = list.slice(0, 4).map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-      themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+    const roster = buildRoster(config?.players, { max: 4 });
+    this.players = roster.map((p) => ({
+      ...p,
       moneyRackIndex: null,
       rackScores: [null, null, null, null, null],
       totalScore: 0,
@@ -263,15 +256,8 @@ export class BasketballSportModule
     this.parkBallAtSpot();
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<BasketballPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   private isCurrentBallMoney(): boolean {

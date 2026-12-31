@@ -1,39 +1,12 @@
-import type { BoxingSnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/sceneKit.js';
+import { isBracketPhase } from '@airsports/game-core';
+import { getCharacterById, getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
+import type { SportHudProps } from './hudState.js';
+import { DuelResult, HudControls } from './hudKit.js';
 
-interface BoxingHudProps {
-  snapshot: BoxingSnapshot;
-  roomCode: string;
-  connectedPlayers: PlayerSummary[];
-  leaderPlayerId: string | null;
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-  onAdvanceBracket?: () => void;
-}
-
-export function BoxingHud(props: BoxingHudProps) {
-  const {
-    snapshot,
-    leaderPlayerId,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-    onAdvanceBracket,
-  } = props;
+export function BoxingHud(props: SportHudProps<'boxing'>) {
+  const { snapshot, leaderPlayerId } = props;
 
   const [b0, b1] = snapshot.boxers;
   const c0 = getCharacterById(b0.characterId);
@@ -41,10 +14,7 @@ export function BoxingHud(props: BoxingHudProps) {
   const t0 = getThemeColorById(b0.themeColor);
   const t1 = getThemeColorById(b1.themeColor);
   const winner = snapshot.boxers.find((b) => b.playerId === snapshot.winnerPlayerId) ?? b0;
-  const tState = snapshot.tournament;
-  const isBracketOverlay =
-    Boolean(tState) &&
-    (snapshot.phase === 'bracket_intro' || snapshot.phase === 'bracket_between');
+  const isBracketOverlay = isBracketPhase(snapshot.phase);
   const isSplitScreen = !isBracketOverlay && !b0.isAi && !b1.isAi;
   const downedBoxer = snapshot.phase === 'knockdown' ? snapshot.boxers.find((b) => b.knockedDown) : null;
   const grooveBg = (groove: number, rush: boolean) =>
@@ -70,22 +40,7 @@ export function BoxingHud(props: BoxingHudProps) {
       )}
 
       <div class="flex flex-col gap-2.5">
-        <div class="flex items-center justify-end gap-2 pointer-events-auto">
-          {showTelemetry && (
-            <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-rose-300 font-mono text-[11px]">
-              {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-            </span>
-          )}
-          <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-            Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-          </button>
-          <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            {muted ? 'Audio: OFF' : 'Audio: ON'}
-          </button>
-          <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-            Reset
-          </button>
-        </div>
+        <HudControls hud={props} accent="rose" />
 
         {/* Compact VS HP + Groove / RUSH Bar */}
         {!isBracketOverlay && (
@@ -159,21 +114,14 @@ export function BoxingHud(props: BoxingHudProps) {
         )}
       </div>
 
-      {tState && (isBracketOverlay || snapshot.isGameFinished) && (
-        <TournamentBracketOverlay
-          tournament={tState}
-          phase={snapshot.phase}
-          isGameFinished={snapshot.isGameFinished}
-          subtitle="SINGLE-ELIMINATION BRACKET • 2-KD TKO"
-          championLabel="Neon Candy Heavyweight Champ"
-          nextMatchLabel={`${b0.name} vs ${b1.name}`}
-          accentButtonClass="bg-rose-500 hover:bg-rose-400 text-white"
-          leaderPlayerId={leaderPlayerId}
-          onAdvanceBracket={onAdvanceBracket}
-          onResetGame={onResetGame}
-          onReturnToHub={onReturnToHub}
-        />
-      )}
+      <TournamentBracketOverlay
+        hud={props}
+        snapshot={snapshot}
+        subtitle="SINGLE-ELIMINATION BRACKET • 2-KD TKO"
+        championLabel="Neon Candy Heavyweight Champ"
+        nextMatchLabel={`${b0.name} vs ${b1.name}`}
+        accent="rose"
+      />
 
       {/* Action / Knockdown Recovery Callout */}
       {!isBracketOverlay && !snapshot.isGameFinished && (
@@ -189,23 +137,15 @@ export function BoxingHud(props: BoxingHudProps) {
       )}
 
       {/* Game Over Podium */}
-      {!tState && snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
-          <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Neon Candy Heavyweight Champ</div>
-          <div class="text-5xl mt-2">{getCharacterById(winner.characterId).emoji}</div>
-          <h2 class="text-3xl font-black text-white mt-1">{winner.name}</h2>
-          <p class="text-xs font-bold text-slate-300 mt-1">
-            Punches Landed: {b0.name} {b0.punchesLanded} – {b1.punchesLanded} {b1.name}
-          </p>
-          <div class="mt-5 flex gap-3 justify-center">
-            <button onClick={onResetGame} class="px-5 py-2.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-black text-sm cursor-pointer">
-              Rematch
-            </button>
-            <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-              Main Menu
-            </button>
-          </div>
-        </div>
+      {!snapshot.tournament && snapshot.isGameFinished && (
+        <DuelResult
+          hud={props}
+          accent="amber"
+          buttonAccent="rose"
+          title="Neon Candy Heavyweight Champ"
+          winners={[winner]}
+          detail={`Punches Landed: ${b0.name} ${b0.punchesLanded} – ${b1.punchesLanded} ${b1.name}`}
+        />
       )}
 
       <div />

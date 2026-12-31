@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ChefDishKind, ChefFlipSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type ChefFlipEnvBuild, buildChefFlipEnvironment } from './chefflipEnvironment.js';
 import {
@@ -133,24 +132,8 @@ export class ChefFlipScene {
       }
     });
 
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/frying_pan.glb'), (gltf) => {
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((obj) => {
-        if (!found && obj instanceof THREE.Mesh && obj.geometry) {
-          found = obj.geometry.clone();
-        }
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        // Blender exports handle toward +Z (toward camera); rotate Y 180deg so handle faces the chef (-Z).
-        g.rotateY(Math.PI);
-        for (const p of this.panMeshes) {
-          p.geometry.dispose();
-          p.geometry = g.clone();
-        }
-      }
-    });
+    // Blender exports handle toward +Z (toward camera); rotate Y 180deg so handle faces the chef (-Z).
+    void replaceGeometryWithGlb('/assets/frying_pan.glb', this.panMeshes, (g) => g.rotateY(Math.PI));
   }
 
   public setLeaderPlayerId(playerId: string | null): void {

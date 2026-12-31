@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { type RaftingSnapshot, raftingRiverCenterX } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type RaftingEnvBuild, buildRaftingEnvironment } from './raftingEnvironment.js';
 import {
@@ -57,7 +56,6 @@ export class RaftingScene {
   private readonly tmpColor = new THREE.Color();
 
   private leaderPlayerId: string | null = null;
-  private disposed = false;
   private camInitialized = false;
   private clock = 0;
   private readonly stats: RenderStats;
@@ -181,39 +179,9 @@ export class RaftingScene {
       }
     });
 
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/kayak_boat.glb'), (gltf) => {
-      if (this.disposed) return;
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((o) => {
-        if (!found && o instanceof THREE.Mesh && o.geometry) found = o.geometry.clone();
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        // Bow is -Z in GLB; kayaks travel +Z -> rotateY(PI)
-        g.rotateY(Math.PI);
-        for (const b of this.boats) {
-          b.hull.geometry.dispose();
-          b.hull.geometry = g.clone();
-        }
-        g.dispose();
-      }
-    });
-    loader.load(resolvePublicAssetUrl('/assets/kayak_paddle.glb'), (gltf) => {
-      if (this.disposed) return;
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((o) => {
-        if (!found && o instanceof THREE.Mesh && o.geometry) found = o.geometry.clone();
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        for (const b of this.boats) {
-          b.paddle.geometry.dispose();
-          b.paddle.geometry = g.clone();
-        }
-        g.dispose();
-      }
-    });
+    // Bow is -Z in GLB; kayaks travel +Z -> rotateY(PI)
+    void replaceGeometryWithGlb('/assets/kayak_boat.glb', this.boats.map((b) => b.hull), (g) => g.rotateY(Math.PI));
+    void replaceGeometryWithGlb('/assets/kayak_paddle.glb', this.boats.map((b) => b.paddle));
   }
 
   public setLeaderPlayerId(playerId: string | null): void {
@@ -398,7 +366,6 @@ export class RaftingScene {
   }
 
   public dispose(): void {
-    this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
   }

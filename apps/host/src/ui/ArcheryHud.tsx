@@ -1,39 +1,12 @@
-import type { ArcherySnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/sceneKit.js';
+import type { ArcheryPlayerSnapshot } from '@airsports/game-core';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import type { SportHudProps } from './hudState.js';
+import { ActivePlayerDock, ChampionCard, HudControls, ScoreTable } from './hudKit.js';
 
-interface ArcheryHudProps {
-  snapshot: ArcherySnapshot;
-  roomCode: string;
-  connectedPlayers: PlayerSummary[];
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-}
-
-export function ArcheryHud(props: ArcheryHudProps) {
-  const {
-    snapshot,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-  } = props;
+export function ArcheryHud(props: SportHudProps<'archery'>) {
+  const { snapshot, leaderPlayerId } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
-  const activeChar = getCharacterById(active?.characterId);
-  const activeColor = getThemeColorById(active?.themeColor);
-  const pctDraw = Math.round(snapshot.drawPreview * 100);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.xCount - a.xCount);
 
   return (
@@ -79,74 +52,25 @@ export function ArcheryHud(props: ArcheryHudProps) {
             })()}
           </div>
 
-          <div class="flex items-center gap-2 pointer-events-auto">
-            {showTelemetry && (
-              <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-emerald-300 font-mono text-[11px]">
-                {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-              </span>
-            )}
-            <button
-              onClick={onReturnToHub}
-              class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer"
-            >
-              Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-            </button>
-            <button
-              onClick={onToggleMute}
-              class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer"
-            >
-              {muted ? 'Audio: OFF' : 'Audio: ON'}
-            </button>
-            <button
-              onClick={onResetGame}
-              class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
+          <HudControls hud={props} accent="emerald" />
         </div>
 
         {/* Compact Scoreboard */}
-        <div class="bg-slate-950/90 border border-emerald-400/25 rounded-2xl overflow-hidden shadow-xl">
-          <div class="grid grid-cols-[1.4fr_repeat(4,1fr)_0.9fr] text-[11px] font-black text-slate-300 bg-slate-900/80 px-3 py-1 border-b border-white/10">
-            <div>ARCHER</div>
-            {[1, 2, 3, 4].map((r) => (
-              <div key={r} class={`text-center ${r === snapshot.round ? 'text-amber-300' : ''}`}>
-                R{r}
-              </div>
-            ))}
-            <div class="text-right text-emerald-300">TOT</div>
-          </div>
-          {snapshot.players.map((p, idx) => {
-            const pc = getCharacterById(p.characterId);
-            const isAct = idx === snapshot.activePlayerIndex && !snapshot.isGameFinished;
-            return (
-              <div
-                key={p.playerId}
-                class={`grid grid-cols-[1.4fr_repeat(4,1fr)_0.9fr] items-center px-3 py-1 text-xs font-extrabold ${
-                  isAct ? 'bg-emerald-500/20 text-white' : 'text-slate-200'
-                }`}
-              >
-                <div class="flex items-center gap-1.5 truncate">
-                  <span>{pc.emoji}</span>
-                  <span class="truncate">{p.name}</span>
-                </div>
-                {[0, 1, 2, 3].map((ri) => {
-                  const arr = p.rounds[ri];
-                  const sum = arr ? arr.reduce((s, a) => s + a.score, 0) : null;
-                  return (
-                    <div key={ri} class="text-center font-mono text-[11px]">
-                      {sum === null ? '·' : `${sum}`}
-                    </div>
-                  );
-                })}
-                <div class="text-right font-mono font-black text-emerald-300">
-                  {p.totalScore} {p.xCount > 0 ? <span class="text-amber-300">({p.xCount}X)</span> : ''}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <ScoreTable<ArcheryPlayerSnapshot>
+          players={snapshot.players}
+          accent="emerald"
+          grid="grid-cols-[1.4fr_repeat(4,1fr)_0.9fr]"
+          playerLabel="ARCHER"
+          columns={[1, 2, 3, 4].map((round) => ({
+            label: `R${round}`,
+            current: round === snapshot.round,
+            value: (p) => p.rounds[round - 1]?.reduce((sum, arrow) => sum + arrow.score, 0),
+          }))}
+          totalLabel="TOT"
+          total={(p) => (p.xCount > 0 ? `${p.totalScore} (${p.xCount}X)` : p.totalScore)}
+          activeIndex={snapshot.isGameFinished ? null : snapshot.activePlayerIndex}
+          leaderPlayerId={leaderPlayerId}
+        />
       </div>
 
       {/* Callout Toast (positioned clear of the center bullseye) */}
@@ -156,51 +80,22 @@ export function ArcheryHud(props: ArcheryHudProps) {
 
       {/* Game Over Podium */}
       {snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
-          <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Royal Orchard Champion</div>
-          <h2 class="text-3xl font-black text-white mt-1">🏆 {sorted[0]?.name}</h2>
-          <div class="mt-4 flex flex-col gap-2">
-            {sorted.map((p, i) => (
-              <div key={p.playerId} class="flex items-center justify-between px-4 py-2 rounded-xl bg-white/10 text-white font-bold text-sm">
-                <span>#{i + 1} {getCharacterById(p.characterId).emoji} {p.name}</span>
-                <span class="font-mono text-amber-300">{p.totalScore} pts ({p.xCount}X)</span>
-              </div>
-            ))}
-          </div>
-          <div class="mt-5 flex gap-3 justify-center">
-            <button onClick={onResetGame} class="px-5 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm cursor-pointer">
-              Play Again
-            </button>
-            <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-              Main Menu
-            </button>
-          </div>
-        </div>
+        <ChampionCard
+          hud={props}
+          accent="amber"
+          buttonAccent="emerald"
+          title="Royal Orchard Champion"
+          ranking={sorted.map((p) => ({ player: p, score: `${p.totalScore} pts (${p.xCount}X)` }))}
+        />
       )}
 
       {/* Bottom Archer Dock */}
-      <div class="flex items-end justify-between gap-3">
-        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/92 border border-white/15">
-          <span class="text-2xl">{activeChar.emoji}</span>
-          <div>
-            <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">
-              Arrow {snapshot.arrowInTurn}/3
-            </div>
-            <div class="text-sm font-black" style={{ color: activeColor.hex }}>
-              {active?.name ?? 'Player'}
-            </div>
-          </div>
-          <div class="w-28">
-            <div class="text-[10px] font-black text-slate-400 mb-0.5">DRAW {pctDraw}%</div>
-            <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                class="h-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-400 transition-all"
-                style={{ width: `${pctDraw}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
+      <ActivePlayerDock
+        player={active}
+        role={`Arrow ${snapshot.arrowInTurn}/3`}
+        leaderPlayerId={leaderPlayerId}
+        gauge={{ label: 'DRAW', value: snapshot.drawPreview, gradient: 'from-emerald-400 via-amber-300 to-rose-400' }}
+      />
     </div>
   );
 }

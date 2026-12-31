@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   BOWLING_CONSTANTS,
   getStandardPinRack,
@@ -18,7 +17,7 @@ import {
   buildAlleyEnvironment,
   type AlleyStaticBuild,
 } from './alleyEnvironment.js';
-import { CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import {
   CharacterPoseSolver,
   type CharacterFrameOutput,
@@ -39,6 +38,7 @@ import {
   createCrown,
   createPartGeometries,
   placeCrown,
+  resizeCamera,
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
@@ -229,7 +229,6 @@ function createPinsetterTableGeometry(): THREE.BufferGeometry {
  * ambient food NPCs, and < 35 draw calls.
  */
 export class BowlingScene {
-  private renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
@@ -247,9 +246,6 @@ export class BowlingScene {
   private pinsetterTableInstanced!: THREE.InstancedMesh;
   private neighborBallsInstanced!: THREE.InstancedMesh;
   private readonly standardRack = getStandardPinRack();
-  private charCache: CharacterAssetCache;
-  private readonly ownsRenderer: boolean;
-  private readonly ownsCharCache: boolean;
   private unsubChars: (() => void) | null = null;
   private trailLine!: THREE.Line;
   private trailPositions!: Float32Array;
@@ -312,43 +308,19 @@ export class BowlingScene {
 
   private cameraMode: RenderTelemetry['cameraMode'] = 'aiming';
   private readonly stats: RenderStats;
-  private resizeObserver: ResizeObserver;
   private laneTex!: THREE.CanvasTexture;
 
   constructor(
-    private readonly container: HTMLElement,
-    sharedRenderer?: THREE.WebGLRenderer,
-    sharedCharCache?: CharacterAssetCache,
+    private readonly renderer: THREE.WebGLRenderer,
+    container: HTMLElement,
+    private readonly charCache: CharacterAssetCache,
   ) {
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = Array.from({ length: TOTAL_CHARACTERS - 1 }, () =>
       this.poseSolver.createOutput(),
     );
 
-    if (sharedRenderer) {
-      this.renderer = sharedRenderer;
-      this.ownsRenderer = false;
-    } else {
-      this.ownsRenderer = true;
-      this.renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        powerPreference: 'high-performance',
-        alpha: false,
-      });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.setSize(
-        container.clientWidth || window.innerWidth,
-        container.clientHeight || window.innerHeight,
-      );
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.12;
-      container.appendChild(this.renderer.domElement);
-    }
-
     this.stats = new RenderStats(this.renderer);
-    this.ownsCharCache = !sharedCharCache;
-    this.charCache = sharedCharCache ?? new CharacterAssetCache();
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#111930');
@@ -371,12 +343,8 @@ export class BowlingScene {
     this.buildTrailAndAimGuide();
     this.buildParticles();
 
-    void this.tryLoadOptimizedPinGlb();
+    void replaceGeometryWithGlb('/assets/bowling_pin.glb', [this.pinInstanced]);
     this.charCache.loadAllBlenderGlbs();
-
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
-    this.resizeObserver.observe(container);
-    window.addEventListener('resize', this.handleResize);
   }
 
   private setupLights(): void {
@@ -552,29 +520,6 @@ export class BowlingScene {
     this.parts = new CharacterParts(this.scene, TOTAL_CHARACTERS, {
       geometries: createPartGeometries(14, 16, 12),
     });
-  }
-
-  private async tryLoadOptimizedPinGlb(): Promise<void> {
-    try {
-      const pinUrl = resolvePublicAssetUrl('/assets/bowling_pin.glb');
-      const resp = await fetch(pinUrl, { method: 'HEAD' });
-      if (!resp.ok) return;
-      const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(pinUrl);
-      let foundGeo: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((obj) => {
-        if (!foundGeo && obj instanceof THREE.Mesh && obj.geometry) {
-          foundGeo = obj.geometry;
-        }
-      });
-      if (foundGeo) {
-        const oldGeo = this.pinInstanced.geometry;
-        this.pinInstanced.geometry = foundGeo;
-        oldGeo.dispose();
-      }
-    } catch {
-      // Procedural USBC LatheGeometry remains seamlessly active
-    }
   }
 
   public getLoadedCharacterGlbs(): CharacterId[] {
@@ -1323,21 +1268,15 @@ export class BowlingScene {
     this.camera.lookAt(this.camCurrentLook);
   }
 
-  public getRenderTelemetry(): RenderTelemetry {
+  public getTelemetry(): RenderTelemetry {
     return this.stats.telemetry(this.cameraMode);
   }
 
-  private handleResize = (): void => {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
-  };
+  public resize(width: number, height: number): void {
+    resizeCamera(this.camera, width, height);
+  }
 
   public dispose(): void {
-    this.resizeObserver.disconnect();
-    window.removeEventListener('resize', this.handleResize);
     this.unsubChars?.();
     this.unsubChars = null;
     for (const tex of this.ballTextureCache.values()) {
@@ -1348,15 +1287,6 @@ export class BowlingScene {
     for (const d of this.alleyBuild.disposables) {
       d.dispose();
     }
-    if (this.ownsCharCache) {
-      for (const geo of Object.values(this.foodGeos)) {
-        geo.dispose();
-      }
-    }
     this.foodMat.dispose();
-    if (this.ownsRenderer) {
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
-    }
   }
 }

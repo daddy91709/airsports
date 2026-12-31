@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { CHAMBARA_CONSTANTS, type ChambaraSnapshot } from '@airsports/game-core';
+import {
+  CHAMBARA_CONSTANTS,
+  type ChambaraSnapshot,
+  isBracketPhase,
+} from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import { buildChambaraEnvironment, CHAMBARA_SPECTATOR_SPOTS } from './chambaraEnvironment.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
@@ -745,8 +749,7 @@ export class ChambaraScene {
     const wz0 = -snap.fighters[0].x;
     const wz1 = -snap.fighters[1].x;
     const isBracket =
-      snap.phase === 'bracket_intro' ||
-      snap.phase === 'bracket_between' ||
+      isBracketPhase(snap.phase) ||
       (snap.phase === 'game_over' && Boolean(snap.tournament));
     const isSplitScreen = !isBracket && !snap.fighters[0].isAi && !snap.fighters[1].isAi;
 

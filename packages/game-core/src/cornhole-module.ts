@@ -4,16 +4,17 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type CornholePhase = 'aiming' | 'flying' | 'scoring' | 'game_over';
 
-export interface CornholePlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type CornholePlayerConfig = SportPlayerConfig;
 
 export interface CornholeConfig {
   players: CornholePlayerConfig[];
@@ -138,18 +139,10 @@ export class CornholeSportModule
   }
 
   public reset(config?: CornholeConfig): void {
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-    const list: CornholePlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
+    const roster = buildRoster(config?.players);
     this.maxRounds = config?.rounds ?? 3;
-    this.players = list.map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[idx % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[idx % defaultColors.length]!,
+    this.players = roster.map((p) => ({
+      ...p,
       roundScore: 0,
       totalScore: 0,
       cornholes: 0,
@@ -176,15 +169,8 @@ export class CornholeSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<CornholePlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   public applyInput(input: CornholeInput): void {

@@ -1,11 +1,13 @@
-import type { CharacterId, ThemeColorId } from '@airsports/protocol';
+import {
+  type SportPlayer,
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+  toSportPlayer,
+} from './roster.js';
 
-export interface TournamentBracketSlot {
-  playerId: string;
-  name: string;
-  characterId: CharacterId;
-  themeColor: ThemeColorId;
-}
+export type TournamentBracketSlot = SportPlayer;
 
 export interface TournamentBracketMatch {
   id: 'sf1' | 'sf2' | 'final';
@@ -26,101 +28,101 @@ export interface TournamentBracketState {
   autoAdvanceSec: number;
 }
 
+/** Phases in which the TV shows the bracket and nobody is playing. */
+export function isBracketPhase(phase: string): boolean {
+  return phase === 'bracket_intro' || phase === 'bracket_between';
+}
+
+function createMatch(
+  id: TournamentBracketMatch['id'],
+  label: string,
+  p1: SportPlayer | null,
+  p2: SportPlayer | null,
+): TournamentBracketMatch {
+  return {
+    id,
+    label,
+    p1: p1 && { ...p1 },
+    p2: p2 && { ...p2 },
+    p1Score: 0,
+    p2Score: 0,
+    winnerId: null,
+    isBye: false,
+    status: 'pending',
+  };
+}
+
+/** Bracket for 3 or 4 players. With 3, the first one goes straight to the final. */
 export function createSingleEliminationBracket(
-  players: readonly TournamentBracketSlot[],
+  players: readonly SportPlayer[],
   autoAdvanceSec = 5.0,
 ): TournamentBracketState {
-  const p0 = players[0]!;
-  const p1 = players[1]!;
-  const p2 = players[2]!;
-
-  if (players.length === 3) {
-    const sf1: TournamentBracketMatch = {
-      id: 'sf1',
-      label: 'Semifinal 1',
-      p1: { ...p0 },
-      p2: null,
-      p1Score: 0,
-      p2Score: 0,
-      winnerId: p0.playerId,
-      isBye: true,
-      status: 'done',
-    };
-    const sf2: TournamentBracketMatch = {
-      id: 'sf2',
-      label: 'Semifinal 2',
-      p1: { ...p1 },
-      p2: { ...p2 },
-      p1Score: 0,
-      p2Score: 0,
-      winnerId: null,
-      isBye: false,
-      status: 'active',
-    };
-    const final: TournamentBracketMatch = {
-      id: 'final',
-      label: 'Grand Final',
-      p1: { ...p0 },
-      p2: null,
-      p1Score: 0,
-      p2Score: 0,
-      winnerId: null,
-      isBye: false,
-      status: 'pending',
-    };
-    return {
-      matches: [sf1, sf2, final],
-      currentMatchIndex: 1,
-      championId: null,
-      autoAdvanceSec,
-    };
+  const [p0, p1, p2, p3] = players as [SportPlayer, SportPlayer, SportPlayer, SportPlayer?];
+  const hasBye = !p3;
+  const sf1 = createMatch('sf1', 'Semifinal 1', p0, hasBye ? null : p1);
+  const sf2 = createMatch('sf2', 'Semifinal 2', hasBye ? p1 : p2, p3 ?? p2);
+  const final = createMatch('final', 'Grand Final', hasBye ? p0 : null, null);
+  if (hasBye) {
+    sf1.winnerId = p0.playerId;
+    sf1.isBye = true;
+    sf1.status = 'done';
+    sf2.status = 'active';
+  } else {
+    sf1.status = 'active';
   }
-
-  const p3 = players[3]!;
-  const sf1: TournamentBracketMatch = {
-    id: 'sf1',
-    label: 'Semifinal 1',
-    p1: { ...p0 },
-    p2: { ...p1 },
-    p1Score: 0,
-    p2Score: 0,
-    winnerId: null,
-    isBye: false,
-    status: 'active',
-  };
-  const sf2: TournamentBracketMatch = {
-    id: 'sf2',
-    label: 'Semifinal 2',
-    p1: { ...p2 },
-    p2: { ...p3 },
-    p1Score: 0,
-    p2Score: 0,
-    winnerId: null,
-    isBye: false,
-    status: 'pending',
-  };
-  const final: TournamentBracketMatch = {
-    id: 'final',
-    label: 'Grand Final',
-    p1: null,
-    p2: null,
-    p1Score: 0,
-    p2Score: 0,
-    winnerId: null,
-    isBye: false,
-    status: 'pending',
-  };
   return {
     matches: [sf1, sf2, final],
-    currentMatchIndex: 0,
+    currentMatchIndex: hasBye ? 1 : 0,
     championId: null,
     autoAdvanceSec,
   };
 }
 
+/**
+ * Decides who plays the first match of a 1v1 sport: the bracket with 3 or 4 players, a direct
+ * duel with 2, a duel against the bot with 1.
+ */
+export function openDuel(
+  players: readonly SportPlayerConfig[] | undefined,
+  options: {
+    autoAdvanceSec: number;
+    createBot: (opponent: SportPlayer) => SportPlayer;
+    chars?: readonly SportPlayer['characterId'][];
+  },
+): { tournament: TournamentBracketState | null; pair: [SportPlayer, SportPlayer]; vsBot: boolean } {
+  const roster = buildRoster(players, { max: 4, chars: options.chars });
+  if (roster.length >= 3) {
+    const tournament = createSingleEliminationBracket(roster, options.autoAdvanceSec);
+    const first = tournament.matches[tournament.currentMatchIndex];
+    return { tournament, pair: [first.p1!, first.p2!], vsBot: false };
+  }
+  const [p0, p1] = roster as [SportPlayer, SportPlayer?];
+  return { tournament: null, pair: [p0, p1 ?? options.createBot(p0)], vsBot: !p1 };
+}
+
+/**
+ * Side a player controls in the current match, or `null` for who is waiting for its turn. Against
+ * the bot any phone controls the human, so a rejoin with a new id keeps working.
+ */
+export function resolveDuelSide(
+  sides: readonly [{ playerId: string }, { playerId: string; isAi: boolean }],
+  tournament: TournamentBracketState | null,
+  playerId: string,
+): 0 | 1 | null {
+  if (sides[0].playerId === playerId) return 0;
+  if (sides[1].playerId === playerId) return 1;
+  return !tournament && sides[1].isAi ? 0 : null;
+}
+
+/** Counts down to the next match; true when it is time to start it. */
+export function stepBracketCountdown(tournament: TournamentBracketState, dt: number): boolean {
+  tournament.autoAdvanceSec = Math.max(0, tournament.autoAdvanceSec - dt);
+  return tournament.autoAdvanceSec <= 0;
+}
+
 export function recordBracketMatchWinner(
   tournament: TournamentBracketState,
-  winner: TournamentBracketSlot,
+  winner: SportPlayer,
   p1Score: number,
   p2Score: number,
   autoAdvanceSec = 5.0,
@@ -132,7 +134,7 @@ export function recordBracketMatchWinner(
   cur.status = 'done';
 
   if (tournament.currentMatchIndex === 0) {
-    tournament.matches[2].p1 = { ...winner };
+    tournament.matches[2].p1 = toSportPlayer(winner);
     tournament.matches[1].status = 'active';
     tournament.currentMatchIndex = 1;
     tournament.autoAdvanceSec = autoAdvanceSec;
@@ -140,7 +142,7 @@ export function recordBracketMatchWinner(
   }
 
   if (tournament.currentMatchIndex === 1) {
-    tournament.matches[2].p2 = { ...winner };
+    tournament.matches[2].p2 = toSportPlayer(winner);
     tournament.matches[2].status = 'active';
     tournament.currentMatchIndex = 2;
     tournament.autoAdvanceSec = autoAdvanceSec;
@@ -155,18 +157,10 @@ export function recordBracketMatchWinner(
 export function updateBracketMetadata(
   tournament: TournamentBracketState | null,
   playerId: string,
-  meta: Partial<Pick<TournamentBracketSlot, 'name' | 'characterId' | 'themeColor'>>,
+  meta: SportPlayerMetadata,
 ): void {
   if (!tournament) return;
-  for (const m of tournament.matches) {
-    for (const slot of [m.p1, m.p2]) {
-      if (slot && slot.playerId === playerId) {
-        if (meta.name) slot.name = meta.name;
-        if (meta.characterId) slot.characterId = meta.characterId;
-        if (meta.themeColor) slot.themeColor = meta.themeColor;
-      }
-    }
-  }
+  applyPlayerMetadata(tournament.matches.flatMap((m) => [m.p1, m.p2]), playerId, meta);
 }
 
 export function cloneTournamentBracket(

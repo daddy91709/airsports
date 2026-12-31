@@ -50,102 +50,46 @@ export interface SportSceneMap {
 
 export type AnySportScene = SportSceneMap[MinigameId];
 
-/**
- * Dynamically imports and instantiates a single sport's 3D scene on demand.
- * Enables Vite code-splitting so the Lobby and Party Hub load zero sport scenes.
- */
+type SceneConstructor<T> = new (
+  renderer: THREE.WebGLRenderer,
+  container: HTMLElement,
+  charCache: CharacterAssetCache,
+) => T;
+
+/** Literal dynamic imports, so Vite emits one chunk per sport and the Lobby and Hub load none. */
+const SCENE_LOADERS: { [K in MinigameId]: () => Promise<SceneConstructor<SportSceneMap[K]>> } = {
+  bowling: async () => (await import('./BowlingScene.js')).BowlingScene,
+  darts: async () => (await import('./DartsScene.js')).DartsScene,
+  golf: async () => (await import('./GolfScene.js')).GolfScene,
+  archery: async () => (await import('./ArcheryScene.js')).ArcheryScene,
+  basketball: async () => (await import('./BasketballScene.js')).BasketballScene,
+  chambara: async () => (await import('./ChambaraScene.js')).ChambaraScene,
+  baseball: async () => (await import('./BaseballScene.js')).BaseballScene,
+  curling: async () => (await import('./CurlingScene.js')).CurlingScene,
+  frisbee: async () => (await import('./FrisbeeScene.js')).FrisbeeScene,
+  boxing: async () => (await import('./BoxingScene.js')).BoxingScene,
+  pingpong: async () => (await import('./PingPongScene.js')).PingPongScene,
+  shuffleboard: async () => (await import('./ShuffleboardScene.js')).ShuffleboardScene,
+  airhockey: async () => (await import('./AirHockeyScene.js')).AirHockeyScene,
+  tennis: async () => (await import('./TennisScene.js')).TennisScene,
+  clayshooting: async () => (await import('./ClayShootingScene.js')).ClayShootingScene,
+  cornhole: async () => (await import('./CornholeScene.js')).CornholeScene,
+  dogfight: async () => (await import('./DogfightScene.js')).DogfightScene,
+  chefflip: async () => (await import('./ChefFlipScene.js')).ChefFlipScene,
+  rafting: async () => (await import('./RaftingScene.js')).RaftingScene,
+  sumo: async () => (await import('./SumoScene.js')).SumoScene,
+  jetski: async () => (await import('./JetSkiScene.js')).JetSkiScene,
+};
+
+/** Downloads (once) and builds the 3D scene of a sport. */
 export async function createSportScene<K extends MinigameId>(
   sport: K,
   renderer: THREE.WebGLRenderer,
   container: HTMLElement,
   charCache: CharacterAssetCache,
 ): Promise<SportSceneMap[K]> {
-  switch (sport) {
-    case 'bowling': {
-      const { BowlingScene } = await import('./BowlingScene.js');
-      return new BowlingScene(container, renderer, charCache) as SportSceneMap[K];
-    }
-    case 'darts': {
-      const { DartsScene } = await import('./DartsScene.js');
-      return new DartsScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'golf': {
-      const { GolfScene } = await import('./GolfScene.js');
-      return new GolfScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'archery': {
-      const { ArcheryScene } = await import('./ArcheryScene.js');
-      return new ArcheryScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'basketball': {
-      const { BasketballScene } = await import('./BasketballScene.js');
-      return new BasketballScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'chambara': {
-      const { ChambaraScene } = await import('./ChambaraScene.js');
-      return new ChambaraScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'baseball': {
-      const { BaseballScene } = await import('./BaseballScene.js');
-      return new BaseballScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'curling': {
-      const { CurlingScene } = await import('./CurlingScene.js');
-      return new CurlingScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'frisbee': {
-      const { FrisbeeScene } = await import('./FrisbeeScene.js');
-      return new FrisbeeScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'boxing': {
-      const { BoxingScene } = await import('./BoxingScene.js');
-      return new BoxingScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'pingpong': {
-      const { PingPongScene } = await import('./PingPongScene.js');
-      return new PingPongScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'shuffleboard': {
-      const { ShuffleboardScene } = await import('./ShuffleboardScene.js');
-      return new ShuffleboardScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'airhockey': {
-      const { AirHockeyScene } = await import('./AirHockeyScene.js');
-      return new AirHockeyScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'tennis': {
-      const { TennisScene } = await import('./TennisScene.js');
-      return new TennisScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'clayshooting': {
-      const { ClayShootingScene } = await import('./ClayShootingScene.js');
-      return new ClayShootingScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'cornhole': {
-      const { CornholeScene } = await import('./CornholeScene.js');
-      return new CornholeScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'dogfight': {
-      const { DogfightScene } = await import('./DogfightScene.js');
-      return new DogfightScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'chefflip': {
-      const { ChefFlipScene } = await import('./ChefFlipScene.js');
-      return new ChefFlipScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'rafting': {
-      const { RaftingScene } = await import('./RaftingScene.js');
-      return new RaftingScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'sumo': {
-      const { SumoScene } = await import('./SumoScene.js');
-      return new SumoScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-    case 'jetski': {
-      const { JetSkiScene } = await import('./JetSkiScene.js');
-      return new JetSkiScene(renderer, container, charCache) as SportSceneMap[K];
-    }
-  }
+  const Scene = await SCENE_LOADERS[sport]();
+  return new Scene(renderer, container, charCache);
 }
 
 /** Tears down a sport: its own cleanup first, then every GPU resource still left in its scene. */

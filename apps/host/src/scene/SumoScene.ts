@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SumoSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type SumoEnvBuild, buildSumoEnvironment } from './sumoEnvironment.js';
 import {
@@ -45,7 +44,6 @@ export class SumoScene {
   private readonly poses: CharacterFrameOutput[];
 
   private leaderPlayerId: string | null = null;
-  private disposed = false;
   private clock = 0;
   private shakeTimer = 0;
   private readonly stats: RenderStats;
@@ -140,22 +138,7 @@ export class SumoScene {
       }
     });
 
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/sumo_belt.glb'), (gltf) => {
-      if (this.disposed) return;
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((o) => {
-        if (!found && o instanceof THREE.Mesh && o.geometry) found = o.geometry.clone();
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        for (const f of this.fighters) {
-          f.beltMesh.geometry.dispose();
-          f.beltMesh.geometry = g.clone();
-        }
-        g.dispose();
-      }
-    });
+    void replaceGeometryWithGlb('/assets/sumo_belt.glb', this.fighters.map((f) => f.beltMesh));
   }
 
   public setLeaderPlayerId(playerId: string | null): void {
@@ -285,7 +268,6 @@ export class SumoScene {
   }
 
   public dispose(): void {
-    this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
   }

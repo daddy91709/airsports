@@ -6,6 +6,7 @@ import {
   clamp,
 } from '@airsports/protocol';
 import { computeTipHeadingRad } from './calibrator.js';
+import { wrapAngle } from './filters.js';
 import { normalizeImuSample } from './normalize.js';
 import type { MotionPlatform, RawImuSample, RotationRateOrder } from './types.js';
 
@@ -31,13 +32,6 @@ const RAD_TO_DEG = 180 / Math.PI;
 const STROKE_COOLDOWN_MS = 240;
 const HEADING_HALF_RANGE_RAD = 0.48;
 const EMA_ALPHA = 0.36;
-
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 /**
  * Full 3D table tennis paddle motion engine:

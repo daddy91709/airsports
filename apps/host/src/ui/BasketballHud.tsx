@@ -1,59 +1,20 @@
-import { BASKETBALL_SPOTS, type BasketballSnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/sceneKit.js';
+import { BASKETBALL_SPOTS } from '@airsports/game-core';
+import { getCharacterById, getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { CrownIcon, FoodIcon } from './HubArtwork.js';
-import type { HubPointerView } from './PartyHub.js';
+import { PointerHandLayer } from './PointerHandLayer.js';
+import type { SportHudProps } from './hudState.js';
+import { ChampionCard, HudControls } from './hudKit.js';
 
-export interface BasketballRackScreenPos {
-  index: number;
-  x: number;
-  y: number;
-}
-
-interface BasketballHudProps {
-  snapshot: BasketballSnapshot;
-  roomCode: string;
-  connectedPlayers: PlayerSummary[];
-  leaderPlayerId: string | null;
-  pointers: HubPointerView[];
-  rackScreenPositions: BasketballRackScreenPos[];
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onSelectMoneyRack: (rackIndex: number) => void;
-  onReturnToHub: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-}
-
-export function BasketballHud(props: BasketballHudProps) {
-  const {
-    snapshot,
-    leaderPlayerId,
-    pointers,
-    rackScreenPositions,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVoteCount,
-    exitVoteTotal,
-    onSelectMoneyRack,
-    onReturnToHub,
-    onToggleMute,
-    onResetGame,
-  } = props;
+export function BasketballHud(props: SportHudProps<'basketball'>) {
+  const { snapshot, leaderPlayerId, pointers, pickerPositions, onPickOption } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.makes - a.makes);
   const isPicking = snapshot.phase === 'pick_money_rack';
-  const activePointers = isPicking
-    ? pointers.filter((p) => p.visible && p.playerId === snapshot.activePlayerId)
-    : [];
+  const activePointers = pointers.filter((p) => p.playerId === snapshot.activePlayerId);
 
   // Overlapping vertical bar ordering: tallest rendered first (behind), shortest in front
   const maxPts = Math.max(18, ...snapshot.players.map((p) => p.totalScore));
@@ -64,22 +25,7 @@ export function BasketballHud(props: BasketballHudProps) {
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
-      <div class="flex items-center justify-end gap-2 pointer-events-auto">
-        {showTelemetry && (
-          <span class="px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700 text-amber-300 font-mono text-[11px]">
-            {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-          </span>
-        )}
-        <button onClick={onReturnToHub} class="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer">
-          Menu{exitVoteCount > 0 ? ` (${exitVoteCount}/${exitVoteTotal})` : ''}
-        </button>
-        <button onClick={onToggleMute} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-          {muted ? 'Audio: OFF' : 'Audio: ON'}
-        </button>
-        <button onClick={onResetGame} class="px-3 py-1 rounded-full bg-slate-950/80 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer">
-          Reset
-        </button>
-      </div>
+      <HudControls hud={props} accent="amber" />
 
       {/* Compact Overlapping Vertical Side Score Bar (hidden during overhead rack picker) */}
       {!isPicking && !snapshot.isGameFinished && (
@@ -160,14 +106,14 @@ export function BasketballHud(props: BasketballHudProps) {
           </div>
 
           <div class="fixed inset-0 pointer-events-none z-20">
-            {rackScreenPositions.map((rp) => {
+            {pickerPositions.map((rp) => {
               const spot = BASKETBALL_SPOTS[rp.index];
               const hovered = snapshot.hoveredRackIndex === rp.index;
               return (
                 <button
                   key={rp.index}
                   data-money-rack={rp.index}
-                  onClick={() => onSelectMoneyRack(rp.index)}
+                  onClick={() => onPickOption(rp.index)}
                   class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full px-3.5 py-1.5 rounded-full border-2 font-black text-xs whitespace-nowrap shadow-xl transition-transform cursor-pointer ${
                     hovered
                       ? 'scale-115 bg-yellow-300 border-white text-slate-950 shadow-[0_0_26px_rgba(253,224,71,0.9)]'
@@ -185,57 +131,7 @@ export function BasketballHud(props: BasketballHudProps) {
           </div>
 
           {/* Live Gloved Pointing Hand ("Manina") */}
-          <div class="pointer-events-none fixed inset-0 z-40 overflow-hidden">
-            {activePointers.map((ptr) => {
-              const themeSpec = getThemeColorById(ptr.themeColor);
-              const charSpec = getCharacterById(ptr.characterId);
-              const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
-              const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
-              const px = ptr.x * vw - 11.5;
-              const py = ptr.y * vh - 5.6;
-              return (
-                <div
-                  key={ptr.playerId}
-                  data-bb-hand={ptr.playerId}
-                  class="absolute left-0 top-0 will-change-transform"
-                  style={{
-                    transform: `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotate(${ptr.tiltRad.toFixed(3)}rad)`,
-                  }}
-                >
-                  <div class="relative w-12 h-14">
-                    <svg viewBox="0 0 64 76" class="w-full h-full">
-                      <path
-                        d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
-                        transform="translate(1.5 3)"
-                        fill="rgba(15,23,42,0.22)"
-                      />
-                      <path
-                        d="M20 34V11c0-4 3-7 7-7s7 3 7 7v17h4c3.5 0 6 2.5 6 6v2h3c3.5 0 6 2.5 6 6v3c3 0 5.5 2.5 5.5 5.5v10c0 9-7.5 16.5-16.5 16.5H28c-7 0-12.5-4.5-15.5-11L6.5 48c-1.8-3.8-.5-8.2 3-9.8 3.2-1.5 6.8-.4 8.7 2.5L20 43.5V34z"
-                        fill="#ffffff"
-                        stroke={themeSpec.hex}
-                        stroke-width="4.5"
-                        stroke-linejoin="round"
-                      />
-                      <path
-                        d="M27 32v10M35 33v9M43 37v7"
-                        stroke={themeSpec.hex}
-                        stroke-width="2.5"
-                        stroke-linecap="round"
-                        opacity="0.55"
-                      />
-                    </svg>
-                    <div
-                      class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black flex items-center gap-0.5 shadow-md whitespace-nowrap border border-white"
-                      style={{ backgroundColor: themeSpec.hex }}
-                    >
-                      <span>P{ptr.slot}</span>
-                      <span class="text-[11px] leading-none">{charSpec.emoji}</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <PointerHandLayer pointers={activePointers} attr="bb-hand" />
         </>
       )}
 
@@ -252,26 +148,12 @@ export function BasketballHud(props: BasketballHudProps) {
 
       {/* Game Over Podium */}
       {snapshot.isGameFinished && (
-        <div class="self-center pointer-events-auto bg-slate-950/92 border-2 border-amber-300 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl">
-          <div class="text-xs font-black tracking-[0.2em] text-amber-300 uppercase">Sunset Rooftop Champion</div>
-          <h2 class="text-3xl font-black text-white mt-1">🏆 {sorted[0]?.name}</h2>
-          <div class="mt-4 flex flex-col gap-2">
-            {sorted.map((p, i) => (
-              <div key={p.playerId} class="flex items-center justify-between px-4 py-2 rounded-xl bg-white/10 text-white font-bold text-sm">
-                <span>#{i + 1} {getCharacterById(p.characterId).emoji} {p.name}</span>
-                <span class="font-mono text-amber-300">{p.totalScore} pts ({p.makes}/{p.attempts})</span>
-              </div>
-            ))}
-          </div>
-          <div class="mt-5 flex gap-3 justify-center">
-            <button onClick={onResetGame} class="px-5 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm cursor-pointer">
-              Play Again
-            </button>
-            <button onClick={onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
-              Main Menu
-            </button>
-          </div>
-        </div>
+        <ChampionCard
+          hud={props}
+          accent="amber"
+          title="Sunset Rooftop Champion"
+          ranking={sorted.map((p) => ({ player: p, score: `${p.totalScore} pts (${p.makes}/${p.attempts})` }))}
+        />
       )}
 
       {/* Compact Bottom Shooter Dock */}

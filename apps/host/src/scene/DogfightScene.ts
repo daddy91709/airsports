@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { DogfightSnapshot } from '@airsports/game-core';
 import { getThemeColorById } from '@airsports/protocol';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import { type DogfightEnvBuild, buildDogfightEnvironment } from './dogfightEnvironment.js';
 import {
   RenderStats,
@@ -229,22 +228,7 @@ export class DogfightScene {
       }
     });
 
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/biplane.glb'), (gltf) => {
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((obj) => {
-        if (!found && obj instanceof THREE.Mesh && obj.geometry) {
-          found = obj.geometry.clone();
-        }
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        for (const p of this.planes) {
-          p.body.geometry.dispose();
-          p.body.geometry = g.clone();
-        }
-      }
-    });
+    void replaceGeometryWithGlb('/assets/biplane.glb', this.planes.map((p) => p.body));
   }
 
   public setLeaderPlayerId(_playerId: string | null): void {

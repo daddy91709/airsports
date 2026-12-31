@@ -4,6 +4,12 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export interface FrisbeeHoleDef {
@@ -57,12 +63,7 @@ export function evaluateFrisbeeLanding(
   return { points: 0, distM, isBullseye: false, isSplash: true, callout: '💦 OCEAN SPLASH!' };
 }
 
-export interface FrisbeePlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type FrisbeePlayerConfig = SportPlayerConfig;
 
 export interface FrisbeeConfig {
   players: FrisbeePlayerConfig[];
@@ -108,9 +109,6 @@ export type FrisbeeEvent =
   | { type: 'DISC_LANDED'; playerId: string; outcome: FrisbeeLandOutcome; x: number; z: number }
   | { type: 'GAME_OVER'; winnerPlayerId: string; players: FrisbeePlayerSnapshot[] };
 
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
-
 export class FrisbeeSportModule
   implements SportModule<FrisbeeConfig, FrisbeeInput, FrisbeeSnapshot, FrisbeeEvent>
 {
@@ -144,14 +142,9 @@ export class FrisbeeSportModule
   }
 
   public reset(config?: FrisbeeConfig): void {
-    const list: FrisbeePlayerConfig[] = config?.players?.length
-      ? config.players
-      : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    this.players = list.slice(0, 4).map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? DEFAULT_CHARS[idx % DEFAULT_CHARS.length]!,
-      themeColor: p.themeColor ?? DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!,
+    const roster = buildRoster(config?.players, { max: 4 });
+    this.players = roster.map((p) => ({
+      ...p,
       holeScores: [null, null, null, null],
       totalScore: 0,
       bullseyes: 0,
@@ -170,15 +163,8 @@ export class FrisbeeSportModule
     this.events = [];
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<FrisbeePlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const p = this.players.find((pl) => pl.playerId === playerId);
-    if (!p) return;
-    if (meta.name) p.name = meta.name;
-    if (meta.characterId) p.characterId = meta.characterId;
-    if (meta.themeColor) p.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.players, playerId, meta);
   }
 
   private currentHole(): FrisbeeHoleDef {

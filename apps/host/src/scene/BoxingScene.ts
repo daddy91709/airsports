@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import type { BoxingSnapshot } from '@airsports/game-core';
+import {
+  type BoxingSnapshot,
+  isBracketPhase,
+} from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import { buildBoxingEnvironment } from './boxingEnvironment.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
@@ -513,8 +516,7 @@ export class BoxingScene {
     const shakeX = this.shakeTimer > 0 ? Math.sin(this.clock * 68) * 0.1 * (this.shakeTimer / 0.22) : 0;
     const shakeY = this.shakeTimer > 0 ? Math.cos(this.clock * 58) * 0.07 * (this.shakeTimer / 0.22) : 0;
     const isBracket =
-      snap.phase === 'bracket_intro' ||
-      snap.phase === 'bracket_between' ||
+      isBracketPhase(snap.phase) ||
       (snap.phase === 'game_over' && Boolean(snap.tournament));
     const isSplitScreen = !isBracket && !snap.boxers[0].isAi && !snap.boxers[1].isAi;
     const lr = Math.min(1, dt * 8.5);

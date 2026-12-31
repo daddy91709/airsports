@@ -1,61 +1,16 @@
-import { GOLF_HOLES, type GolfSnapshot } from '@airsports/game-core';
-import {
-  type PlayerSummary,
-  getCharacterById,
-  getThemeColorById,
-} from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/sceneKit.js';
+import { GOLF_HOLES } from '@airsports/game-core';
+import { getCharacterById, getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
-import { PartyLobby } from './PartyLobby.js';
-
-export interface GolfHudProps {
-  snapshot: GolfSnapshot;
-  roomCode: string;
-  controllerUrl: string;
-  signalingStatus: 'connecting' | 'online' | 'offline';
-  connectedPlayers: PlayerSummary[];
-  partyHostId: string | null;
-  leaderPlayerId: string | null;
-  qrModalOpen: boolean;
-  muted: boolean;
-  showTelemetry: boolean;
-  telemetry: RenderTelemetry;
-  exitVotes: Readonly<Record<string, boolean>>;
-  exitVoteCount: number;
-  exitVoteTotal: number;
-  onReturnToHub: () => void;
-  onOpenQrModal: () => void;
-  onCloseQrModal: () => void;
-  onToggleMute: () => void;
-  onResetGame: () => void;
-}
+import type { SportHudProps } from './hudState.js';
+import { FinalStandings, QrModal, ScorecardControls } from './hudKit.js';
 
 function formatPar(rel: number): string {
   if (rel === 0) return 'E';
   return rel > 0 ? `+${rel}` : String(rel);
 }
 
-export function GolfHud(props: GolfHudProps) {
-  const {
-    snapshot: snap,
-    roomCode,
-    controllerUrl,
-    signalingStatus,
-    connectedPlayers,
-    partyHostId,
-    leaderPlayerId,
-    qrModalOpen,
-    muted,
-    showTelemetry,
-    telemetry,
-    exitVotes,
-    exitVoteCount,
-    exitVoteTotal,
-    onReturnToHub,
-    onCloseQrModal,
-    onToggleMute,
-    onResetGame,
-  } = props;
+export function GolfHud(props: SportHudProps<'golf'>) {
+  const { snapshot: snap, leaderPlayerId } = props;
 
   const active = snap.players[snap.activePlayerIndex];
   const ranked = [...snap.players].sort((a, b) => a.totalStrokes - b.totalStrokes);
@@ -72,45 +27,7 @@ export function GolfHud(props: GolfHudProps) {
             </span>
           </div>
 
-          <div class="flex items-center gap-2">
-            {exitVoteCount > 0 && (
-              <div
-                data-exit-vote-banner="true"
-                class="px-3 py-1 rounded-full bg-rose-500/90 border border-rose-300 text-white font-black text-xs shadow-lg flex items-center gap-1.5 animate-pulse"
-              >
-                <span>🚪 Exit Vote: {exitVoteCount}/{exitVoteTotal}</span>
-                <span>
-                  {connectedPlayers
-                    .filter((p) => p.connected && exitVotes[p.playerId])
-                    .map((p) => getCharacterById(p.characterId).emoji)
-                    .join('')}
-                </span>
-              </div>
-            )}
-            {showTelemetry && (
-              <div class="px-3 py-1 rounded-lg bg-slate-950/85 border border-emerald-500/40 text-emerald-300 font-mono text-xs">
-                {telemetry.fps} FPS | {telemetry.drawCalls} DC | {telemetry.triangles} TRIS
-              </div>
-            )}
-            <button
-              onClick={onReturnToHub}
-              class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-white text-slate-900 font-extrabold text-xs cursor-pointer"
-            >
-              Menu
-            </button>
-            <button
-              onClick={onToggleMute}
-              class="px-3 py-1.5 rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs cursor-pointer"
-            >
-              {muted ? 'Audio: OFF' : 'Audio: ON'}
-            </button>
-            <button
-              onClick={onResetGame}
-              class="px-3 py-1.5 rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
+          <ScorecardControls hud={props} />
         </div>
 
         {/* 5-Hole Compact Table */}
@@ -198,67 +115,16 @@ export function GolfHud(props: GolfHudProps) {
         )}
       </div>
 
-      {qrModalOpen && (
-        <PartyLobby
-          roomCode={roomCode}
-          controllerUrl={controllerUrl}
-          signalingStatus={signalingStatus}
-          connectedPlayers={connectedPlayers}
-          partyHostId={partyHostId}
-          muted={muted}
-          isModalOverlay
-          onEnterHub={onCloseQrModal}
-          onCloseModal={onCloseQrModal}
-          onToggleMute={onToggleMute}
-        />
-      )}
+      <QrModal hud={props} />
 
       {snap.phase === 'game_over' && (
-        <div class="fixed inset-0 bg-slate-950/86 flex items-center justify-center p-4 pointer-events-auto z-30">
-          <div class="w-full max-w-md bg-slate-900 border border-emerald-400/50 rounded-3xl p-8 text-center shadow-2xl">
-            <div class="text-xs font-extrabold uppercase tracking-widest text-emerald-400">
-              Sunny Snack Island Complete
-            </div>
-            <div class="text-5xl mt-3">
-              {isTie ? '🏆' : getCharacterById(ranked[0]!.characterId).emoji}
-            </div>
-            <h2 class="text-3xl font-black text-white mt-2">
-              {isTie ? 'TIE GAME!' : `🏆 ${ranked[0]!.name} WINS!`}
-            </h2>
-            <div class="flex flex-col gap-2 my-5 text-left">
-              {ranked.map((pl, rank) => (
-                <div
-                  key={pl.playerId}
-                  class="flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-950/80 border border-slate-700 border-l-4"
-                  style={{ borderLeftColor: getThemeColorById(pl.themeColor).hex }}
-                >
-                  <span class="flex items-center gap-2 font-black text-white">
-                    <span class="text-slate-400 font-mono text-sm">#{rank + 1}</span>
-                    <span>{getCharacterById(pl.characterId).emoji}</span>
-                    <span>{pl.name}</span>
-                  </span>
-                  <span class="text-xl font-black text-emerald-300">
-                    {pl.totalStrokes} ({formatPar(pl.relativeToPar)})
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div class="flex flex-col gap-2">
-              <button
-                onClick={onResetGame}
-                class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-base cursor-pointer"
-              >
-                Play Again
-              </button>
-              <button
-                onClick={onReturnToHub}
-                class="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-sm cursor-pointer"
-              >
-                Back to Main Menu
-              </button>
-            </div>
-          </div>
-        </div>
+        <FinalStandings
+          hud={props}
+          accent="emerald"
+          title="Sunny Snack Island Complete"
+          isTie={isTie}
+          ranking={ranked.map((p) => ({ player: p, score: `${p.totalStrokes} (${formatPar(p.relativeToPar)})` }))}
+        />
       )}
     </div>
   );

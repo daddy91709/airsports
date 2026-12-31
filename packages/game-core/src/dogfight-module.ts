@@ -1,14 +1,20 @@
+import { type CharacterId, type ThemeColorId, clamp } from '@airsports/protocol';
 import {
-  type CharacterId,
-  type ThemeColorId,
-  clamp,
-} from '@airsports/protocol';
+  type SportPlayer,
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRoster,
+  toSportPlayer,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 import {
   type TournamentBracketState,
   cloneTournamentBracket,
-  createSingleEliminationBracket,
+  isBracketPhase,
+  openDuel,
   recordBracketMatchWinner,
+  stepBracketCountdown,
   updateBracketMetadata,
 } from './tournament.js';
 
@@ -18,12 +24,7 @@ export type DogfightPhase =
   | 'bracket_between'
   | 'game_over';
 
-export interface DogfightPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type DogfightPlayerConfig = SportPlayerConfig;
 
 export interface DogfightConfig {
   players: DogfightPlayerConfig[];
@@ -120,7 +121,7 @@ export class DogfightSportModule
   private fireCooldowns: [number, number] = [0, 0];
   private nextBulletId = 1;
   private tournament: TournamentBracketState | null = null;
-  private allPlayers: DogfightPlayerConfig[] = [];
+  private allPlayers: SportPlayer[] = [];
   private lastCallout: string | null = null;
   private winnerPlayerId: string | null = null;
   private aiPhase = 0;
@@ -131,19 +132,8 @@ export class DogfightSportModule
   }
 
   public reset(config?: DogfightConfig): void {
-    const defaultChars: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza'];
-    const defaultColors: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
     this.roundSeconds = config?.roundSeconds ?? 90;
-    const raw: DogfightPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-    this.allPlayers = raw.map((p, idx) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? defaultChars[idx % defaultChars.length]!,
-      themeColor: p.themeColor ?? defaultColors[idx % defaultColors.length]!,
-    }));
+    this.allPlayers = buildRoster(config?.players);
 
     this.events = [];
     this.winnerPlayerId = null;
@@ -151,41 +141,22 @@ export class DogfightSportModule
     this.bullets = [];
     this.nextBulletId = 1;
 
-    if (this.allPlayers.length >= 3) {
-      this.tournament = createSingleEliminationBracket(
-        this.allPlayers.slice(0, 4).map((p) => ({
-          playerId: p.playerId,
-          name: p.name,
-          characterId: p.characterId ?? 'pizza',
-          themeColor: p.themeColor ?? 'sky',
-        })),
-        5.0,
-      );
-      const m = this.tournament.matches[this.tournament.currentMatchIndex]!;
-      this.spawnMatchPlanes(
-        this.toPlaneSlot(m.p1!, false, -38, 25, 38, Math.PI * 0.75),
-        this.toPlaneSlot(m.p2!, false, 38, 26, -38, -Math.PI * 0.25),
-      );
-      this.phase = 'bracket_intro';
-    } else {
-      this.tournament = null;
-      const p0 = this.allPlayers[0]!;
-      const p1: DogfightPlayerConfig = this.allPlayers[1] ?? {
+    const { tournament, pair, vsBot } = openDuel(this.allPlayers, {
+      autoAdvanceSec: 5.0,
+      createBot: (p0) => ({
         playerId: 'ai_pilot',
         name: 'Ace Bot',
         characterId: p0.characterId === 'burger' ? 'nigiri' : 'burger',
         themeColor: p0.themeColor === 'coral' ? 'sky' : 'coral',
-      };
-      this.spawnMatchPlanes(
-        this.toPlaneSlot(p0, false, -38, 25, 38, Math.PI * 0.75),
-        this.toPlaneSlot(p1, this.allPlayers.length < 2, 38, 26, -38, -Math.PI * 0.25),
-      );
-      this.phase = 'fighting';
-    }
+      }),
+    });
+    this.tournament = tournament;
+    this.spawnMatchPlanes(...pair, vsBot);
+    this.phase = tournament ? 'bracket_intro' : 'fighting';
   }
 
   private toPlaneSlot(
-    p: DogfightPlayerConfig,
+    p: SportPlayer,
     isAi: boolean,
     x: number,
     y: number,
@@ -193,10 +164,7 @@ export class DogfightSportModule
     yaw: number,
   ): DogfightPlaneSnapshot {
     return {
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? 'pizza',
-      themeColor: p.themeColor ?? 'sky',
+      ...toSportPlayer(p),
       isAi,
       x,
       y,
@@ -217,25 +185,20 @@ export class DogfightSportModule
     };
   }
 
-  private spawnMatchPlanes(a: DogfightPlaneSnapshot, b: DogfightPlaneSnapshot): void {
-    this.fighters = [a, b];
+  private spawnMatchPlanes(p0: SportPlayer, p1: SportPlayer, p1IsAi: boolean): void {
+    this.fighters = [
+      this.toPlaneSlot(p0, false, -38, 25, 38, Math.PI * 0.75),
+      this.toPlaneSlot(p1, p1IsAi, 38, 26, -38, -Math.PI * 0.25),
+    ];
     this.bullets = [];
     this.fireCooldowns = [0, 0];
     this.timeLeft = this.roundSeconds;
     this.lastCallout = null;
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: Partial<Pick<DogfightPlayerConfig, 'name' | 'characterId' | 'themeColor'>>,
-  ): void {
-    const f = this.fighters.find((pl) => pl.playerId === playerId);
-    if (f) {
-      if (meta.name) f.name = meta.name;
-      if (meta.characterId) f.characterId = meta.characterId;
-      if (meta.themeColor) f.themeColor = meta.themeColor;
-    }
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
     updateBracketMetadata(this.tournament, playerId, meta);
+    applyPlayerMetadata(this.fighters, playerId, meta);
   }
 
   public applyInput(input: DogfightInput): void {
@@ -276,10 +239,7 @@ export class DogfightSportModule
     if (this.phase === 'bracket_between') {
       const m = this.tournament.matches[this.tournament.currentMatchIndex]!;
       if (m.p1 && m.p2) {
-        this.spawnMatchPlanes(
-          this.toPlaneSlot(m.p1, false, -38, 25, 38, Math.PI * 0.75),
-          this.toPlaneSlot(m.p2, false, 38, 26, -38, -Math.PI * 0.25),
-        );
+        this.spawnMatchPlanes(m.p1, m.p2, false);
         this.phase = 'fighting';
       }
     }
@@ -288,10 +248,9 @@ export class DogfightSportModule
   public step(dt: number): void {
     const clamped = Math.min(0.05, Math.max(0.001, dt));
 
-    if (this.phase === 'bracket_intro' || this.phase === 'bracket_between') {
+    if (isBracketPhase(this.phase)) {
       if (this.tournament) {
-        this.tournament.autoAdvanceSec = Math.max(0, this.tournament.autoAdvanceSec - clamped);
-        if (this.tournament.autoAdvanceSec <= 0) {
+        if (stepBracketCountdown(this.tournament, clamped)) {
           this.advanceBracket();
         }
       }
@@ -481,12 +440,7 @@ export class DogfightSportModule
       const s1 = this.fighters[1].balloons;
       const res = recordBracketMatchWinner(
         this.tournament,
-        {
-          playerId: winner.playerId,
-          name: winner.name,
-          characterId: winner.characterId,
-          themeColor: winner.themeColor,
-        },
+        winner,
         s0,
         s1,
         4.5,

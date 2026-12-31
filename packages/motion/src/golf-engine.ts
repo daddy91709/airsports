@@ -1,5 +1,6 @@
 import { type ControllerPhase, type GolfPuttPayload, clamp } from '@airsports/protocol';
 import { computeTipHeadingRad } from './calibrator.js';
+import { wrapAngle } from './filters.js';
 import type { RawImuSample } from './types.js';
 
 export interface GolfMotionOutput {
@@ -14,13 +15,6 @@ const DEG_TO_RAD = Math.PI / 180;
 const MIN_PUTT_GYRO_DEG = 55;
 const MIN_PUTT_ACCEL = 1.6;
 const COOLDOWN_MS = 400;
-
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 /**
  * Hold-to-Putt motion engine for Mini Golf.

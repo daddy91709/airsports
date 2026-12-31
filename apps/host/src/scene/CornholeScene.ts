@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   CORNHOLE_BOARD,
   type CornholeSnapshot,
   getCornholeBoardSurfaceY,
 } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, loadSingleGlbGeometry, replaceGeometryWithGlb } from './characterAssets.js';
 import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type CornholeEnvBuild, buildCornholeEnvironment } from './cornholeEnvironment.js';
 import {
@@ -193,32 +192,14 @@ export class CornholeScene {
   }
 
   private loadGlbs(): void {
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/cornhole_board.glb'), (gltf) => {
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((obj) => {
-        if (!found && obj instanceof THREE.Mesh && obj.geometry) {
-          found = obj.geometry.clone();
-        }
-      });
-      if (found) {
-        this.boardMesh.geometry.dispose();
-        this.boardMesh.geometry = found;
-        this.boardMesh.position.set(CORNHOLE_BOARD.centerX, 0.0, CORNHOLE_BOARD.centerZ);
-      }
+    void replaceGeometryWithGlb('/assets/cornhole_board.glb', [this.boardMesh], () => {
+      this.boardMesh.position.set(CORNHOLE_BOARD.centerX, 0.0, CORNHOLE_BOARD.centerZ);
     });
-    loader.load(resolvePublicAssetUrl('/assets/cornhole_bag.glb'), (gltf) => {
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((obj) => {
-        if (!found && obj instanceof THREE.Mesh && obj.geometry) {
-          found = obj.geometry.clone();
-        }
-      });
-      if (found) {
-        this.bagGeo.dispose();
-        this.bagGeo = found;
-        this.bagsInstanced.geometry = found;
-      }
+    void loadSingleGlbGeometry('/assets/cornhole_bag.glb').then((g) => {
+      if (!g) return;
+      this.bagGeo.dispose();
+      this.bagGeo = g;
+      this.bagsInstanced.geometry = g;
     });
   }
 

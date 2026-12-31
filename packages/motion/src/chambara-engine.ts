@@ -6,6 +6,7 @@ import {
   clamp,
 } from '@airsports/protocol';
 import { computeTipHeadingRad } from './calibrator.js';
+import { wrapAngle } from './filters.js';
 import { normalizeImuSample } from './normalize.js';
 import type { MotionPlatform, RawImuSample, RotationRateOrder, Vec3 } from './types.js';
 
@@ -28,13 +29,6 @@ const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const SLASH_COOLDOWN_MS = 400;
 const FORWARD_LATCH_WINDOW_MS = 120;
-
-function wrapAngle(rad: number): number {
-  let a = rad;
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
-}
 
 /**
  * 3D Chambara swordplay motion engine:

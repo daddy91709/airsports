@@ -1114,7 +1114,7 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
     (window as unknown as Record<string, { simulateDartThrow: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateDartThrow({ aimX: 0, aimY: 0, power: 0.74 });
   });
   await hostPage.waitForFunction(() => {
-    const ds = (window as unknown as Record<string, { getDartsSnapshot: () => { stuckDarts: unknown[]; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot();
+    const ds = (window as unknown as Record<string, { getSnapshot: (sport: string) => { stuckDarts: unknown[]; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('darts');
     return ds.stuckDarts.length === 1 && ds.players[0]!.totalScore === 50;
   }, { timeout: 6000 });
   await hostPage.waitForTimeout(180);
@@ -1125,19 +1125,19 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-darts-reaction.png') });
 
   // Wait for impact pause -> throw T20 (60) & single 20 (20) -> rotates to P2!
-  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getDartsSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot().phase === 'aiming');
+  await hostPage.waitForFunction(() => (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('darts').phase === 'aiming');
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateDartThrow: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateDartThrow({ aimX: 0, aimY: 0.101, power: 0.74 });
   });
   await hostPage.waitForFunction(() => {
-    const ds = (window as unknown as Record<string, { getDartsSnapshot: () => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot();
+    const ds = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('darts');
     return ds.phase === 'aiming' && ds.players[0]!.totalScore === 110;
   }, { timeout: 6000 });
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateDartThrow: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateDartThrow({ aimX: 0, aimY: 0.06, power: 0.74 });
   });
   await hostPage.waitForFunction(() => {
-    const ds = (window as unknown as Record<string, { getDartsSnapshot: () => { activePlayerIndex: number; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDartsSnapshot();
+    const ds = (window as unknown as Record<string, { getSnapshot: (sport: string) => { activePlayerIndex: number; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('darts');
     return ds.activePlayerIndex === 1 && ds.players[0]!.totalScore === 130;
   }, { timeout: 8000 });
 
@@ -1218,7 +1218,7 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
     (window as unknown as Record<string, { simulateGolfPutt: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateGolfPutt({ aimAngleRad: 0, power: 0.45 });
   });
   await hostPage.waitForFunction(() => {
-    const gs = (window as unknown as Record<string, { getGolfSnapshot: () => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getGolfSnapshot();
+    const gs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('golf');
     return gs.phase === 'cup_drop' && gs.lastCallout === 'HOLE IN ONE!';
   }, { timeout: 10000 });
 
@@ -1234,7 +1234,7 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
     (window as unknown as Record<string, { simulateGolfPutt: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateGolfPutt({ aimAngleRad: 0.18, power: 0.16 });
   });
   await hostPage.waitForFunction(() => {
-    const gs = (window as unknown as Record<string, { getGolfSnapshot: () => { phase: string; players: Array<{ currentHoleStrokes: number }> } }>)['__AIRSPORTS_DEBUG__']!.getGolfSnapshot();
+    const gs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; players: Array<{ currentHoleStrokes: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('golf');
     return gs.phase === 'aiming' && gs.players[0]!.currentHoleStrokes === 1;
   }, { timeout: 10000 });
   await hostPage.waitForTimeout(750);
@@ -1311,7 +1311,7 @@ test('Archery: Royal Orchard Festival, wind & 10-ring scoring, briefing, < 35 DC
 
   // Fire Bullseye X from controller compensating for the live 2D diagonal wind gust!
   const aimComp = await hostPage.evaluate(() => {
-    const as = (window as unknown as Record<string, { getArcherySnapshot: () => { distanceM: number; windX: number; windY: number } }>)['__AIRSPORTS_DEBUG__']!.getArcherySnapshot();
+    const as = (window as unknown as Record<string, { getSnapshot: (sport: string) => { distanceM: number; windX: number; windY: number } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('archery');
     const df = as.distanceM / 20;
     const scale = df * df * 0.095;
     return { aimX: -as.windX * scale, aimY: -as.windY * scale };
@@ -1320,7 +1320,7 @@ test('Archery: Royal Orchard Festival, wind & 10-ring scoring, briefing, < 35 DC
     (window as unknown as Record<string, { simulateArrowShot: (r: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateArrowShot({ aimX: comp.aimX, aimY: comp.aimY, drawPower: 0.85 });
   }, aimComp);
   await hostPage.waitForFunction(() => {
-    const as = (window as unknown as Record<string, { getArcherySnapshot: () => { stuckArrows: unknown[]; players: Array<{ totalScore: number; xCount: number }> } }>)['__AIRSPORTS_DEBUG__']!.getArcherySnapshot();
+    const as = (window as unknown as Record<string, { getSnapshot: (sport: string) => { stuckArrows: unknown[]; players: Array<{ totalScore: number; xCount: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('archery');
     return as.stuckArrows.length === 1 && as.players[0]!.totalScore === 10 && as.players[0]!.xCount === 1;
   }, { timeout: 8000 });
   await hostPage.waitForTimeout(220);
@@ -1392,7 +1392,7 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
   await ctrl1Page.waitForSelector('#bb-pick-pad');
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('basketball');
     return bs.phase === 'pick_money_rack';
   });
   await hostPage.waitForTimeout(700);
@@ -1420,16 +1420,16 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
     (window as unknown as Record<string, { simulateBasketballShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballShot({ aimAngleRad: 0.068, power: 0.7 });
   });
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('basketball');
     return bs.phase === 'result' && bs.lastCallout === 'RIM OUT!';
   }, undefined, { timeout: 8000 });
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-basketball-rimout.png') });
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; ballVisible: boolean; ballInRack: number } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; ballVisible: boolean; ballInRack: number } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('basketball');
     return (bs.phase === 'ready' && bs.ballInRack === 2) || (!bs.ballVisible && bs.phase === 'result');
   }, undefined, { timeout: 6000 });
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; ballInRack: number } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; ballInRack: number } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('basketball');
     return bs.phase === 'ready' && bs.ballInRack === 2;
   }, undefined, { timeout: 6000 });
 
@@ -1438,7 +1438,7 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
     (window as unknown as Record<string, { simulateBasketballShot: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBasketballShot({ aimAngleRad: 0, power: 0.72 });
   });
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBasketballSnapshot: () => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getBasketballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('basketball');
     return bs.phase === 'result' && bs.players[0]!.totalScore === 1;
   }, undefined, { timeout: 8000 });
   await hostPage.waitForTimeout(160);
@@ -1516,7 +1516,7 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
     (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'guard', guardAngle: 'horizontal' });
   });
   await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ guardAngle: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ guardAngle: string }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
     return cs.fighters[0]!.guardAngle === 'horizontal';
   }, undefined, { timeout: 6000 });
   await hostPage.waitForTimeout(260);
@@ -1537,7 +1537,7 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
       (window as unknown as Record<string, { simulateChambaraAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateChambaraAction({ kind: 'slash', slashDir: 'right', power: 0.95 });
     }),
     () => hostPage.evaluate(() => {
-      const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ hitsLanded: number; x: number }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+      const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ hitsLanded: number; x: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
       return cs.fighters[0]!.hitsLanded >= 1 || cs.fighters[1]!.x > 1.25;
     }),
   );
@@ -1608,7 +1608,7 @@ test('Baseball: Starlight Snack Stadium Home Run Derby, sweet-spot HR, briefing,
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
   await ctrl1Page.waitForSelector('#baseball-pad');
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('baseball');
     return bs.phase === 'batter_ready';
   }, undefined, { timeout: 6000 });
   await hostPage.waitForTimeout(550);
@@ -1618,20 +1618,20 @@ test('Baseball: Starlight Snack Stadium Home Run Derby, sweet-spot HR, briefing,
   // Tap pad to confirm Batter Ready -> starts pitch windup!
   await ctrl1Page.click('#baseball-pad');
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('baseball');
     return bs.phase === 'windup' || bs.phase === 'pitching';
   }, undefined, { timeout: 6000 });
 
   // Wait for pitch to enter home-plate zone, then swing!
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string; ballPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; ballPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('baseball');
     return bs.phase === 'pitching' && bs.ballPos.z >= -1.8 && bs.ballPos.z <= 0.6;
   }, undefined, { timeout: 8000 });
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateBaseballSwing: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBaseballSwing({ power: 0.96, elevation: 0.25 });
   });
   await hostPage.waitForFunction(() => {
-    const bs = (window as unknown as Record<string, { getBaseballSnapshot: () => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getBaseballSnapshot();
+    const bs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; lastCallout: string | null } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('baseball');
     return (bs.phase === 'ball_flight' || bs.phase === 'result') && Boolean(bs.lastCallout);
   }, undefined, { timeout: 6000 });
   await hostPage.waitForTimeout(220);
@@ -1709,12 +1709,12 @@ test('Curling: Alpine Cozy Ice Hall, slide & live broom sweep, briefing, < 35 DC
     (window as unknown as Record<string, { simulateCurlingThrow: (t: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateCurlingThrow({ aimAngleRad: 0, power: 0.65, curlSpin: 0.2 });
   });
   await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getCurlingSnapshot: () => { phase: string; stones: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCurlingSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; stones: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('curling');
     return cs.phase === 'sliding' && cs.stones.length === 1 && cs.stones[0]!.z < 6.4;
   }, undefined, { timeout: 6000 });
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-curling-release.png') });
   await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getCurlingSnapshot: () => { phase: string; stones: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCurlingSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; stones: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('curling');
     return cs.phase === 'sliding' && cs.stones.length === 1 && cs.stones[0]!.z < 4.5;
   }, undefined, { timeout: 6000 });
   await ctrl1Page.evaluate(() => {
@@ -1795,7 +1795,7 @@ test('Frisbee: Tropical Beach Cove disc glide & floating sandbar target, briefin
     (window as unknown as Record<string, { simulateFrisbeeThrow: (t: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateFrisbeeThrow({ aimAngleRad: 0, power: 0.52, tiltRad: 0 });
   });
   await hostPage.waitForFunction(() => {
-    const fs = (window as unknown as Record<string, { getFrisbeeSnapshot: () => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getFrisbeeSnapshot();
+    const fs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('frisbee');
     return fs.phase === 'result' && fs.players[0]!.totalScore >= 30;
   }, undefined, { timeout: 8000 });
   await hostPage.waitForTimeout(180);
@@ -1873,7 +1873,7 @@ test('Boxing: Neon Candy Boxing Arena, gloves, punches & HP damage, briefing, < 
     (window as unknown as Record<string, { simulateBoxingAction: (a: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateBoxingAction({ kind: 'uppercut', power: 0.96 });
   });
   await hostPage.waitForFunction(() => {
-    const bx = (window as unknown as Record<string, { getBoxingSnapshot: () => { boxers: Array<{ hp: number; punchesLanded: number }> } }>)['__AIRSPORTS_DEBUG__']!.getBoxingSnapshot();
+    const bx = (window as unknown as Record<string, { getSnapshot: (sport: string) => { boxers: Array<{ hp: number; punchesLanded: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('boxing');
     return bx.boxers[1]!.hp < 100;
   }, undefined, { timeout: 6000 });
   await hostPage.waitForTimeout(140);
@@ -1951,12 +1951,12 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
   // Verify Left/Right handedness setup syncs directly from phone to Host!
   await ctrl1Page.click('#pp-hand-left');
   await hostPage.waitForFunction(() => {
-    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ handedness: string }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    const pp = (window as unknown as Record<string, { getSnapshot: (sport: string) => { players: Array<{ handedness: string }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('pingpong');
     return pp.players[0]!.handedness === 'left';
   }, undefined, { timeout: 4000 });
   await ctrl1Page.click('#pp-hand-right');
   await hostPage.waitForFunction(() => {
-    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ handedness: string }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    const pp = (window as unknown as Record<string, { getSnapshot: (sport: string) => { players: Array<{ handedness: string }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('pingpong');
     return pp.players[0]!.handedness === 'right';
   }, undefined, { timeout: 4000 });
 
@@ -1965,7 +1965,7 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
     (window as unknown as Record<string, { simulatePingPongPose: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongPose({ paddleX: 0.45, paddleYaw: 0.25, paddleRoll: 0.2 });
   });
   await hostPage.waitForFunction(() => {
-    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ paddleX: number }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    const pp = (window as unknown as Record<string, { getSnapshot: (sport: string) => { players: Array<{ paddleX: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('pingpong');
     return pp.players[0]!.paddleX > 0.3;
   }, undefined, { timeout: 4000 });
 
@@ -1977,7 +1977,7 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
     (window as unknown as Record<string, { simulatePingPongPose: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongPose({ paddleX: -0.55, paddleYaw: -0.25, paddleRoll: -0.2 });
   });
   await hostPage.waitForFunction(() => {
-    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { players: Array<{ paddleX: number; strokeSide: string }> } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    const pp = (window as unknown as Record<string, { getSnapshot: (sport: string) => { players: Array<{ paddleX: number; strokeSide: string }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('pingpong');
     return pp.players[0]!.paddleX < -0.4 && pp.players[0]!.strokeSide === 'backhand';
   }, undefined, { timeout: 4000 });
   await hostPage.waitForTimeout(280);
@@ -1988,7 +1988,7 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
     (window as unknown as Record<string, { simulatePingPongStroke: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulatePingPongStroke({ aimX: 0.35, power: 0.72, spin: 0.25 });
   });
   await hostPage.waitForFunction(() => {
-    const pp = (window as unknown as Record<string, { getPingPongSnapshot: () => { phase: string; rallyCount: number } }>)['__AIRSPORTS_DEBUG__']!.getPingPongSnapshot();
+    const pp = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; rallyCount: number } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('pingpong');
     return pp.phase === 'rally' && pp.rallyCount >= 1;
   }, undefined, { timeout: 6000 });
   await hostPage.waitForTimeout(260);
@@ -2069,7 +2069,7 @@ test('Shuffleboard: Sunset Cruise Lido Deck, puck GLB & 10-zone glide, briefing,
     (window as unknown as Record<string, { simulateShuffleboardSlide: (s: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateShuffleboardSlide({ aimAngleRad: 0, power: 0.69 });
   });
   await hostPage.waitForFunction(() => {
-    const ss = (window as unknown as Record<string, { getShuffleboardSnapshot: () => { phase: string; pucks: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getShuffleboardSnapshot();
+    const ss = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; pucks: Array<{ z: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('shuffleboard');
     return ss.phase === 'aiming' && ss.pucks.length === 1 && ss.pucks[0]!.z < -4.0;
   }, undefined, { timeout: 9000 });
   await hostPage.waitForTimeout(180);
@@ -2162,7 +2162,7 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-splitscreen.png') });
 
   const is2pHuman = await hostPage.evaluate(() => {
-    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { fighters: Array<{ isAi: boolean; name: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ isAi: boolean; name: string }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
     return !cs.fighters[0]!.isAi && !cs.fighters[1]!.isAi && cs.fighters[0]!.name === 'Kenji' && cs.fighters[1]!.name === 'Yuki';
   });
   expect(is2pHuman).toBe(true);
@@ -2170,13 +2170,13 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   // Rapid simultaneous slashes from P2 to push P1 off the floating ring across 2 rounds!
   for (let round = 1; round <= 2; round++) {
     await hostPage.waitForFunction(() => {
-      const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+      const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
       return cs.phase === 'fighting';
     }, undefined, { timeout: 6000 });
 
     for (let s = 0; s < 12; s++) {
       const done = await hostPage.evaluate(() => {
-        const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+        const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
         return cs.phase !== 'fighting';
       });
       if (done) break;
@@ -2189,7 +2189,7 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
 
   // Verify game_over and Yuki awarded Chambara win + Party Crown!
   await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string; winnerPlayerId: string | null } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; winnerPlayerId: string | null } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
     return cs.phase === 'game_over' && Boolean(cs.winnerPlayerId);
   }, undefined, { timeout: 10000 });
 
@@ -2309,7 +2309,7 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
     dbg.launchGame('chambara', true);
   });
   await hostPage.waitForFunction(() => {
-    const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string; tournament: unknown } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; tournament: unknown } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
     return cs.phase === 'bracket_intro' && Boolean(cs.tournament);
   });
   await hostPage.waitForTimeout(350);
@@ -2317,16 +2317,16 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
 
   const playMatch = async (winnerSlot: number, expectedNextPhase: string) => {
     await hostPage.evaluate(() => {
-      (window as unknown as Record<string, { advanceChambaraBracket: () => void }>)['__AIRSPORTS_DEBUG__']!.advanceChambaraBracket();
+      (window as unknown as Record<string, { applyInput: (sport: string, input: object) => void }>)['__AIRSPORTS_DEBUG__']!.applyInput('chambara', { type: 'ADVANCE_BRACKET' });
     });
     for (let r = 0; r < 2; r++) {
       await hostPage.waitForFunction(() => {
-        const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+        const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
         return cs.phase === 'fighting';
       }, undefined, { timeout: 8000 });
       for (let s = 0; s < 12; s++) {
         const st = await hostPage.evaluate(() => {
-          return (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot().phase;
+          return (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara').phase;
         });
         if (st !== 'fighting') break;
         await pages[winnerSlot]!.evaluate(() => {
@@ -2337,7 +2337,7 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
     }
     await hostPage.waitForFunction(
       (exp) => {
-        const cs = (window as unknown as Record<string, { getChambaraSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getChambaraSnapshot();
+        const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chambara');
         return cs.phase === exp;
       },
       expectedNextPhase,
@@ -2359,8 +2359,8 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-chambara-bracket-final.png') });
 
   const finalState = await hostPage.evaluate(() => {
-    const dbg = (window as unknown as Record<string, { getChambaraSnapshot: () => { tournament: { championId: string | null } | null }; getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!;
-    return { championId: dbg.getChambaraSnapshot().tournament?.championId, drawCalls: dbg.getTelemetry().drawCalls };
+    const dbg = (window as unknown as Record<string, { getSnapshot: (sport: string) => { tournament: { championId: string | null } | null }; getTelemetry: () => { drawCalls: number } }>)['__AIRSPORTS_DEBUG__']!;
+    return { championId: dbg.getSnapshot('chambara').tournament?.championId, drawCalls: dbg.getTelemetry().drawCalls };
   });
   expect(finalState.championId).toBeTruthy();
   expect(finalState.drawCalls).toBeLessThan(35);
@@ -2439,8 +2439,8 @@ test('Air Hockey: Neon top-down table, overhead food players & mallets, puck str
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-airhockey-action.png') });
 
   const telemetry = await hostPage.evaluate(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number }; getAirHockeySnapshot: () => { players: Array<{ malletZ: number }>; puckPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!;
-    return { ...dbg.getTelemetry(), snap: dbg.getAirHockeySnapshot() };
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number }; getSnapshot: (sport: string) => { players: Array<{ malletZ: number }>; puckPos: { z: number } } }>)['__AIRSPORTS_DEBUG__']!;
+    return { ...dbg.getTelemetry(), snap: dbg.getSnapshot('airhockey') };
   });
   console.log(`[e2e] Air Hockey telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS`);
   expect(telemetry.drawCalls).toBeLessThan(35);
@@ -2502,8 +2502,8 @@ test('Tennis 2v2: overhead 4-box pointer pick with bot autofill, single-camera d
 
   await ctrlPage.click('#briefing-ready-btn');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getMode: () => string; getTennisSnapshot: () => { phase: string } }>)['__AIRSPORTS_DEBUG__']!;
-    return dbg.getMode() === 'game' && dbg.getTennisSnapshot().phase === 'pick_slots';
+    const dbg = (window as unknown as Record<string, { getMode: () => string; getSnapshot: (sport: string) => { phase: string } }>)['__AIRSPORTS_DEBUG__']!;
+    return dbg.getMode() === 'game' && dbg.getSnapshot('tennis').phase === 'pick_slots';
   });
   await hostPage.waitForTimeout(420);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-tennis-pick.png') });
@@ -2513,14 +2513,14 @@ test('Tennis 2v2: overhead 4-box pointer pick with bot autofill, single-camera d
     (window as unknown as Record<string, { simulateTennisSelectSlot: (idx: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTennisSelectSlot(1);
   });
   await hostPage.waitForFunction(() => {
-    const ts = (window as unknown as Record<string, { getTennisSnapshot: () => { pickAssignments: Array<{ name: string } | null> } }>)['__AIRSPORTS_DEBUG__']!.getTennisSnapshot();
+    const ts = (window as unknown as Record<string, { getSnapshot: (sport: string) => { pickAssignments: Array<{ name: string } | null> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('tennis');
     return ts.pickAssignments[1]?.name === 'Sara';
   });
   await ctrlPage.evaluate(() => {
     (window as unknown as Record<string, { simulateTennisStartMatch: () => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateTennisStartMatch();
   });
   await hostPage.waitForFunction(() => {
-    const ts = (window as unknown as Record<string, { getTennisSnapshot: () => { phase: string; slots: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!.getTennisSnapshot();
+    const ts = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; slots: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('tennis');
     return ts.phase === 'serve' || ts.phase === 'rally';
   });
   await ctrlPage.waitForSelector('#tennis-pad');
@@ -2533,8 +2533,8 @@ test('Tennis 2v2: overhead 4-box pointer pick with bot autofill, single-camera d
   await ctrlPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-tennis.png') });
 
   const telemetry = await hostPage.evaluate(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number }; getTennisSnapshot: () => { slots: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    return { ...dbg.getTelemetry(), aiCount: dbg.getTennisSnapshot().slots.filter((s) => s.isAi).length };
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number; triangles: number }; getSnapshot: (sport: string) => { slots: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    return { ...dbg.getTelemetry(), aiCount: dbg.getSnapshot('tennis').slots.filter((s) => s.isAi).length };
   });
   console.log(`[e2e] Tennis 2v2 telemetry: ${telemetry.drawCalls} DC, ${telemetry.triangles} TRIS, bots=${telemetry.aiCount}`);
   expect(telemetry.drawCalls).toBeLessThan(35);
@@ -2596,15 +2596,15 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
 
   await ctrlPage.click('#briefing-ready-btn');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getMode: () => string; getClayShootingSnapshot: () => { phase: string; clays: Array<{ alive: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    const cs = dbg.getClayShootingSnapshot();
+    const dbg = (window as unknown as Record<string, { getMode: () => string; getSnapshot: (sport: string) => { phase: string; clays: Array<{ alive: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const cs = dbg.getSnapshot('clayshooting');
     return dbg.getMode() === 'game' && cs.phase === 'flying' && cs.clays.some((c) => c.alive);
   }, undefined, { timeout: 8000 });
   await ctrlPage.waitForSelector('#clay-pad');
 
   // Aim at the live clay position and capture the behind-the-back POV + pinpoint reticle!
   const aim = await hostPage.evaluate(() => {
-    const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+    const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('clayshooting');
     const c = cs.clays.find((t) => t.alive)!;
     const dx = c.pos.x - 0;
     const dy = c.pos.y - 1.48;
@@ -2629,7 +2629,7 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
   await actUntil(
     async (attempt) => {
       const shotAim = await hostPage.evaluate((leadSec) => {
-        const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { phase: string; shellsLeft: number; clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+        const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; shellsLeft: number; clays: Array<{ alive: boolean; pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number } }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('clayshooting');
         const c = cs.clays.find((t) => t.alive);
         if (!c || cs.phase !== 'flying' || cs.shellsLeft <= 0) return null;
         const dx = c.pos.x + c.vel.x * leadSec;
@@ -2647,7 +2647,7 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
       }, shotAim);
     },
     () => hostPage.evaluate(() => {
-      const cs = (window as unknown as Record<string, { getClayShootingSnapshot: () => { players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getClayShootingSnapshot();
+      const cs = (window as unknown as Record<string, { getSnapshot: (sport: string) => { players: Array<{ totalScore: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('clayshooting');
       return cs.players[0]!.totalScore >= 100;
     }),
     { everyMs: 350 },
@@ -2790,12 +2790,12 @@ test('Cornhole: twilight backyard, behind-the-back POV, toss scores on board/hol
   });
 
   await hostPage.waitForFunction(() => {
-    const ch = (window as unknown as Record<string, { getCornholeSnapshot: () => { phase: string; bags: Array<{ state: string; scoredPts: number }>; players: Array<{ totalScore: number; bagsRemaining: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCornholeSnapshot();
+    const ch = (window as unknown as Record<string, { getSnapshot: (sport: string) => { phase: string; bags: Array<{ state: string; scoredPts: number }>; players: Array<{ totalScore: number; bagsRemaining: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('cornhole');
     return ch.phase === 'aiming' && ch.bags.length >= 1 && ch.players[0]!.bagsRemaining < 4;
   }, undefined, { timeout: 8000 });
 
   const chSnap = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getCornholeSnapshot: () => { bags: Array<{ state: string; scoredPts: number }>; players: Array<{ totalScore: number; bagsRemaining: number }> } }>)['__AIRSPORTS_DEBUG__']!.getCornholeSnapshot(),
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { bags: Array<{ state: string; scoredPts: number }>; players: Array<{ totalScore: number; bagsRemaining: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('cornhole'),
   );
   console.log('[e2e] Cornhole bag result:', chSnap.bags[0]);
   expect(chSnap.bags[0]!.state).toBe('hole');
@@ -2866,36 +2866,37 @@ test('Sky Dogfight: 2P split-screen, overheat reload ring, balloon pop & shield 
   await c1.waitForSelector('#df-pad');
   await c2.waitForSelector('#df-pad');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getDogfightSnapshot: () => { phase: string; fighters: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    const df = dbg.getDogfightSnapshot();
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSnapshot: (sport: string) => { phase: string; fighters: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const df = dbg.getSnapshot('dogfight');
     return dbg.getTelemetry().drawCalls > 0 && df.phase === 'fighting' && !df.fighters[1]!.isAi;
   }, undefined, { timeout: 10000 });
 
   // Hold fire on P1 until weapon overheats & reload ring activates
   await hostPage.evaluate(() => {
-    const dbg = (window as unknown as Record<string, { setDogfightInput: (r: number, p: number, f: boolean, pid?: string) => void; getDogfightSnapshot: () => { fighters: Array<{ playerId: string }> } }>)['__AIRSPORTS_DEBUG__']!;
-    dbg.setDogfightInput(0.15, 0.1, true, dbg.getDogfightSnapshot().fighters[0]!.playerId);
+    const dbg = (window as unknown as Record<string, { applyInput: (sport: string, input: object) => void; getSnapshot: (sport: string) => { fighters: Array<{ playerId: string }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const { playerId } = dbg.getSnapshot('dogfight').fighters[0]!;
+    dbg.applyInput('dogfight', { type: 'FLIGHT_INPUT', playerId, roll: 0.15, pitch: 0.1, firing: true });
   });
   await hostPage.waitForFunction(() => {
-    const f0 = (window as unknown as Record<string, { getDogfightSnapshot: () => { fighters: Array<{ overheated: boolean; reloadProgress: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDogfightSnapshot().fighters[0]!;
+    const f0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ overheated: boolean; reloadProgress: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('dogfight').fighters[0]!;
     return f0.overheated && f0.reloadProgress > 0;
   }, undefined, { timeout: 12000 });
 
   // Pop one balloon on P2 -> activates 3.2s shield & blocks immediate follow-up pop
   await hostPage.evaluate(() => {
-    (window as unknown as Record<string, { triggerDogfightHit: (idx: 0 | 1) => void }>)['__AIRSPORTS_DEBUG__']!.triggerDogfightHit(1);
+    (window as unknown as Record<string, { applyInput: (sport: string, input: object) => void }>)['__AIRSPORTS_DEBUG__']!.applyInput('dogfight', { type: 'DEBUG_HIT', targetIndex: 1 });
   });
   const afterHit1 = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getDogfightSnapshot: () => { fighters: Array<{ balloons: number; shieldTimer: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDogfightSnapshot().fighters[1]!,
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ balloons: number; shieldTimer: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('dogfight').fighters[1]!,
   );
   expect(afterHit1.balloons).toBe(2);
   expect(afterHit1.shieldTimer).toBeGreaterThan(0);
 
   await hostPage.evaluate(() => {
-    (window as unknown as Record<string, { triggerDogfightHit: (idx: 0 | 1) => void }>)['__AIRSPORTS_DEBUG__']!.triggerDogfightHit(1);
+    (window as unknown as Record<string, { applyInput: (sport: string, input: object) => void }>)['__AIRSPORTS_DEBUG__']!.applyInput('dogfight', { type: 'DEBUG_HIT', targetIndex: 1 });
   });
   const afterHit2 = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getDogfightSnapshot: () => { fighters: Array<{ balloons: number }> } }>)['__AIRSPORTS_DEBUG__']!.getDogfightSnapshot().fighters[1]!,
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ balloons: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('dogfight').fighters[1]!,
   );
   expect(afterHit2.balloons).toBe(2);
 
@@ -2967,20 +2968,23 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   await c1.waitForSelector('#cf-pad');
   await c2.waitForSelector('#cf-pad');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getChefFlipSnapshot: () => { chefs: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    const cf = dbg.getChefFlipSnapshot();
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSnapshot: (sport: string) => { chefs: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const cf = dbg.getSnapshot('chefflip');
     return dbg.getTelemetry().drawCalls > 0 && cf.chefs.length === 2 && !cf.chefs[1]!.isAi;
   }, undefined, { timeout: 10000 });
 
   // Perform 3 level flips on P1 to catch & serve a dish!
   const flipPan = (tiltX: number) =>
     hostPage.evaluate((tx) => {
-      const dbg = (window as unknown as Record<string, { triggerChefFlip: (pid?: string, f?: Record<string, unknown>, tx?: number, ty?: number) => void; getChefFlipSnapshot: () => { chefs: Array<{ playerId: string }> } }>)['__AIRSPORTS_DEBUG__']!;
-      dbg.triggerChefFlip(dbg.getChefFlipSnapshot().chefs[0]!.playerId, { power: 0.56, spinBoost: 1 }, tx, 0);
+      const dbg = (window as unknown as Record<string, { applyInput: (sport: string, input: object) => void; getSnapshot: (sport: string) => { chefs: Array<{ playerId: string }> } }>)['__AIRSPORTS_DEBUG__']!;
+      const { playerId } = dbg.getSnapshot('chefflip').chefs[0]!;
+      const flip = { power: 0.56, spinBoost: 1, source: 'keyboard', clientTimestampMs: 0 };
+      dbg.applyInput('chefflip', { type: 'PAN_TILT', playerId, tiltX: tx, tiltY: 0 });
+      dbg.applyInput('chefflip', { type: 'PAN_FLIP', playerId, flip });
     }, tiltX);
   const readChef = () =>
     hostPage.evaluate(() =>
-      (window as unknown as Record<string, { getChefFlipSnapshot: () => { chefs: Array<{ combo: number; foodState: string }> } }>)['__AIRSPORTS_DEBUG__']!.getChefFlipSnapshot().chefs[0]!,
+      (window as unknown as Record<string, { getSnapshot: (sport: string) => { chefs: Array<{ combo: number; foodState: string }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chefflip').chefs[0]!,
     );
   // Flips sent while the food is airborne or during the 0.32s cooldown are ignored by the game
   for (let i = 0; i < 3; i++) {
@@ -3000,7 +3004,7 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   }
 
   const servedSnap = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getChefFlipSnapshot: () => { chefs: Array<{ score: number; combo: number; dishesServed: number }> } }>)['__AIRSPORTS_DEBUG__']!.getChefFlipSnapshot().chefs[0]!,
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { chefs: Array<{ score: number; combo: number; dishesServed: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('chefflip').chefs[0]!,
   );
   console.log('[e2e] Chef Flip after 3 level catches:', servedSnap);
   expect(servedSnap.score).toBeGreaterThan(0);
@@ -3079,8 +3083,8 @@ test('River Rafting: 2P alpine canyon kayak race, alternating L/R paddling advan
   await c1.waitForSelector('#rf-pad');
   await c2.waitForSelector('#rf-pad');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getRaftingSnapshot: () => { phase: string; boats: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    const rf = dbg.getRaftingSnapshot();
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSnapshot: (sport: string) => { phase: string; boats: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const rf = dbg.getSnapshot('rafting');
     return dbg.getTelemetry().drawCalls > 0 && rf.phase === 'racing' && rf.boats.length >= 2 && !rf.boats[1]!.isAi;
   }, undefined, { timeout: 10000 });
 
@@ -3093,12 +3097,12 @@ test('River Rafting: 2P alpine canyon kayak race, alternating L/R paddling advan
   }
 
   await hostPage.waitForFunction(() => {
-    const b0 = (window as unknown as Record<string, { getRaftingSnapshot: () => { boats: Array<{ z: number; vz: number }> } }>)['__AIRSPORTS_DEBUG__']!.getRaftingSnapshot().boats[0]!;
+    const b0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { boats: Array<{ z: number; vz: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('rafting').boats[0]!;
     return b0.z > 8 && b0.vz > 4;
   }, undefined, { timeout: 6000 });
 
   const rfSnap = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getRaftingSnapshot: () => { boats: Array<{ z: number; vz: number; rhythmCombo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getRaftingSnapshot(),
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { boats: Array<{ z: number; vz: number; rhythmCombo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('rafting'),
   );
   console.log('[e2e] River Rafting P1 state:', rfSnap.boats[0]);
   expect(rfSnap.boats[0]!.z).toBeGreaterThan(8);
@@ -3171,8 +3175,8 @@ test('Bumper Sumo: 2P+2AI tilting Smash Plate, shove dash & arena shrink (< 35 D
   await c1.waitForSelector('#sm-pad');
   await c2.waitForSelector('#sm-pad');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSumoSnapshot: () => { phase: string; fighters: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    const sm = dbg.getSumoSnapshot();
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSnapshot: (sport: string) => { phase: string; fighters: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const sm = dbg.getSnapshot('sumo');
     return dbg.getTelemetry().drawCalls > 0 && sm.phase === 'fighting' && sm.fighters.length === 4 && !sm.fighters[1]!.isAi && sm.fighters[2]!.isAi;
   }, undefined, { timeout: 10000 });
 
@@ -3181,7 +3185,7 @@ test('Bumper Sumo: 2P+2AI tilting Smash Plate, shove dash & arena shrink (< 35 D
     (window as unknown as Record<string, { simulateSumoShove: (dx?: number, dz?: number, power?: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateSumoShove(0.6, -0.8, 0.95);
   });
   await hostPage.waitForFunction(() => {
-    const f0 = (window as unknown as Record<string, { getSumoSnapshot: () => { fighters: Array<{ dashCooldown: number; dashTimer: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSumoSnapshot().fighters[0]!;
+    const f0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ dashCooldown: number; dashTimer: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('sumo').fighters[0]!;
     return f0.dashCooldown > 0 || f0.dashTimer > 0;
   }, undefined, { timeout: 5000 });
 
@@ -3189,7 +3193,7 @@ test('Bumper Sumo: 2P+2AI tilting Smash Plate, shove dash & arena shrink (< 35 D
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-sumo.png') });
 
   const smSnap = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getSumoSnapshot: () => { plateRadius: number; plateTiltX: number; plateTiltZ: number; fighters: Array<{ dashCooldown: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSumoSnapshot(),
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { plateRadius: number; plateTiltX: number; plateTiltZ: number; fighters: Array<{ dashCooldown: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('sumo'),
   );
   console.log('[e2e] Bumper Sumo snapshot:', { plateRadius: smSnap.plateRadius, plateTiltX: smSnap.plateTiltX, plateTiltZ: smSnap.plateTiltZ });
   expect(smSnap.plateRadius).toBeGreaterThan(0);
@@ -3260,8 +3264,8 @@ test('Jet Ski: 2P tropical bay wave slalom, wave jump & turbo boost (< 35 DC)', 
   await c1.waitForSelector('#js-pad');
   await c2.waitForSelector('#js-pad');
   await hostPage.waitForFunction(() => {
-    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getJetSkiSnapshot: () => { phase: string; riders: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
-    const js = dbg.getJetSkiSnapshot();
+    const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getSnapshot: (sport: string) => { phase: string; riders: Array<{ isAi: boolean }> } }>)['__AIRSPORTS_DEBUG__']!;
+    const js = dbg.getSnapshot('jetski');
     return dbg.getTelemetry().drawCalls > 0 && js.phase === 'racing' && js.riders.length >= 2 && !js.riders[1]!.isAi;
   }, undefined, { timeout: 10000 });
 
@@ -3270,7 +3274,7 @@ test('Jet Ski: 2P tropical bay wave slalom, wave jump & turbo boost (< 35 DC)', 
     (window as unknown as Record<string, { simulateJetSkiAction: (k: 'jump' | 'boost', p?: number) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateJetSkiAction('jump', 0.95);
   });
   await hostPage.waitForFunction(() => {
-    const r0 = (window as unknown as Record<string, { getJetSkiSnapshot: () => { riders: Array<{ airborne: boolean; y: number }> } }>)['__AIRSPORTS_DEBUG__']!.getJetSkiSnapshot().riders[0]!;
+    const r0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { riders: Array<{ airborne: boolean; y: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('jetski').riders[0]!;
     return r0.airborne || r0.y > 0.6;
   }, undefined, { timeout: 5000 });
 
@@ -3283,7 +3287,7 @@ test('Jet Ski: 2P tropical bay wave slalom, wave jump & turbo boost (< 35 DC)', 
   await hostPage.waitForTimeout(400);
 
   const jsSnap = await hostPage.evaluate(() =>
-    (window as unknown as Record<string, { getJetSkiSnapshot: () => { riders: Array<{ z: number; vz: number; boostTimer: number; boostGauge: number }> } }>)['__AIRSPORTS_DEBUG__']!.getJetSkiSnapshot(),
+    (window as unknown as Record<string, { getSnapshot: (sport: string) => { riders: Array<{ z: number; vz: number; boostTimer: number; boostGauge: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('jetski'),
   );
   console.log('[e2e] Jet Ski P1 state:', jsSnap.riders[0]);
   expect(jsSnap.riders[0]!.z).toBeGreaterThan(10);
@@ -3361,7 +3365,7 @@ test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch 
   // Tap real DOM touch jump button on controller
   await c1.dispatchEvent('#js-jmp', 'pointerdown');
   await hostPage.waitForFunction(() => {
-    const r0 = (window as unknown as Record<string, { getJetSkiSnapshot: () => { riders: Array<{ airborne: boolean; y: number }> } }>)['__AIRSPORTS_DEBUG__']!.getJetSkiSnapshot().riders[0]!;
+    const r0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { riders: Array<{ airborne: boolean; y: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('jetski').riders[0]!;
     return r0.airborne || r0.y > 0.6;
   }, undefined, { timeout: 5000 });
 
@@ -3372,7 +3376,7 @@ test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch 
   await c1.waitForSelector('#sm-shove');
   await c1.dispatchEvent('#sm-shove', 'pointerdown');
   await hostPage.waitForFunction(() => {
-    const f0 = (window as unknown as Record<string, { getSumoSnapshot: () => { fighters: Array<{ dashCooldown: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSumoSnapshot().fighters[0]!;
+    const f0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { fighters: Array<{ dashCooldown: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('sumo').fighters[0]!;
     return f0.dashCooldown > 0;
   }, undefined, { timeout: 5000 });
 
@@ -3382,7 +3386,7 @@ test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch 
   await c1.waitForSelector('#rf-l');
   await c1.dispatchEvent('#rf-l', 'pointerdown');
   await hostPage.waitForFunction(() => {
-    const b0 = (window as unknown as Record<string, { getRaftingSnapshot: () => { boats: Array<{ rhythmCombo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getRaftingSnapshot().boats[0]!;
+    const b0 = (window as unknown as Record<string, { getSnapshot: (sport: string) => { boats: Array<{ rhythmCombo: number }> } }>)['__AIRSPORTS_DEBUG__']!.getSnapshot('rafting').boats[0]!;
     return b0.rhythmCombo >= 1;
   }, undefined, { timeout: 5000 });
 

@@ -4,16 +4,18 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
+import { mulberry32 } from './random.js';
+import {
+  type SportPlayerConfig,
+  type SportPlayerMetadata,
+  applyPlayerMetadata,
+  buildRosterWithBots,
+} from './roster.js';
 import type { SportModule } from './sport-module.js';
 
 export type RaftingPhase = 'racing' | 'game_over';
 
-export interface RaftingPlayerConfig {
-  playerId: string;
-  name: string;
-  characterId?: CharacterId;
-  themeColor?: ThemeColorId;
-}
+export type RaftingPlayerConfig = SportPlayerConfig;
 
 export interface RaftingConfig {
   players: RaftingPlayerConfig[];
@@ -112,19 +114,8 @@ export function raftingRiverCenterX(z: number): number {
   return Math.sin(z * 0.032) * 3.8 + Math.sin(z * 0.015 + 0.9) * 2.1;
 }
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'carrot', 'hotdog'];
-const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
+/** More characters than seats, so a bot always finds one nobody uses. */
+const BOT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'carrot', 'hotdog'];
 const BOT_NAMES = ['River Bot', 'Rapids Bot', 'Canyon Bot'];
 const MAX_RACE_SECONDS = 78;
 
@@ -176,46 +167,17 @@ export class RaftingSportModule
     const seed = config?.seed ?? this.seedCounter++;
     const rand = mulberry32(seed);
 
-    const humans: RaftingPlayerConfig[] =
-      config?.players && config.players.length > 0
-        ? config.players.slice(0, 4)
-        : [{ playerId: 'p1', name: 'Player 1', characterId: 'pizza', themeColor: 'sky' }];
-
-    const usedChars = new Set<CharacterId>();
-    const usedColors = new Set<ThemeColorId>();
-    const roster: Array<RaftingPlayerConfig & { isAi: boolean }> = humans.map((p, i) => {
-      const ch = p.characterId ?? DEFAULT_CHARS[i % DEFAULT_CHARS.length]!;
-      const col = p.themeColor ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length]!;
-      usedChars.add(ch);
-      usedColors.add(col);
-      return { ...p, characterId: ch, themeColor: col, isAi: false };
+    const roster = buildRosterWithBots(config?.players, {
+      idPrefix: 'ai_raft_',
+      names: BOT_NAMES,
+      chars: BOT_CHARS,
     });
-
-    let botIdx = 0;
-    while (roster.length < 4) {
-      const ch = DEFAULT_CHARS.find((c) => !usedChars.has(c)) ?? 'tomato';
-      const col = DEFAULT_COLORS.find((c) => !usedColors.has(c)) ?? 'amber';
-      usedChars.add(ch);
-      usedColors.add(col);
-      roster.push({
-        playerId: `ai_raft_${botIdx + 1}`,
-        name: BOT_NAMES[botIdx % BOT_NAMES.length]!,
-        characterId: ch,
-        themeColor: col,
-        isAi: true,
-      });
-      botIdx++;
-    }
 
     const startCenterX = raftingRiverCenterX(0);
     // Camera sits behind boats at -Z looking toward +Z, so +X is screen-left and -X is screen-right.
     const startOffsets = [3.0, 1.0, -1.0, -3.0];
     this.boats = roster.map((p, i) => ({
-      playerId: p.playerId,
-      name: p.name,
-      characterId: p.characterId ?? 'pizza',
-      themeColor: p.themeColor ?? 'sky',
-      isAi: p.isAi,
+      ...p,
       x: startCenterX + startOffsets[i]!,
       z: 0,
       vx: 0,
@@ -308,15 +270,8 @@ export class RaftingSportModule
     }
   }
 
-  public updatePlayerMetadata(
-    playerId: string,
-    meta: { name?: string; characterId?: CharacterId; themeColor?: ThemeColorId },
-  ): void {
-    const b = this.boats.find((x) => x.playerId === playerId);
-    if (!b) return;
-    if (meta.name) b.name = meta.name;
-    if (meta.characterId) b.characterId = meta.characterId;
-    if (meta.themeColor) b.themeColor = meta.themeColor;
+  public updatePlayerMetadata(playerId: string, meta: SportPlayerMetadata): void {
+    applyPlayerMetadata(this.boats, playerId, meta);
   }
 
   private setCallout(text: string, sec = 1.2): void {

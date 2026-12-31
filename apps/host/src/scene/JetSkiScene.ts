@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { type JetSkiSnapshot, jetskiWaveHeight } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
+import { type CharacterAssetCache, replaceGeometryWithGlb } from './characterAssets.js';
 import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import {
   type JetSkiEnvBuild,
@@ -60,7 +59,6 @@ export class JetSkiScene {
   private readonly tmpColor = new THREE.Color();
 
   private leaderPlayerId: string | null = null;
-  private disposed = false;
   private camInitialized = false;
   private clock = 0;
   private readonly stats: RenderStats;
@@ -160,24 +158,8 @@ export class JetSkiScene {
       }
     });
 
-    const loader = new GLTFLoader();
-    loader.load(resolvePublicAssetUrl('/assets/jetski.glb'), (gltf) => {
-      if (this.disposed) return;
-      let found: THREE.BufferGeometry | null = null;
-      gltf.scene.traverse((o) => {
-        if (!found && o instanceof THREE.Mesh && o.geometry) found = o.geometry.clone();
-      });
-      if (found) {
-        const g = found as THREE.BufferGeometry;
-        // Bow is -Z in GLB; riders travel +Z -> rotateY(PI)
-        g.rotateY(Math.PI);
-        for (const s of this.skis) {
-          s.hull.geometry.dispose();
-          s.hull.geometry = g.clone();
-        }
-        g.dispose();
-      }
-    });
+    // Bow is -Z in GLB; riders travel +Z -> rotateY(PI)
+    void replaceGeometryWithGlb('/assets/jetski.glb', this.skis.map((s) => s.hull), (g) => g.rotateY(Math.PI));
   }
 
   public setLeaderPlayerId(playerId: string | null): void {
@@ -353,7 +335,6 @@ export class JetSkiScene {
   }
 
   public dispose(): void {
-    this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
   }
