@@ -227,11 +227,12 @@ export function evaluateBaseballSwing(
   // Tightened timing window: ideal contact at home plate z = 0.0 (|err| <= 0.55 for Home Run!)
   const err = ballZ - BASEBALL_CONSTANTS.PLATE_Z;
   const absErr = Math.abs(err);
+  const power = clamp(swing.power, 0, 1);
   const mult = isGolden ? 2 : 1;
 
-  if (absErr <= 0.55 && swing.power >= 0.72) {
+  if (absErr <= 0.55 && power >= 0.72) {
     const quality = clamp(1 - absErr / 0.62, 0.2, 1.0);
-    const dist = Math.round(106 + quality * 26 + swing.power * 16);
+    const dist = Math.round(106 + quality * 26 + power * 16);
     const pullX = clamp(err * 12, -14, 14);
     return {
       kind: 'homerun',
@@ -246,8 +247,8 @@ export function evaluateBaseballSwing(
   }
 
   if (absErr <= 1.25) {
-    const isTriple = absErr <= 0.85 && swing.power >= 0.65;
-    const dist = Math.round(isTriple ? 84 + swing.power * 16 : 66 + swing.power * 18);
+    const isTriple = absErr <= 0.85 && power >= 0.65;
+    const dist = Math.round(isTriple ? 84 + power * 16 : 66 + power * 18);
     const pts = (isTriple ? 2 : 1) * mult;
     return {
       kind: isTriple ? 'triple' : 'double',

@@ -34,6 +34,7 @@ const ada = {
 
 describe('HostTransport session recovery', () => {
   let players: PlayerSummary[] = [];
+  let received: string[] = [];
   let transport: HostTransport;
   const socket = () => FakeSocket.all.at(-1)!;
 
@@ -42,11 +43,12 @@ describe('HostTransport session recovery', () => {
     vi.stubGlobal('window', globalThis);
     vi.stubGlobal('WebSocket', FakeSocket);
     FakeSocket.all = [];
+    received = [];
     transport = new HostTransport({
       onRoomCreated: () => undefined,
       onPlayersChange: (p) => (players = p),
       onImuPose: () => undefined,
-      onCtrlMessage: () => undefined,
+      onCtrlMessage: (_id, msg) => received.push(msg.type),
       onStatusChange: () => undefined,
     });
     transport.connect('ws://test');
@@ -89,5 +91,16 @@ describe('HostTransport session recovery', () => {
     expect(players).toMatchObject([{ connected: false }]);
     socket().receive({ type: 'PLAYER_LEFT', roomCode: 'ABCD', playerId: ada.playerId, reason: 'expired' });
     expect(players).toEqual([]);
+  });
+
+  it('drops malformed messages that arrive through the relay', () => {
+    const relay = (payload: unknown) =>
+      socket().receive({ type: 'RELAY_CTRL', roomCode: 'ABCD', fromId: ada.playerId, payload });
+    relay({ type: 'GOLF_PUTT' });
+    relay({ type: 'GOLF_PUTT', putt: { aimAngleRad: null, power: 0.5 } });
+    relay(null);
+    expect(received).toEqual([]);
+    relay({ type: 'GOLF_PUTT', putt: { aimAngleRad: 0, power: 0.5 } });
+    expect(received).toEqual(['GOLF_PUTT']);
   });
 });

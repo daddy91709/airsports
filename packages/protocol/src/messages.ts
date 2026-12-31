@@ -762,30 +762,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function isImuAimPoseMessage(value: unknown): value is ImuAimPoseMessage {
-  return (
-    isRecord(value) &&
-    value['type'] === 'IMU_AIM_POSE' &&
-    typeof value['seq'] === 'number' &&
-    Number.isFinite(value['seq']) &&
-    typeof value['t'] === 'number' &&
-    typeof value['aimYaw'] === 'number'
-  );
-}
-
-export function isPointerPoseMessage(value: unknown): value is PointerPoseMessage {
-  return (
-    isRecord(value) &&
-    value['type'] === 'POINTER_POSE' &&
-    typeof value['seq'] === 'number' &&
-    Number.isFinite(value['seq']) &&
-    typeof value['x'] === 'number' &&
-    Number.isFinite(value['x']) &&
-    typeof value['y'] === 'number' &&
-    Number.isFinite(value['y'])
-  );
-}
-
 const CTRL_TYPES = new Set<CtrlMessage['type']>([
   'CALIBRATED',
   'BOWL_RELEASE',

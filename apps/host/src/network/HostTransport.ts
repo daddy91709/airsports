@@ -10,7 +10,7 @@ import {
   type RoomTransport,
   type SignalingMessage,
   type TransportMode,
-  isCtrlMessage,
+  isControllerCtrlMessage,
   isImuAimPoseMessage,
   isPointerPoseMessage,
   safeJsonParse,
@@ -240,19 +240,18 @@ export class HostTransport implements RoomTransport {
       }
 
       case 'RELAY_IMU': {
-        const fromId = msg.fromId ?? msg.payload.playerId;
+        const fromId = msg.fromId;
         if (!fromId) return;
         const peer = this.peers.get(fromId);
         if (!peer) return;
         if (peer.summary.transport === 'connecting') {
           this.setPeerTransport(peer, 'ws-fallback');
         }
-        if (peer.seqGuard.accept(msg.payload.seq)) {
-          if (isPointerPoseMessage(msg.payload)) {
-            this.cb.onPointerPose?.(fromId, msg.payload);
-          } else if (isImuAimPoseMessage(msg.payload)) {
-            this.cb.onImuPose(fromId, msg.payload);
-          }
+        const pose: unknown = msg.payload;
+        if (isPointerPoseMessage(pose) && peer.seqGuard.accept(pose.seq)) {
+          this.cb.onPointerPose?.(fromId, pose);
+        } else if (isImuAimPoseMessage(pose) && peer.seqGuard.accept(pose.seq)) {
+          this.cb.onImuPose(fromId, pose);
         }
         return;
       }
@@ -265,7 +264,7 @@ export class HostTransport implements RoomTransport {
         if (peer.summary.transport === 'connecting') {
           this.setPeerTransport(peer, 'ws-fallback');
         }
-        this.handlePeerCtrl(peer, msg.payload);
+        if (isControllerCtrlMessage(msg.payload)) this.handlePeerCtrl(peer, msg.payload);
         return;
       }
 
@@ -379,7 +378,7 @@ export class HostTransport implements RoomTransport {
           ch.addEventListener('message', (mev) => {
             if (peer.pc !== pc) return;
             const parsed = safeJsonParse(String(mev.data));
-            if (isCtrlMessage(parsed)) {
+            if (isControllerCtrlMessage(parsed)) {
               this.handlePeerCtrl(peer, parsed);
             }
           });
