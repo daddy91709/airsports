@@ -139,5 +139,5 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   grep -rni "wii" apps/*/src packages/*/src        # must return 0 matches
   grep -rn "backdrop-blur" apps/host/src/ui/       # must return 0 matches
   # Verify apps/controller/dist/assets/*.{js,css} total gzipped < 45 KB
-  npx playwright test                              # 31/31 E2E, < 35 DC, 0 errors
+  npx playwright test                              # 31/31 E2E, < 35 DC, 0 errors (open the host with ?debug=1)
   ```
