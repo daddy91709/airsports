@@ -14,6 +14,7 @@ import {
   composeLimbSegmentMatrix,
   createGoldenCrownGeometry,
   createSharedEyeballGeometry,
+  getCharacterAnchor,
 } from './characters.js';
 import { type CornholeEnvBuild, buildCornholeEnvironment } from './cornholeEnvironment.js';
 
@@ -66,10 +67,10 @@ export class CornholeScene {
   private fpsAccum = 0;
   private fpsSamples = 0;
   private camX = 0;
-  private camY = 2.05;
-  private camZ = 2.15;
+  private camY = 1.78;
+  private camZ = 2.95;
   private lookX = 0;
-  private lookY = 0.6;
+  private lookY = 0.45;
   private lookZ = -6.8;
 
   private readonly tmpMat = new THREE.Matrix4();
@@ -347,8 +348,13 @@ export class CornholeScene {
 
     this.crownMesh.visible = active.playerId === this.leaderPlayerId;
     if (this.crownMesh.visible) {
-      this.crownMesh.position.set(snap.lateralOffset, 1.32, 0.3);
-      this.crownMesh.rotation.y = this.clock * 1.4;
+      const anchor = getCharacterAnchor(active.characterId);
+      this.tmpPos.set(0, (anchor.crownY + Math.sin(this.clock * 4.2) * 0.012) * this.heroPose.bodyScale.y, 0);
+      this.tmpPos.applyQuaternion(this.heroPose.bodyQuat);
+      this.crownMesh.position.copy(this.heroPose.bodyPos).add(this.tmpPos);
+      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
+      this.tmpQuat.setFromEuler(this.tmpEuler);
+      this.crownMesh.quaternion.copy(this.heroPose.bodyQuat).multiply(this.tmpQuat);
     }
 
     // Ambient cheering backyard spectators
@@ -450,8 +456,8 @@ export class CornholeScene {
     // Choreographed camera: behind hero when aiming, smoothly tracks flying bag onto the board
     const activeBag = snap.activeBagId ? snap.bags.find((b) => b.id === snap.activeBagId) : null;
     const tCamX = activeBag ? activeBag.x * 0.35 : snap.lateralOffset * 0.45;
-    const tCamY = activeBag ? 2.4 : 2.05;
-    const tCamZ = activeBag ? Math.max(-2.1, activeBag.z * 0.42 + 2.0) : 1.85;
+    const tCamY = activeBag ? 2.35 : 1.78;
+    const tCamZ = activeBag ? Math.max(-2.1, activeBag.z * 0.42 + 2.45) : 2.95;
     const tLookX = activeBag ? activeBag.x * 0.6 : 0;
     const tLookY = activeBag ? Math.max(0.25, activeBag.y * 0.5) : 0.45;
     const tLookZ = CORNHOLE_BOARD.centerZ;
