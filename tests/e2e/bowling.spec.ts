@@ -732,15 +732,15 @@ test('All 8 food characters and distinct reaction animations render cleanly with
   await hostPage.waitForFunction(
     () => {
       const dbg = (window as unknown as Record<string, { getTelemetry: () => { drawCalls: number }; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-      return Boolean(dbg && dbg.getTelemetry().drawCalls > 0 && dbg.getLoadedCharacterGlbs().length === 12);
+      return Boolean(dbg && dbg.getTelemetry().drawCalls > 0 && dbg.getLoadedCharacterGlbs().length === 14);
     },
     { timeout: 10000 },
   );
   const loadedGlbs = await hostPage.evaluate(() => {
     return (window as unknown as Record<string, { getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__']!.getLoadedCharacterGlbs();
   });
-  console.log(`[e2e] Loaded Blender GLB characters (${loadedGlbs.length}/12): ${loadedGlbs.sort().join(', ')}`);
-  expect(loadedGlbs).toHaveLength(12);
+  console.log(`[e2e] Loaded Blender GLB characters (${loadedGlbs.length}/14): ${loadedGlbs.sort().join(', ')}`);
+  expect(loadedGlbs).toHaveLength(14);
 
   const showcases = [
     { file: 'showcase-carrot-split.png', characterId: 'carrot', themeColor: 'tangerine', reaction: 'split', reactionTime: 0.4 },
@@ -753,6 +753,8 @@ test('All 8 food characters and distinct reaction animations render cleanly with
     { file: 'showcase-soda.png', characterId: 'soda', themeColor: 'coral', reaction: 'spare', reactionTime: 0.45 },
     { file: 'showcase-bacon.png', characterId: 'bacon', themeColor: 'tangerine', reaction: 'double', reactionTime: 0.45 },
     { file: 'showcase-tomato.png', characterId: 'tomato', themeColor: 'emerald', reaction: 'turkey', reactionTime: 0.45 },
+    { file: 'showcase-toast.png', characterId: 'toast', themeColor: 'amber', reaction: 'spare', reactionTime: 0.45 },
+    { file: 'showcase-strawberry.png', characterId: 'strawberry', themeColor: 'magenta', reaction: 'strike', reactionTime: 0.5 },
   ] as const;
 
   for (const s of showcases) {
@@ -795,7 +797,7 @@ test('Party Hub: Lobby -> Page Arrows -> Pointer Hands -> Briefing -> Vote-to-Ex
 
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getMode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getMode() === 'lobby' && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getMode() === 'lobby' && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1028,7 +1030,7 @@ test('Darts: Snack Pub arena, briefing, aiming & dart throws, scoring, turn rota
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1153,7 +1155,7 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1249,7 +1251,7 @@ test('Archery: Royal Orchard Festival, wind & 10-ring scoring, briefing, < 35 DC
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1335,7 +1337,7 @@ test('Basketball: Sunset Rooftop Shootout, swish & Money Ball, briefing, < 35 DC
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1453,7 +1455,7 @@ test('Chambara: Sunset Pagoda Floating Duel Arena, slashes & knockback, briefing
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1551,7 +1553,7 @@ test('Baseball: Starlight Snack Stadium Home Run Derby, sweet-spot HR, briefing,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1633,7 +1635,7 @@ test('Curling: Alpine Cozy Ice Hall, slide & live broom sweep, briefing, < 35 DC
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1719,7 +1721,7 @@ test('Frisbee: Tropical Beach Cove disc glide & floating sandbar target, briefin
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1797,7 +1799,7 @@ test('Boxing: Neon Candy Boxing Arena, gloves, punches & HP damage, briefing, < 
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1875,7 +1877,7 @@ test('Ping Pong: Arcade Neon Loft rally, paddle GLB & scoring, briefing, < 35 DC
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -1990,7 +1992,7 @@ test('Shuffleboard: Sunset Cruise Lido Deck, puck GLB & 10-zone glide, briefing,
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -2070,7 +2072,7 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
   const controllerUrl = await hostPage.evaluate(() => {
     return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
@@ -2234,7 +2236,7 @@ test('Chambara 4P Tournament: Single-Elimination Bracket (Best of 3), Shrinking 
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
   const controllerUrl = await hostPage.evaluate(() => {
     return (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl();
@@ -2354,7 +2356,7 @@ test('Air Hockey: Neon top-down table, overhead food players & mallets, puck str
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -2436,7 +2438,7 @@ test('Tennis 2v2: overhead 4-box pointer pick with bot autofill, single-camera d
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -2530,7 +2532,7 @@ test('Clay Shooting: behind-the-back translucent POV, animated trap launch, pinp
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode: () => string; getLoadedCharacterGlbs: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 12);
+    return Boolean(dbg && dbg.getRoomCode().length === 4 && dbg.getLoadedCharacterGlbs().length === 14);
   });
 
   const controllerUrl = await hostPage.evaluate(() => {
@@ -2708,7 +2710,7 @@ test('Cornhole: twilight backyard, behind-the-back POV, toss scores on board/hol
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
@@ -2788,7 +2790,7 @@ test('Sky Dogfight: 2P split-screen, overheat reload ring, balloon pop & shield 
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
@@ -2889,7 +2891,7 @@ test('Chef Flip: 2P simultaneous flipping, 3 level catches serve dish, tilted dr
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
@@ -2998,7 +3000,7 @@ test('River Rafting: 2P alpine canyon kayak race, alternating L/R paddling advan
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
@@ -3090,7 +3092,7 @@ test('Bumper Sumo: 2P+2AI tilting Smash Plate, shove dash & arena shrink (< 35 D
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
@@ -3179,7 +3181,7 @@ test('Jet Ski: 2P tropical bay wave slalom, wave jump & turbo boost (< 35 DC)', 
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),
@@ -3274,7 +3276,7 @@ test('Wave 3 Hub Page 3 voting, 1P Jet Ski translucent POV & clean sport-switch 
   );
   await hostPage.waitForFunction(() => {
     const dbg = (window as unknown as Record<string, { getRoomCode?: () => string; getLoadedCharacterGlbs?: () => string[] }>)['__AIRSPORTS_DEBUG__'];
-    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 12);
+    return Boolean(dbg?.getRoomCode?.()?.length === 4 && (dbg.getLoadedCharacterGlbs?.().length ?? 0) === 14);
   });
   const controllerUrl = await hostPage.evaluate(() =>
     (window as unknown as Record<string, { getControllerUrl: () => string }>)['__AIRSPORTS_DEBUG__']!.getControllerUrl(),

@@ -47,9 +47,13 @@ export function PingPongHud(props: PingPongHudProps) {
   const isBracketOverlay =
     Boolean(tState) &&
     (snapshot.phase === 'bracket_intro' || snapshot.phase === 'bracket_between');
+  const isSplitScreen = !isBracketOverlay && !p0.isAi && !p1.isAi;
 
   return (
     <div class="fixed inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-5 z-10">
+      {isSplitScreen && (
+        <div class="fixed inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-white/35 pointer-events-none" />
+      )}
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-end gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">

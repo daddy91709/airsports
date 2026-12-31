@@ -236,7 +236,7 @@ body,
 
 .char-dots {
   display: grid;
-  grid-template-columns: repeat(6, 26px);
+  grid-template-columns: repeat(7, 26px);
   justify-content: center;
   gap: 6px;
   margin-top: 6px;

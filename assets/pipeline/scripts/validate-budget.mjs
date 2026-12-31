@@ -38,6 +38,8 @@ const REQUIRED_CHARACTERS = [
   'soda',
   'bacon',
   'tomato',
+  'toast',
+  'strawberry',
 ];
 
 async function inspectGlb(io, filePath) {

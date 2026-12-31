@@ -546,6 +546,27 @@ export function FoodIcon({ id, className = 'w-6 h-6' }: { id: CharacterId; class
           <circle cx="12" cy="15" r="2.2" fill="#fca5a5" opacity="0.7" />
         </svg>
       );
+    case 'toast':
+      return (
+        <svg viewBox="0 0 32 32" class={className}>
+          <rect x="4" y="6" width="24" height="21" rx="5" fill="#b45309" />
+          <rect x="7" y="9" width="18" height="15" rx="3" fill="#f5deb3" />
+          <rect x="3" y="13" width="26" height="4.5" rx="2" fill="#fb7185" />
+          <polygon points="4,17 28,16 26,22 22,19 8,21" fill="#facc15" />
+        </svg>
+      );
+    case 'strawberry':
+      return (
+        <svg viewBox="0 0 32 32" class={className}>
+          <path d="M16 28 C8 25, 6 15, 9 11 C12 8, 20 8, 23 11 C26 15, 24 25, 16 28 Z" fill="#ef4444" stroke="#b91c1c" stroke-width="1.3" />
+          <path d="M16 10 L10 6 L13 10 L16 5 L19 10 L22 6 Z" fill="#22c55e" />
+          <circle cx="12" cy="15" r="1.2" fill="#fde047" />
+          <circle cx="16" cy="17" r="1.2" fill="#fde047" />
+          <circle cx="20" cy="15" r="1.2" fill="#fde047" />
+          <circle cx="14" cy="21" r="1.2" fill="#fde047" />
+          <circle cx="18" cy="21" r="1.2" fill="#fde047" />
+        </svg>
+      );
   }
 }
 

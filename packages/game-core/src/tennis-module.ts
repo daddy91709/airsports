@@ -140,6 +140,7 @@ export class TennisSportModule
   private physicsAccum = 0;
   private pauseTimer = 0;
   private aiActionTimer = 0.75;
+  private aiReactDelay = 0;
 
   private ballPos = { x: -1.85, y: 1.4, z: 5.55 };
   private ballVel = { x: 0, y: 0, z: 0 };
@@ -247,6 +248,7 @@ export class TennisSportModule
     this.physicsAccum = 0;
     this.pauseTimer = 0;
     this.aiActionTimer = 0.75;
+    this.aiReactDelay = 0;
     this.ballPos = { x: TENNIS_CONSTANTS.SLOT_HOMES[0]!.x, y: 1.4, z: TENNIS_CONSTANTS.SLOT_HOMES[0]!.z };
     this.ballVel = { x: 0, y: 0, z: 0 };
     this.ballSpinSide = 0;
@@ -341,6 +343,11 @@ export class TennisSportModule
     this.lastShotType = swing.shotType;
     this.phase = 'rally';
     this.aiActionTimer = 0.5;
+    // Give AI bots a realistic reaction delay so wide angles, smashes & lobs beat them cleanly!
+    const extraHard =
+      (swing.shotType === 'smash' || swing.shotType === 'lob' ? 0.18 : 0) +
+      (Math.abs(swing.aimX) > 0.52 ? 0.14 : 0);
+    this.aiReactDelay = 0.28 + extraHard;
     this.lastCallout =
       swing.shotType === 'smash'
         ? '💥 SMASH!'
@@ -519,35 +526,45 @@ export class TennisSportModule
         return;
       }
 
-      // Update all 4 doubles players (assisted positioning + AI return swings)
+      // Update all 4 doubles players (assisted positioning + balanced beatable AI bots)
+      if (this.aiReactDelay > 0) this.aiReactDelay = Math.max(0, this.aiReactDelay - fixedDt);
       for (let i = 0 as 0 | 1 | 2 | 3; i < 4; i = (i + 1) as 0 | 1 | 2 | 3) {
         const s = this.slots[i]!;
         const home = TENNIS_CONSTANTS.SLOT_HOMES[i]!;
         let targetX: number = home.x + s.moveOffset * 1.45;
         let targetZ: number = home.z;
-        if (s.team === this.activeTeam && this.ballPos.z * (s.team === 0 ? 1 : -1) > -1.0) {
-          const sameSide = Math.abs(home.x - this.ballPos.x) < 3.6;
+        const aiWaiting = s.isAi && this.aiReactDelay > 0;
+        if (!aiWaiting && s.team === this.activeTeam && this.ballPos.z * (s.team === 0 ? 1 : -1) > -1.0) {
+          const sameSide = Math.abs(home.x - this.ballPos.x) < (s.isAi ? 2.75 : 3.6);
           if (sameSide) {
             targetX = clamp(this.ballPos.x + (s.isAi ? 0 : s.moveOffset * 0.9), -hw + 0.3, hw - 0.3);
             targetZ = clamp(home.z + (this.ballPos.z - home.z) * 0.28, s.team === 0 ? 1.8 : -7.0, s.team === 0 ? 7.0 : -1.8);
           }
         }
-        const spd = s.isAi ? 4.4 : 5.4;
+        const fatigue = s.isAi && this.rallyCount >= 3 ? 0.80 : 1.0;
+        const spd = s.isAi ? 2.35 * fatigue : 5.4;
         s.x += clamp(targetX - s.x, -spd * fixedDt, spd * fixedDt);
         s.z += clamp(targetZ - s.z, -spd * fixedDt, spd * fixedDt);
 
         if (s.isAi && s.team === this.activeTeam && this.bouncedOnReceiverSide) {
           const dist = Math.hypot(s.x - this.ballPos.x, s.z - this.ballPos.z);
-          if (dist < 1.15 && this.ballPos.y < 1.75) {
+          if (dist < 0.78 && this.ballPos.y < 1.65) {
+            // Deterministic fatigue miss/weak pop-up on long rallies or blistering smashes
+            if (
+              (this.lastShotType === 'smash' && (this.rallyCount + i) % 2 === 0) ||
+              this.rallyCount >= 6
+            ) {
+              continue;
+            }
             const shot: TennisShotType =
-              this.rallyCount % 5 === 4 ? 'lob' : this.ballPos.y > 1.35 ? 'smash' : this.ballPos.x >= 0 ? 'forehand' : 'backhand';
+              this.rallyCount % 4 === 3 ? 'lob' : this.ballPos.x >= 0 ? 'forehand' : 'backhand';
             this.launchBall(
               i,
               {
-                aimX: Math.sin(this.rallyCount * 2.1 + i) * 0.62,
-                power: 0.64 + (this.rallyCount % 3) * 0.08,
+                aimX: Math.sin(this.rallyCount * 2.1 + i) * 0.45,
+                power: 0.50 + (this.rallyCount % 2) * 0.08,
                 shotType: shot,
-                spin: 0.12,
+                spin: 0.08,
                 source: 'keyboard',
                 clientTimestampMs: 0,
               },

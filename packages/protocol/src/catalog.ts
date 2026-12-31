@@ -10,7 +10,9 @@ export type CharacterId =
   | 'fries'
   | 'soda'
   | 'bacon'
-  | 'tomato';
+  | 'tomato'
+  | 'toast'
+  | 'strawberry';
 
 export interface CharacterSpec {
   id: CharacterId;
@@ -31,6 +33,8 @@ export const CHARACTER_CATALOG: readonly CharacterSpec[] = [
   { id: 'soda', name: 'Soda', emoji: '🥤' },
   { id: 'bacon', name: 'Bacon', emoji: '🥓' },
   { id: 'tomato', name: 'Tomato', emoji: '🍅' },
+  { id: 'toast', name: 'Toast', emoji: '🥪' },
+  { id: 'strawberry', name: 'Strawberry', emoji: '🍓' },
 ] as const;
 
 export type ThemeColorId =
