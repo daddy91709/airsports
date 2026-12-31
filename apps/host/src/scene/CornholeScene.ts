@@ -28,7 +28,7 @@ const SPECTATORS: Array<{ x: number; z: number; yaw: number; cid: CharacterId }>
 ];
 
 export class CornholeScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: CornholeEnvBuild;
   private readonly unsubChars: () => void;

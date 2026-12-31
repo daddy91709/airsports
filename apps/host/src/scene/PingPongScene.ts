@@ -44,7 +44,7 @@ const TRAIL_SAMPLES = 14;
  * - Free live 3D paddle motion mirroring Right/Left-Handed setup & Forehand/Backhand rubber flip.
  */
 export class PingPongScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;

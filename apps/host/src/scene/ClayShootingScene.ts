@@ -48,7 +48,7 @@ const TRAIL_SAMPLES = 10;
  * - Crisp pinpoint reticle with hairline crosshair + center dot (NO spread ring!) showing live tremor.
  */
 export class ClayShootingScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildClayShootingEnvironment>;
 

@@ -72,7 +72,7 @@ function coloredGeo(raw: THREE.BufferGeometry, hex: string, x: number, y: number
  * inside a lush tropical resort using the shared WebGLRenderer & CharacterAssetCache (< 30 DC).
  */
 export class GolfScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private foodMat: THREE.MeshStandardMaterial;
   private heroBodyMesh: THREE.Mesh;

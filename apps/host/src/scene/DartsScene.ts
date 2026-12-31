@@ -125,7 +125,7 @@ interface BurstParticle {
  * Uses the shared WebGLRenderer & CharacterAssetCache, stays well under 35 draw calls.
  */
 export class DartsScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private foodMat: THREE.MeshStandardMaterial;
   private heroBodyMesh: THREE.Mesh;

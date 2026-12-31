@@ -97,7 +97,7 @@ interface PlaneVisual {
  * Ultra-low single-pass draw calls (~13 DC) so even 2P split-screen stays strictly < 35 DC!
  */
 export class DogfightScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly cam0: THREE.PerspectiveCamera;
   private readonly cam1: THREE.PerspectiveCamera;
   private readonly envBuild: DogfightEnvBuild;

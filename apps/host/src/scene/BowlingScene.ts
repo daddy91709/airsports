@@ -238,7 +238,7 @@ function createPinsetterTableGeometry(): THREE.BufferGeometry {
  */
 export class BowlingScene {
   private renderer: THREE.WebGLRenderer;
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
   private alleyBuild!: AlleyStaticBuild;

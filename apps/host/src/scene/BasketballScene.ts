@@ -52,7 +52,7 @@ const PARTICLE_COUNT = 90;
  * - 5 rolling metal ball carts (`carrellini`) stocked with orange & golden balls + live pickup animation!
  */
 export class BasketballScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildBasketballEnvironment>;
   private hoopMesh: THREE.Mesh;

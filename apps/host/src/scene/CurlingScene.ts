@@ -42,7 +42,7 @@ const PARTICLE_COUNT = 72;
  * frosty sweeping sparkles, cheering chalet food NPCs, and < 26 draw calls!
  */
 export class CurlingScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildCurlingEnvironment>;
 

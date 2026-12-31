@@ -45,7 +45,7 @@ const PARTICLE_COUNT = 84;
  * - Strictly < 35 draw calls per pass.
  */
 export class BoxingScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;

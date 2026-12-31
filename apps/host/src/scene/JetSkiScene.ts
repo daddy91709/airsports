@@ -32,7 +32,7 @@ interface SkiVisual {
  * / dynamic pack chase cam (2–4P), and ocean spray particles!
  */
 export class JetSkiScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: JetSkiEnvBuild;
   private readonly unsubChars: () => void;

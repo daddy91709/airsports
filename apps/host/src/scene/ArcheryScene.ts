@@ -48,7 +48,7 @@ const WIND_STREAK_COUNT = 18;
  * archery_bow.glb, and arrow.glb (< 28 draw calls).
  */
 export class ArcheryScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildArcheryEnvironment>;
 

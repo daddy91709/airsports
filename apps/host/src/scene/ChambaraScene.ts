@@ -67,7 +67,7 @@ function createSwordTrailMesh(): {
  * - Dynamic concentric shrinking rings + Crimson Torii & South Sakura Pavilion (< 34 DC per pass).
  */
 export class ChambaraScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;

@@ -28,7 +28,7 @@ interface BoatVisual {
  * swirling vortices, whitewater chutes, and 4 animated food kayakers with double paddles.
  */
 export class RaftingScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: RaftingEnvBuild;
   private readonly unsubChars: () => void;

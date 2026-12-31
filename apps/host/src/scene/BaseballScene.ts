@@ -43,7 +43,7 @@ const PARTICLE_COUNT = 100;
  * glowing home-plate timing ring, stadium fireworks, and < 26 draw calls!
  */
 export class BaseballScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildBaseballEnvironment>;
   private batMesh: THREE.Mesh;

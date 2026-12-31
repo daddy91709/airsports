@@ -41,7 +41,7 @@ const SPARK_COUNT = 64;
  * - Glowing puck speed trail & impact sparks, < 26 draw calls.
  */
 export class AirHockeyScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildAirHockeyEnvironment>;
 

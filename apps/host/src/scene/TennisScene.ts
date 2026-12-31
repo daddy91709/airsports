@@ -40,7 +40,7 @@ const TRAIL_SAMPLES = 16;
  * - Classic wide doubles broadcast camera during match play showing all 4 food players & rackets.
  */
 export class TennisScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildTennisEnvironment>;
 

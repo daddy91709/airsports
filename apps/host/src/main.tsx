@@ -100,6 +100,7 @@ import {
   type AnySportScene,
   type SportSceneMap,
   createSportScene,
+  disposeSportScene,
 } from './scene/sceneRegistry.js';
 import { App, type HostHudState } from './ui/App.js';
 import type { HubPointerView } from './ui/PartyHub.js';
@@ -245,6 +246,13 @@ function hitTestHubPoint(xNorm: number, yNorm: number): HitResult {
 
   return { hoveredGameId: null, hoveredTarget: null };
 }
+
+/** Longest single step the sport modules accept. */
+const MAX_STEP_SEC = 0.05;
+/** Longest frame the game catches up with, e.g. after the tab was hidden. */
+const MAX_FRAME_SEC = 0.25;
+const MAX_FRAME_ERRORS = 60;
+const MAX_LOAD_FAILURES = 5;
 
 async function bootstrap(): Promise<void> {
   const canvasRoot = document.getElementById('canvas-root')!;
@@ -540,6 +548,22 @@ async function bootstrap(): Promise<void> {
     hudState.hubPointers = views;
   };
 
+  let loadFailures = 0;
+  let loadRetryAtMs = 0;
+
+  const resetLoadFailures = () => {
+    loadFailures = 0;
+    loadRetryAtMs = 0;
+  };
+
+  /** Scene and physics chunks usually fail together: failures within one backoff window count once. */
+  const noteLoadFailure = () => {
+    const now = performance.now();
+    if (now < loadRetryAtMs) return;
+    loadFailures += 1;
+    loadRetryAtMs = now + 500 * 2 ** (loadFailures - 1);
+  };
+
   const ensureBowlingReady = async (
     players?: RosterPlayer[],
   ): Promise<void> => {
@@ -554,6 +578,7 @@ async function bootstrap(): Promise<void> {
         })
         .catch((err) => {
           bowlingInitPromise = null;
+          noteLoadFailure();
           console.error('[host] failed to initialize bowling physics:', err);
         });
     }
@@ -574,6 +599,7 @@ async function bootstrap(): Promise<void> {
         })
         .catch((err) => {
           golfInitPromise = null;
+          noteLoadFailure();
           console.error('[host] failed to initialize golf physics:', err);
         });
     }
@@ -585,8 +611,9 @@ async function bootstrap(): Promise<void> {
     sceneLoadingId = null;
     sceneLoadingPromise = null;
     if (activeScene) {
-      activeScene.dispose();
+      const scene = activeScene;
       activeScene = null;
+      disposeSportScene(scene, charCache);
     }
     activeSceneId = null;
     overlayHandElMap.clear();
@@ -605,7 +632,7 @@ async function bootstrap(): Promise<void> {
     const p = createSportScene(sport, sharedRenderer, canvasRoot, charCache)
       .then((loaded) => {
         if (myEpoch !== sceneLoadEpoch) {
-          loaded.dispose();
+          disposeSportScene(loaded, charCache);
           return;
         }
         activeScene = loaded;
@@ -625,6 +652,7 @@ async function bootstrap(): Promise<void> {
         if (myEpoch === sceneLoadEpoch) {
           sceneLoadingId = null;
           sceneLoadingPromise = null;
+          noteLoadFailure();
         }
         console.error(`[host] failed to load scene "${sport}":`, err);
       });
@@ -898,6 +926,7 @@ async function bootstrap(): Promise<void> {
     hudState.mode = 'briefing';
     lastRenderedHudSig = '';
     // Preload the sport's 3D scene (and Rapier3D for Bowling) while players read the briefing
+    resetLoadFailures();
     void ensureSportReady(gameId, buildRosterFromConnected(hudState.connectedPlayers));
     recomputeBriefingAndExit();
     recomputePostGameVotes();
@@ -910,6 +939,7 @@ async function bootstrap(): Promise<void> {
     audio.updateRollSound(0, false, false);
     audio.playUiVote();
     disposeActiveScene();
+    resetLoadFailures();
     hudState.mode = 'hub';
     hudState.qrModalOpen = false;
     hudState.hubVotes = {};
@@ -3067,13 +3097,30 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const tick = (now: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
-    prevTime = now;
+  /** Retries a failed scene/physics download with backoff, then gives up and goes back to the Hub. */
+  const loadSportWithBackoff = (sport: MinigameId) => {
+    if (loadFailures >= MAX_LOAD_FAILURES) {
+      returnToHub(`${getMinigameById(sport).name} could not be loaded. Check the network and try again.`);
+    } else if (performance.now() >= loadRetryAtMs) {
+      void ensureSportReady(sport, buildRosterFromConnected(hudState.connectedPlayers));
+    }
+  };
+
+  /**
+   * @param dt frame time for visuals, clamped so camera and animation smoothing stay stable
+   * @param elapsed real frame time for game logic and timers
+   */
+  const runFrame = (dt: number, elapsed: number) => {
+    // Sport modules accept at most MAX_STEP_SEC per step: below 20 FPS take several instead of slowing down
+    const stepGame = (sportModule: { step(dt: number): void }) => {
+      for (let left = elapsed; left > 1e-4; left -= MAX_STEP_SEC) {
+        sportModule.step(Math.min(left, MAX_STEP_SEC));
+      }
+    };
 
     // 1. Party Hub 5-second auto-launch countdown
     if (hudState.mode === 'hub' && hudState.hubCountdownSec !== null && hudState.hubCountdownGameId) {
-      hudState.hubCountdownSec -= dt;
+      hudState.hubCountdownSec -= elapsed;
       const nextCeil = Math.ceil(hudState.hubCountdownSec);
       if (hudState.hubCountdownSec <= 0) {
         launchGame(hudState.hubCountdownGameId);
@@ -3116,7 +3163,6 @@ async function bootstrap(): Promise<void> {
       } else if (hudState.mode === 'hub') {
         applyHubPointerTransforms(dt, false);
       }
-      requestAnimationFrame(tick);
       return;
     }
 
@@ -3125,26 +3171,25 @@ async function bootstrap(): Promise<void> {
       hudState.mode === 'briefing' ? hudState.briefingGameId : hudState.activeGameId;
     if (activeSceneId !== activeSceneSport || !activeScene) {
       if (sceneLoadingId !== activeSceneSport) {
-        void ensureSportReady(activeSceneSport, buildRosterFromConnected(hudState.connectedPlayers));
+        loadSportWithBackoff(activeSceneSport);
       }
       if (hudDirty) {
         hudDirty = false;
         syncDocumentTitle();
         render(<App state={{ ...hudState }} actions={actions} />, hudRoot);
       }
-      requestAnimationFrame(tick);
       return;
     }
 
-    if (hudState.mode === 'game') playAbsentTurn(activeSceneSport, dt);
+    if (hudState.mode === 'game') playAbsentTurn(activeSceneSport, elapsed);
 
     // Active 3D rendering: feed frame timing to Dynamic Resolution Scaling (DRS)
-    drs.recordFrame(dt);
+    drs.recordFrame(elapsed);
 
     if (activeSceneSport === 'darts' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const dartsScene = activeScene as SportSceneMap['darts'];
       if (hudState.mode === 'game') {
-        dartsGame.step(dt);
+        stepGame(dartsGame);
       }
       const dSnap = dartsGame.getSnapshot();
       hudState.dartsSnapshot = dSnap;
@@ -3181,19 +3226,17 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `darts|${hudState.mode}|${dSnap.phase}|${dSnap.round}|${dSnap.dartInTurn}|${dSnap.activePlayerIndex}|${dSnap.lastCallout ?? ''}|${dSnap.stuckDarts.length}|${dSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, dartsScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'golf' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       if (!golfReady) {
-        void ensureGolfReady(buildRosterFromConnected(hudState.connectedPlayers));
-        requestAnimationFrame(tick);
+        loadSportWithBackoff('golf');
         return;
       }
       const golfScene = activeScene as SportSceneMap['golf'];
       if (hudState.mode === 'game') {
-        golfGame.step(dt);
+        stepGame(golfGame);
       }
       const gSnap = golfGame.getSnapshot();
       hudState.golfSnapshot = gSnap;
@@ -3218,14 +3261,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `golf|${hudState.mode}|${gSnap.phase}|${gSnap.holeNumber}|${gSnap.activePlayerIndex}|${Math.round(gSnap.powerPreview * 100)}|${gSnap.lastCallout ?? ''}|${gSnap.players.map((p) => `${p.totalStrokes}:${p.currentHoleStrokes}`).join(',')}`;
       renderGameHudIfNeeded(dt, golfScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'archery' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const archeryScene = activeScene as SportSceneMap['archery'];
       if (hudState.mode === 'game') {
-        archeryGame.step(dt);
+        stepGame(archeryGame);
       }
       const aSnap = archeryGame.getSnapshot();
       hudState.archerySnapshot = aSnap;
@@ -3247,14 +3289,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `archery|${hudState.mode}|${aSnap.phase}|${aSnap.round}|${aSnap.arrowInTurn}|${aSnap.activePlayerIndex}|${Math.round(aSnap.drawPreview * 100)}|${aSnap.windX.toFixed(1)}:${aSnap.windY.toFixed(1)}:${aSnap.windLabel}|${aSnap.lastCallout ?? ''}|${aSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, archeryScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'basketball' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const basketballScene = activeScene as SportSceneMap['basketball'];
       if (hudState.mode === 'game') {
-        basketballGame.step(dt);
+        stepGame(basketballGame);
       }
       const bSnap = basketballGame.getSnapshot();
       hudState.basketballSnapshot = bSnap;
@@ -3295,14 +3336,13 @@ async function bootstrap(): Promise<void> {
           ? { selector: '[data-bb-hand]', datasetKey: 'bbHand' }
           : undefined,
       );
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'chambara' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const chambaraScene = activeScene as SportSceneMap['chambara'];
       if (hudState.mode === 'game') {
-        chambaraGame.step(dt);
+        stepGame(chambaraGame);
       }
       const cSnap = chambaraGame.getSnapshot();
       hudState.chambaraSnapshot = cSnap;
@@ -3337,14 +3377,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `ch|${hudState.mode}|${cSnap.phase}|${Math.ceil(cSnap.roundTimeLeft)}|${Math.round(cSnap.currentRingRadius * 20)}|${cSnap.ringWarning ? 1 : 0}|${cSnap.tournament ? `${cSnap.tournament.currentMatchIndex}:${Math.ceil(cSnap.tournament.autoAdvanceSec ?? 0)}` : ''}|${cSnap.lastCallout ?? ''}|${cSnap.winnerPlayerId ?? ''}|${cSnap.fighters.map((f) => `${f.roundsWon}:${Math.round(f.x * 20)}:${f.stunTimer > 0 ? 1 : 0}`).join(',')}`;
       renderGameHudIfNeeded(dt, chambaraScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'baseball' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const baseballScene = activeScene as SportSceneMap['baseball'];
       if (hudState.mode === 'game') {
-        baseballGame.step(dt);
+        stepGame(baseballGame);
       }
       const bbSnap = baseballGame.getSnapshot();
       hudState.baseballSnapshot = bbSnap;
@@ -3368,14 +3407,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `base|${hudState.mode}|${bbSnap.phase}|${bbSnap.pitchIndex}|${bbSnap.isGoldenPitch ? 1 : 0}|${bbSnap.activePlayerIndex}|${bbSnap.lastCallout ?? ''}|${bbSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, baseballScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'curling' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const curlingScene = activeScene as SportSceneMap['curling'];
       if (hudState.mode === 'game') {
-        curlingGame.step(dt);
+        stepGame(curlingGame);
       }
       const curSnap = curlingGame.getSnapshot();
       hudState.curlingSnapshot = curSnap;
@@ -3402,14 +3440,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `curl|${hudState.mode}|${curSnap.phase}|${curSnap.activePlayerIndex}|${Math.round(curSnap.powerPreview * 100)}|${Math.round(curSnap.sweepHeat * 100)}|${curSnap.lastCallout ?? ''}|${curSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, curlingScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'frisbee' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const frisbeeScene = activeScene as SportSceneMap['frisbee'];
       if (hudState.mode === 'game') {
-        frisbeeGame.step(dt);
+        stepGame(frisbeeGame);
       }
       const fSnap = frisbeeGame.getSnapshot();
       hudState.frisbeeSnapshot = fSnap;
@@ -3434,14 +3471,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `fris|${hudState.mode}|${fSnap.phase}|${fSnap.holeIndex}|${fSnap.activePlayerIndex}|${Math.round(fSnap.powerPreview * 100)}|${fSnap.lastCallout ?? ''}|${fSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, frisbeeScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'boxing' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const boxingScene = activeScene as SportSceneMap['boxing'];
       if (hudState.mode === 'game') {
-        boxingGame.step(dt);
+        stepGame(boxingGame);
       }
       const bxSnap = boxingGame.getSnapshot();
       hudState.boxingSnapshot = bxSnap;
@@ -3474,14 +3510,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `box|${hudState.mode}|${bxSnap.phase}|${Math.ceil(bxSnap.timeLeft)}|${bxSnap.beatIndex}|${bxSnap.rushActive ? 1 : 0}|${bxSnap.tournament ? `${bxSnap.tournament.currentMatchIndex}:${Math.ceil(bxSnap.tournament.autoAdvanceSec ?? 0)}` : ''}|${bxSnap.lastCallout ?? ''}|${bxSnap.winnerPlayerId ?? ''}|${bxSnap.boxers.map((b) => `${Math.round(b.hp)}:${Math.floor(b.groove / 5)}:${b.rushTimer > 0 ? 1 : 0}:${b.guarding ? 1 : 0}:${b.counterWindowTimer > 0 ? 1 : 0}:${b.kdRecoveryHits}`).join(',')}`;
       renderGameHudIfNeeded(dt, boxingScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'pingpong' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const pingpongScene = activeScene as SportSceneMap['pingpong'];
       if (hudState.mode === 'game') {
-        pingpongGame.step(dt);
+        stepGame(pingpongGame);
       }
       const ppSnap = pingpongGame.getSnapshot();
       hudState.pingpongSnapshot = ppSnap;
@@ -3514,14 +3549,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `pp|${hudState.mode}|${ppSnap.phase}|${ppSnap.tournament ? `${ppSnap.tournament.currentMatchIndex}:${Math.ceil(ppSnap.tournament.autoAdvanceSec ?? 0)}` : ''}|${ppSnap.lastCallout ?? ''}|${ppSnap.winnerPlayerId ?? ''}|${ppSnap.players.map((p) => p.score).join(',')}`;
       renderGameHudIfNeeded(dt, pingpongScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'shuffleboard' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const shuffleboardScene = activeScene as SportSceneMap['shuffleboard'];
       if (hudState.mode === 'game') {
-        shuffleboardGame.step(dt);
+        stepGame(shuffleboardGame);
       }
       const sSnap = shuffleboardGame.getSnapshot();
       hudState.shuffleboardSnapshot = sSnap;
@@ -3545,14 +3579,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `shuf|${hudState.mode}|${sSnap.phase}|${sSnap.activePlayerIndex}|${Math.round(sSnap.powerPreview * 100)}|${sSnap.lastCallout ?? ''}|${sSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, shuffleboardScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'clayshooting' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const clayScene = activeScene as SportSceneMap['clayshooting'];
       if (hudState.mode === 'game') {
-        clayGame.step(dt);
+        stepGame(clayGame);
       }
       const csSnap = clayGame.getSnapshot();
       hudState.clayshootingSnapshot = csSnap;
@@ -3576,14 +3609,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `clay|${hudState.mode}|${csSnap.phase}|${csSnap.round}|${csSnap.pullInRound}|${csSnap.shellsLeft}|${csSnap.activePlayerIndex}|${csSnap.lastCallout ?? ''}|${csSnap.players.map((p) => p.totalScore).join(',')}`;
       renderGameHudIfNeeded(dt, clayScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'cornhole' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const cornholeScene = activeScene as SportSceneMap['cornhole'];
       if (hudState.mode === 'game') {
-        cornholeGame.step(dt);
+        stepGame(cornholeGame);
       }
       const chSnap = cornholeGame.getSnapshot();
       hudState.cornholeSnapshot = chSnap;
@@ -3604,14 +3636,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `cornhole|${hudState.mode}|${chSnap.phase}|${chSnap.round}|${chSnap.activePlayerIndex}|${chSnap.lastCallout ?? ''}|${chSnap.winnerPlayerId ?? ''}|${chSnap.players.map((p) => `${p.totalScore}:${p.bagsRemaining}`).join(',')}`;
       renderGameHudIfNeeded(dt, getSceneTelemetry(cornholeScene), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'dogfight' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const dogfightScene = activeScene as SportSceneMap['dogfight'];
       if (hudState.mode === 'game') {
-        dogfightGame.step(dt);
+        stepGame(dogfightGame);
       }
       const dfSnap = dogfightGame.getSnapshot();
       hudState.dogfightSnapshot = dfSnap;
@@ -3637,14 +3668,13 @@ async function bootstrap(): Promise<void> {
         .join('|');
       const liveSig = `dogfight|${hudState.mode}|${dfSnap.phase}|${Math.ceil(dfSnap.timeLeft)}|${fSig}|${dfSnap.lastCallout ?? ''}|${dfSnap.winnerPlayerId ?? ''}|${dfSnap.tournament ? dfSnap.tournament.currentMatchIndex : ''}`;
       renderGameHudIfNeeded(dt, getSceneTelemetry(dogfightScene), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'chefflip' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const chefflipScene = activeScene as SportSceneMap['chefflip'];
       if (hudState.mode === 'game') {
-        chefflipGame.step(dt);
+        stepGame(chefflipGame);
       }
       const cfSnap = chefflipGame.getSnapshot();
       hudState.chefflipSnapshot = cfSnap;
@@ -3674,14 +3704,13 @@ async function bootstrap(): Promise<void> {
         .join('|');
       const liveSig = `chefflip|${hudState.mode}|${cfSnap.phase}|${Math.ceil(cfSnap.timeLeft)}|${cSig}|${cfSnap.lastCallout ?? ''}|${cfSnap.winnerPlayerId ?? ''}`;
       renderGameHudIfNeeded(dt, getSceneTelemetry(chefflipScene), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'rafting' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const raftingScene = activeScene as SportSceneMap['rafting'];
       if (hudState.mode === 'game') {
-        raftingGame.step(dt);
+        stepGame(raftingGame);
       }
       const rfSnap = raftingGame.getSnapshot();
       hudState.raftingSnapshot = rfSnap;
@@ -3718,14 +3747,13 @@ async function bootstrap(): Promise<void> {
         .join('|');
       const liveSig = `rafting|${hudState.mode}|${rfSnap.phase}|${Math.floor(rfSnap.elapsedSec * 2)}|${bSig}|${rfSnap.lastCallout ?? ''}|${rfSnap.winnerPlayerId ?? ''}`;
       renderGameHudIfNeeded(dt, getSceneTelemetry(raftingScene), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'sumo' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const sumoScene = activeScene as SportSceneMap['sumo'];
       if (hudState.mode === 'game') {
-        sumoGame.step(dt);
+        stepGame(sumoGame);
       }
       const smSnap = sumoGame.getSnapshot();
       hudState.sumoSnapshot = smSnap;
@@ -3758,14 +3786,13 @@ async function bootstrap(): Promise<void> {
         .join('|');
       const liveSig = `sumo|${hudState.mode}|${smSnap.phase}|${smSnap.round}|${Math.ceil(smSnap.roundTimeLeft)}|${smSnap.shrinking ? 1 : 0}|${fSig}|${smSnap.lastCallout ?? ''}|${smSnap.winnerPlayerId ?? ''}`;
       renderGameHudIfNeeded(dt, getSceneTelemetry(sumoScene), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'jetski' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const jetskiScene = activeScene as SportSceneMap['jetski'];
       if (hudState.mode === 'game') {
-        jetskiGame.step(dt);
+        stepGame(jetskiGame);
       }
       const jsSnap = jetskiGame.getSnapshot();
       hudState.jetskiSnapshot = jsSnap;
@@ -3803,14 +3830,13 @@ async function bootstrap(): Promise<void> {
         .join('|');
       const liveSig = `jetski|${hudState.mode}|${jsSnap.phase}|${Math.floor(jsSnap.elapsedSec * 2)}|${rSig}|${jsSnap.lastCallout ?? ''}|${jsSnap.winnerPlayerId ?? ''}`;
       renderGameHudIfNeeded(dt, getSceneTelemetry(jetskiScene), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'airhockey' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const airhockeyScene = activeScene as SportSceneMap['airhockey'];
       if (hudState.mode === 'game') {
-        airhockeyGame.step(dt);
+        stepGame(airhockeyGame);
       }
       const ahSnap = airhockeyGame.getSnapshot();
       hudState.airhockeySnapshot = ahSnap;
@@ -3835,14 +3861,13 @@ async function bootstrap(): Promise<void> {
       broadcastActiveTurnState();
       const liveSig = `ah|${hudState.mode}|${ahSnap.phase}|${ahSnap.tournament ? `${ahSnap.tournament.currentMatchIndex}:${Math.ceil(ahSnap.tournament.autoAdvanceSec ?? 0)}` : ''}|${ahSnap.lastCallout ?? ''}|${ahSnap.winnerPlayerId ?? ''}|${ahSnap.players.map((p) => p.score).join(',')}`;
       renderGameHudIfNeeded(dt, airhockeyScene.getTelemetry(), liveSig);
-      requestAnimationFrame(tick);
       return;
     }
 
     if (activeSceneSport === 'tennis' && (hudState.mode === 'game' || hudState.mode === 'briefing')) {
       const tennisScene = activeScene as SportSceneMap['tennis'];
       if (hudState.mode === 'game') {
-        tennisGame.step(dt);
+        stepGame(tennisGame);
       }
       const tSnap = tennisGame.getSnapshot();
       hudState.tennisSnapshot = tSnap;
@@ -3884,19 +3909,17 @@ async function bootstrap(): Promise<void> {
           ? { selector: '[data-tennis-hand]', datasetKey: 'tennisHand' }
           : undefined,
       );
-      requestAnimationFrame(tick);
       return;
     }
 
     if (!bowlingReady) {
-      void ensureBowlingReady(buildRosterFromConnected(hudState.connectedPlayers));
-      requestAnimationFrame(tick);
+      loadSportWithBackoff('bowling');
       return;
     }
 
     const bowlingScene = activeScene as SportSceneMap['bowling'];
     if (hudState.mode === 'game') {
-      game.step(dt);
+      stepGame(game);
     }
     const snap = game.getSnapshot();
     hudState.snapshot = snap;
@@ -3960,8 +3983,31 @@ async function bootstrap(): Promise<void> {
 
     const liveSig = `bowl|${hudState.mode}|${snap.phase}|${snap.activePlayerIndex}|${Math.round(snap.aim.lateralOffsetM * 100)}|${Math.round(snap.aim.spinRpm)}|${Math.round(snap.aim.swingProgress * 100)}|${snap.lastCallout ?? ''}|${snap.players.map((p) => p.totalScore).join(',')}`;
     renderGameHudIfNeeded(dt, bowlingScene.getRenderTelemetry(), liveSig);
+  };
 
+  let consecutiveFrameErrors = 0;
+  let lastFrameErrorLogMs = -Infinity;
+
+  /** An exception must not stop the loop: skip the frame, and leave the sport if it keeps failing. */
+  const tick = (now: number) => {
     requestAnimationFrame(tick);
+    const elapsed = Math.min(MAX_FRAME_SEC, Math.max(0.001, (now - prevTime) / 1000));
+    prevTime = now;
+    try {
+      runFrame(Math.min(MAX_STEP_SEC, elapsed), elapsed);
+      consecutiveFrameErrors = 0;
+    } catch (err) {
+      consecutiveFrameErrors += 1;
+      hudDirty = true;
+      if (now - lastFrameErrorLogMs > 5000) {
+        lastFrameErrorLogMs = now;
+        console.error('[host] frame failed:', err);
+      }
+      if (consecutiveFrameErrors >= MAX_FRAME_ERRORS && hudState.mode !== 'hub' && hudState.mode !== 'lobby') {
+        consecutiveFrameErrors = 0;
+        returnToHub('Something went wrong in this game. Pick another one or try again.');
+      }
+    }
   };
 
   // Expose debug hook for automated Playwright E2E verification

@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { MinigameId } from '@airsports/protocol';
 import type { CharacterAssetCache } from './characterAssets.js';
+import { disposeSceneGraph } from './disposeSceneGraph.js';
 import type { AirHockeyScene } from './AirHockeyScene.js';
 import type { ArcheryScene } from './ArcheryScene.js';
 import type { BaseballScene } from './BaseballScene.js';
@@ -145,4 +146,10 @@ export async function createSportScene<K extends MinigameId>(
       return new JetSkiScene(renderer, container, charCache) as SportSceneMap[K];
     }
   }
+}
+
+/** Tears down a sport: its own cleanup first, then every GPU resource still left in its scene. */
+export function disposeSportScene(scene: AnySportScene, charCache: CharacterAssetCache): void {
+  scene.dispose();
+  disposeSceneGraph(scene.scene, new Set(Object.values(charCache.getGeometries())));
 }

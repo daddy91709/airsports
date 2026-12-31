@@ -27,7 +27,7 @@ const CHEF_ROOT_Z = -0.18;
 const PAN_Z = 0.88;
 
 export class ChefFlipScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: ChefFlipEnvBuild;
   private readonly unsubChars: () => void;

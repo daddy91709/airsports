@@ -48,7 +48,7 @@ const PARTICLE_COUNT = 80;
  * cheering food beachgoers, and < 26 draw calls!
  */
 export class FrisbeeScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildFrisbeeEnvironment>;
   private palmInstanced: THREE.InstancedMesh;

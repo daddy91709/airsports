@@ -40,7 +40,7 @@ const MAX_PUCKS = 12;
  * cheering cruise passengers, and < 24 draw calls!
  */
 export class ShuffleboardScene {
-  private scene: THREE.Scene;
+  public readonly scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildShuffleboardEnvironment>;
 

@@ -26,7 +26,7 @@ interface SumoVisual {
  * 4 food sumo wrestlers wearing sculpted mawashi belts, golden power-up orb & impact sparks!
  */
 export class SumoScene {
-  private readonly scene = new THREE.Scene();
+  public readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: SumoEnvBuild;
   private readonly unsubChars: () => void;
