@@ -65,7 +65,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
      - Clicking a game you already voted for **toggles off your vote**.
      - Always **clear stale votes** when returning to the Party Hub.
      - Majority with all votes cast triggers a 5s auto-launch countdown; Party Host can override and launch anytime from the phone.
-  3. **Game Briefing (`GameBriefing`):** Animated infographic showing sport-specific controls and motion before each match. Preload the sport's 3D scene (and Rapier WASM if needed) while players read it.
+  3. **Game Briefing (`GameBriefing`):** Every sport **must** have its own custom 3-step animated inline SVG infographics in [`GameBriefing.tsx`](apps/host/src/ui/GameBriefing.tsx) (enforced via `Record<MinigameId, BriefingGameSpec>` — never reuse Bowling or generic fallback artwork; keep flat Silk-safe SVGs with zero `<filter>`). Preload the sport's 3D scene (and Rapier WASM if needed) while players read it.
   4. **In-game Exit Vote:** Host can return to menu; non-host players vote to exit (unanimous exit returns to menu and match is not counted).
   5. **Post-game Split Vote:** Center button on phones splits into **Play Again** vs **Main Menu**. Majority decides when everyone votes; Party Host can override.
 
@@ -76,7 +76,8 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 - **Strict bundle budget:** Total production JS + CSS in `apps/controller/dist/assets` must stay **`< 45 KB` gzipped** with **zero Three.js** (currently `~44.87 KB` gz — budget headroom is very tight). Keep additions ultra-lean.
 - **3D character preview carousel (`characterPreview3d.ts`):**
   - Native WebGL2 rendering the actual Blender `.glb` characters synced to `apps/controller/public/characters/`.
-  - **Frameless design:** Render directly on the main background (no enclosing card/box) with bare `◀` / `▶` arrows, plain character name below (no emoji), 6×2 quick-select emoji dots, Y-axis drag rotation, and a greeting wave on selection.
+  - **Frameless design:** Render directly on the main background (no enclosing card/box) with bare `◀` / `▶` arrows, plain character name below (no emoji), **7×2** quick-select emoji dots (14 characters total), Y-axis drag rotation, and a greeting wave on selection.
+- **Fullscreen & portrait lock:** Automatically request fullscreen + lock portrait orientation (`screen.orientation.lock('portrait-primary')` with `manifest.webmanifest`, `100dvh`, manual `#fs-btn` toggle in topbar, and CSS landscape guard fallback for iOS Safari tabs).
 - **Persistence:** Save user preferences (name, character, theme color, Ping Pong handedness, etc.) in `localStorage`.
 - **Clean controls:** Do not re-add removed clutter (e.g., no quick-vote Bowling button on controllers).
 
@@ -115,7 +116,7 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   4. Build 3D scene + rich living environment in `apps/host/src/scene/` (`< 35` DC, behind-the-back translucent POV if close 3D action, safe `dispose()` that unsubscribes from `charCache`).
   5. Register the dynamic loader in `apps/host/src/scene/sceneRegistry.ts` (no static import in `main.tsx`).
   6. Build HUD in `apps/host/src/ui/` (zero `backdrop-blur-*`, borderless `ArcadeCallout`, minimal clutter) and wire into `renderGameHudIfNeeded` with an accurate `liveSig`.
-  7. Add animated controls briefing in `GameBriefing.tsx` and compact mobile controls in `apps/controller/src/` (verify `< 45 KB` gz budget).
+  7. Add a custom 3-step animated inline SVG infographic entry for the new sport in `GameBriefing.tsx` (`BRIEFING_SPECS`, no Bowling/fallback art) and compact mobile controls in `apps/controller/src/` (verify `< 45 KB` gz budget).
   8. Validate `.glb` budgets (`npm run assets:validate`) and add a Playwright E2E test in `tests/e2e/bowling.spec.ts`.
 
 ---

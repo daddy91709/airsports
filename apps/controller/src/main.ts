@@ -281,6 +281,33 @@ const sumoEngine = new SumoMotionEngine({ platform, rotationRateOrder });
 const jetskiEngine = new JetSkiMotionEngine({ platform, rotationRateOrder });
 const pointerTracker = new PointerTracker();
 const wakeLock = new WakeLockService();
+const isFs = (): boolean => Boolean(document.fullscreenElement || (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement);
+const lockPortrait = (): void => {
+  try {
+    const o = screen.orientation as { lock?: (v: string) => Promise<void> } | undefined;
+    o?.lock?.('portrait-primary')?.catch(() => o.lock?.('portrait')?.catch(() => {}));
+  } catch {}
+};
+const enterFsLock = (): void => {
+  try {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    if (!isFs()) (el.requestFullscreen?.({ navigationUI: 'hide' }) ?? el.webkitRequestFullscreen?.())?.catch?.(() => {});
+  } catch {}
+  lockPortrait();
+};
+const syncFsBtn = (): void => { const b = $('fs-btn'); if (b) b.textContent = isFs() ? '⤢' : '⛶'; };
+const fsBtnHtml = (): string => `<button id="fs-btn" type="button" class="fs-btn" aria-label="Fullscreen">${isFs() ? '⤢' : '⛶'}</button>`;
+const onFsChange = (): void => { if (isFs()) lockPortrait(); syncFsBtn(); };
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+document.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement | null)?.id !== 'fs-btn') return;
+  try {
+    const d = document as Document & { webkitExitFullscreen?: () => void };
+    if (isFs()) (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.())?.catch?.(() => {});
+    else enterFsLock();
+  } catch {}
+});
 let charPreview: CharacterPreview3D | null = null;
 
 const $ = (id: string): HTMLElement | null => document.getElementById(id);
@@ -1439,7 +1466,7 @@ function render(): void {
     }).join('');
     const colorSwatchesHtml = THEME_META.map(([id, name, hex]) => `<button type="button" class="color-swatch${state.themeColor === id ? ' selected' : ''}" data-theme-color="${id}" style="background:${hex}" title="${name}" aria-label="${name}"></button>`).join('');
 
-    root.innerHTML = `<div class="screen"><div class="topbar"><div class="brand">AIRSPORTS</div><div class="badge">Party Controller</div></div><div class="join-wrap"><div class="card"><h1 class="title">Pair with TV</h1><p class="sub">Pick your food character &amp; color, then connect!</p><div class="row-2"><div class="field"><label for="room-input">Room Code</label><input id="room-input" class="input code" maxlength="4" autocomplete="off" placeholder="ABCD" value="${escapeHtml(state.roomCode)}"/></div><div class="field"><label for="name-input">Player Name</label><input id="name-input" class="input" maxlength="16" placeholder="Auto (P1..4)" value="${escapeHtml(state.playerName)}"/></div></div><div id="rejoin-banner-host">${state.mySeat ? `<div class="rejoin-banner">Welcome back! Seat P${state.mySeat.slot} as ${getCharacterById(state.mySeat.characterId).emoji} ${escapeHtml(state.mySeat.name)}.</div>` : ''}</div><div class="field"><div class="char-carousel"><button id="char-prev-btn" type="button" class="char-nav" aria-label="Previous">◀</button><div class="char-stage"><canvas id="char-preview-canvas"></canvas><span class="char-spin-hint">↻ Drag</span></div><button id="char-next-btn" type="button" class="char-nav" aria-label="Next">▶</button></div><div id="selected-char-label" class="char-name-bar">${escapeHtml(selChar.name)}</div><div class="char-dots">${charDotsHtml}</div></div><div class="field"><label><span>Theme Color</span><span id="selected-color-label" style="color:${selColor.hex}">${escapeHtml(selColor.name)}</span></label><div class="color-row">${colorSwatchesHtml}</div></div><div class="field"><button id="connect-motion-btn" class="btn">Enable Motion &amp; Connect</button></div><div class="field"><button id="connect-touch-btn" class="btn secondary">Connect in Touch-Swipe Mode</button></div>${insecureLan ? '<div class="notice">Motion requires HTTPS over LAN, or use Touch-Swipe Mode.</div>' : ''}${state.errorText ? `<div class="error">${escapeHtml(state.errorText)}</div>` : ''}</div></div></div>`;
+    root.innerHTML = `<div class="screen"><div class="topbar"><div class="brand">AIRSPORTS</div><div class="badges"><div class="badge">Party Controller</div>${fsBtnHtml()}</div></div><div class="join-wrap"><div class="card"><h1 class="title">Pair with TV</h1><p class="sub">Pick your food character &amp; color, then connect!</p><div class="row-2"><div class="field"><label for="room-input">Room Code</label><input id="room-input" class="input code" maxlength="4" autocomplete="off" placeholder="ABCD" value="${escapeHtml(state.roomCode)}"/></div><div class="field"><label for="name-input">Player Name</label><input id="name-input" class="input" maxlength="16" placeholder="Auto (P1..4)" value="${escapeHtml(state.playerName)}"/></div></div><div id="rejoin-banner-host">${state.mySeat ? `<div class="rejoin-banner">Welcome back! Seat P${state.mySeat.slot} as ${getCharacterById(state.mySeat.characterId).emoji} ${escapeHtml(state.mySeat.name)}.</div>` : ''}</div><div class="field"><div class="char-carousel"><button id="char-prev-btn" type="button" class="char-nav" aria-label="Previous">◀</button><div class="char-stage"><canvas id="char-preview-canvas"></canvas><span class="char-spin-hint">↻ Drag</span></div><button id="char-next-btn" type="button" class="char-nav" aria-label="Next">▶</button></div><div id="selected-char-label" class="char-name-bar">${escapeHtml(selChar.name)}</div><div class="char-dots">${charDotsHtml}</div></div><div class="field"><label><span>Theme Color</span><span id="selected-color-label" style="color:${selColor.hex}">${escapeHtml(selColor.name)}</span></label><div class="color-row">${colorSwatchesHtml}</div></div><div class="field"><button id="connect-motion-btn" class="btn">Enable Motion &amp; Connect</button></div><div class="field"><button id="connect-touch-btn" class="btn secondary">Connect in Touch-Swipe Mode</button></div>${insecureLan ? '<div class="notice">Motion requires HTTPS over LAN, or use Touch-Swipe Mode.</div>' : ''}${state.errorText ? `<div class="error">${escapeHtml(state.errorText)}</div>` : ''}</div></div></div>`;
 
     const roomInput = $('room-input') as HTMLInputElement;
     const nameInput = $('name-input') as HTMLInputElement;
@@ -1474,7 +1501,7 @@ function render(): void {
     });
 
     const doConnect = async (preferredMode: InputMode) => {
-      haptics.unlock(); void wakeLock.enable();
+      haptics.unlock(); void wakeLock.enable(); enterFsLock();
       const code = normalizeRoomCode(roomInput.value);
       if (code.length !== 4) { state.errorText = 'Enter a 4-character room code.'; render(); return; }
       state.roomCode = code; state.playerName = nameInput.value.trim(); state.errorText = '';
@@ -1517,6 +1544,7 @@ function render(): void {
         ${showExitBtn ? `<button id="exit-menu-btn" type="button" class="exit-btn${state.hub.isHost ? ' host' : state.hub.myExitVote ? ' voted' : ''}">${exitBtnLabel}</button>` : ''}
         ${!showExitBtn && state.hub.myWins > 0 ? `<span class="badge warn">🏆 ${state.hub.myWins}</span>` : ''}
         <span id="transport-badge" class="badge">Connecting</span>
+        ${fsBtnHtml()}
       </div>
     </div>
   `;

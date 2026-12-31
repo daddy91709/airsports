@@ -152,6 +152,7 @@ export class RaftingSportModule
   private strokeCooldowns: number[] = [];
   private aiPaddleTimers: number[] = [];
   private vortexSfxCooldowns: number[] = [];
+  private rockGhostTimers: Map<number, number>[] = [];
   private lastCallout: string | null = null;
   private calloutTimer = 0;
   private winnerPlayerId: string | null = null;
@@ -237,6 +238,7 @@ export class RaftingSportModule
     this.strokeCooldowns = this.boats.map(() => 0);
     this.aiPaddleTimers = this.boats.map((_, i) => 0.25 + i * 0.1);
     this.vortexSfxCooldowns = this.boats.map(() => 0);
+    this.rockGhostTimers = this.boats.map(() => new Map<number, number>());
 
     // Deterministic slalom water gates
     this.gates = [];
@@ -253,20 +255,21 @@ export class RaftingSportModule
       });
     }
 
-    // Deterministic mossy river boulders (never blocking gate openings)
+    // Deterministic mossy river boulders (never blocking gate openings or pinching riverbanks)
     this.rocks = [];
     let rockId = 1;
     for (let i = 0; i < 18; i++) {
-      const z = 22 + i * ((this.courseLengthM - 42) / 17) + (rand() - 0.5) * 4;
+      const z = 26 + i * ((this.courseLengthM - 46) / 17) + (rand() - 0.5) * 4;
       const cx = raftingRiverCenterX(z);
-      let rx = cx + (rand() - 0.5) * (RAFTING_HALF_WIDTH * 1.5);
+      let rx = cx + (rand() - 0.5) * (RAFTING_HALF_WIDTH * 1.3);
       // Push rock clear of nearby gate centers
       for (const g of this.gates) {
         if (Math.abs(g.z - z) < 7.5 && Math.abs(g.x - rx) < g.halfGap + 1.5) {
           rx = g.x + (rx >= g.x ? 1 : -1) * (g.halfGap + 1.7);
         }
       }
-      rx = clamp(rx, cx - RAFTING_HALF_WIDTH + 1.1, cx + RAFTING_HALF_WIDTH - 1.1);
+      // Guarantee >= 1.7m navigable channel between every boulder and both riverbanks
+      rx = clamp(rx, cx - (RAFTING_HALF_WIDTH - 2.35), cx + (RAFTING_HALF_WIDTH - 2.35));
       this.rocks.push({
         id: rockId++,
         x: rx,
@@ -383,6 +386,12 @@ export class RaftingSportModule
       this.vortexSfxCooldowns[i] = Math.max(0, (this.vortexSfxCooldowns[i] ?? 0) - dt);
       b.boostTimer = Math.max(0, b.boostTimer - dt);
       b.stunTimer = Math.max(0, b.stunTimer - dt);
+      const ghostMap = this.rockGhostTimers[i]!;
+      for (const [rid, rem] of ghostMap) {
+        const next = rem - dt;
+        if (next <= 0) ghostMap.delete(rid);
+        else ghostMap.set(rid, next);
+      }
 
       // Decay paddle animation smoothly
       if (Math.abs(b.paddleAnim) > 0.01) {
@@ -430,8 +439,8 @@ export class RaftingSportModule
       const riverTangentX = (nextCenter - riverCenter) / 2.5;
       const baseCurrent = 7.4 + (b.boostTimer > 0 ? 5.2 : 0);
 
-      // Lean steering (+steerInput -> screen-right = -X) + river bend current
-      const steerForce = b.stunTimer > 0 ? 0 : -b.steerInput * 10.5;
+      // Lean steering (+steerInput -> screen-right = -X) + river bend current (retain 40% during stun)
+      const steerForce = (b.stunTimer > 0 ? 0.4 : 1.0) * -b.steerInput * 10.5;
       b.vx += (steerForce + riverTangentX * 3.8) * dt;
 
       // Rapid boost chutes
@@ -483,8 +492,9 @@ export class RaftingSportModule
         b.vx = -Math.abs(b.vx) * 0.45 - 1.2;
       }
 
-      // Boulder collisions
+      // Boulder collisions (with anti-trap center deflection & temporary ghost-through pass)
       for (const rock of this.rocks) {
+        if ((ghostMap.get(rock.id) ?? 0) > 0) continue;
         const dx = b.x - rock.x;
         const dz = b.z - rock.z;
         const minDist = rock.radius + 0.62;
@@ -493,16 +503,23 @@ export class RaftingSportModule
           const dist = Math.sqrt(distSq);
           const nx = dx / dist;
           const nz = dz / dist;
-          b.x = rock.x + nx * (minDist + 0.08);
-          b.z = rock.z + nz * (minDist + 0.05);
-          b.vx = nx * 5.2;
-          b.vz = Math.max(3.8, b.vz * 0.52);
+          const pushIntoBank =
+            (rock.x > curCenter + 2.0 && nx > 0) || (rock.x < curCenter - 2.0 && nx < 0);
+          const deflectX =
+            Math.abs(nx) < 0.35 || pushIntoBank
+              ? rock.x >= curCenter
+                ? -1
+                : 1
+              : Math.sign(nx);
+          b.x = clamp(rock.x + deflectX * (minDist + 0.08), minX, maxX);
+          if (nz > 0) b.z = rock.z + nz * (minDist + 0.05);
+          b.vx = deflectX * Math.max(4.6, Math.abs(nx) * 5.2);
+          b.vz = Math.max(4.5, b.vz * 0.58);
           b.rhythmCombo = 0;
-          if (b.stunTimer <= 0) {
-            b.stunTimer = 0.55;
-            this.events.push({ type: 'ROCK_HIT', playerIndex: i, x: b.x, z: b.z });
-            if (!b.isAi) this.setCallout('ROCK BUMP!', 0.85);
-          }
+          b.stunTimer = 0.35;
+          ghostMap.set(rock.id, 1.35);
+          this.events.push({ type: 'ROCK_HIT', playerIndex: i, x: b.x, z: b.z });
+          if (!b.isAi) this.setCallout('ROCK BUMP!', 0.85);
         }
       }
 
