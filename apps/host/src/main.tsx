@@ -3215,10 +3215,10 @@ async function bootstrap(): Promise<void> {
         let target: MinigameId = 'bowling';
         if (msg.gameId && isValidMinigameId(msg.gameId) && getMinigameById(msg.gameId).playable) {
           target = msg.gameId;
-        } else if (hovered && getMinigameById(hovered).playable) {
-          target = hovered;
         } else if (voted && getMinigameById(voted).playable) {
           target = voted;
+        } else if (hovered && getMinigameById(hovered).playable) {
+          target = hovered;
         }
         launchGame(target);
       } else if (msg.type === 'BRIEFING_READY') {

@@ -1268,7 +1268,7 @@ function updatePointerCursorDom(): void {
 
 let lastHoveredGameId: MinigameId | null = null;
 function getHostLaunchTargetGame(): MinigameId {
-  return state.hub.hoveredGameId ?? lastHoveredGameId ?? state.hub.myVote ?? 'bowling';
+  return state.hub.myVote ?? state.hub.hoveredGameId ?? lastHoveredGameId ?? 'bowling';
 }
 
 function updateDynamicHud(): void {
