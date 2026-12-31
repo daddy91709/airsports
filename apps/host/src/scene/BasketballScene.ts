@@ -8,18 +8,27 @@ import {
   BASKETBALL_RACK_LAYOUT,
   buildBasketballEnvironment,
 } from './basketballEnvironment.js';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
   createFoodBodyGeometry,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-  getCharacterAnchor,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  applyPose,
+  createCrown,
+  createDepthPrepassMaterial,
+  createPartGeometries,
+  placeCrown,
+  resizeCamera,
+  setGhostMode,
+  stepBurst,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface RooftopNpcSpec {
   characterId: CharacterId;
@@ -65,23 +74,17 @@ export class BasketballScene {
 
   // Separate hero materials & meshes so the shooter renders translucent behind the POV camera!
   private heroBodyMat: THREE.MeshStandardMaterial;
-  private heroLimbMat: THREE.MeshStandardMaterial;
-  private heroEyeMat: THREE.MeshStandardMaterial;
   private heroDepthMesh: THREE.Mesh;
   private heroBodyMesh: THREE.Mesh;
-  private heroLimbs: THREE.InstancedMesh;
-  private heroExtremities: THREE.InstancedMesh;
-  private heroEyes: THREE.InstancedMesh;
+  private heroParts: CharacterParts;
   private heroCrownMesh: THREE.Mesh;
   private activeHeroCharId: CharacterId = 'pizza';
   private leaderPlayerId: string | null = null;
 
   // Lightweight low-poly batched bleacher spectators (always opaque, low TRIS!)
   private npcFoodMat: THREE.MeshStandardMaterial;
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private npcLimbs: THREE.InstancedMesh;
-  private npcExtremities: THREE.InstancedMesh;
-  private npcEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private npcParts: CharacterParts;
 
   private poseSolver = new CharacterPoseSolver();
   private heroPose: CharacterFrameOutput;
@@ -101,24 +104,20 @@ export class BasketballScene {
   private camTargetLook = new THREE.Vector3(0, 0.0, -1.8);
   private camCurrentLook = new THREE.Vector3(0, 0.0, -1.8);
   private cameraMode: RenderTelemetry['cameraMode'] = 'aiming';
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
-  private readonly tmpEuler = new THREE.Euler();
   private readonly tmpScale = new THREE.Vector3(1, 1, 1);
   private readonly tmpProj = new THREE.Vector3();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = ROOFTOP_NPCS.map(() => this.poseSolver.createOutput());
 
@@ -188,55 +187,26 @@ export class BasketballScene {
     this.scene.add(this.moneyRingMesh);
 
     // 5. Independent Hero Fighter Meshes (for translucent ghost POV!)
-    const heroCyl = new THREE.CylinderGeometry(1, 1, 1, 12);
-    const heroSphere = new THREE.SphereGeometry(1, 12, 10);
-    const eyeGeo = createSharedEyeballGeometry();
-
     this.heroBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    this.heroLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.heroEyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 });
 
-    const heroDepthMat = new THREE.MeshBasicMaterial({
-      colorWrite: false,
-      depthWrite: true,
-      transparent: true,
-      polygonOffset: true,
-      polygonOffsetFactor: 0.5,
-      polygonOffsetUnits: 1,
-    });
+    const heroDepthMat = createDepthPrepassMaterial();
     this.heroDepthMesh = new THREE.Mesh(charCache.getGeometry('pizza'), heroDepthMat);
     this.heroDepthMesh.renderOrder = 4;
     this.heroDepthMesh.visible = false;
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
-    this.heroLimbs = new THREE.InstancedMesh(heroCyl, this.heroLimbMat, 8);
-    this.heroExtremities = new THREE.InstancedMesh(heroSphere, this.heroLimbMat, 4);
-    this.heroEyes = new THREE.InstancedMesh(eyeGeo, this.heroEyeMat, 2);
-    this.heroLimbs.frustumCulled = false;
-    this.heroExtremities.frustumCulled = false;
-    this.heroEyes.frustumCulled = false;
-    this.scene.add(this.heroDepthMesh, this.heroBodyMesh, this.heroLimbs, this.heroExtremities, this.heroEyes);
+    this.scene.add(this.heroDepthMesh, this.heroBodyMesh);
+    this.heroParts = new CharacterParts(this.scene, 1);
 
-    this.heroCrownMesh = new THREE.Mesh(
-      createGoldenCrownGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.68 }),
-    );
-    this.heroCrownMesh.visible = false;
-    this.scene.add(this.heroCrownMesh);
+    this.heroCrownMesh = createCrown(this.scene);
 
     // 6. Lightweight Low-Poly Bleacher Spectators (6 InstancedMeshes, fast on TVs!)
     this.npcFoodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.04 });
-    const byChar = new Map<CharacterId, number[]>();
-    ROOFTOP_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(createFoodBodyGeometry(cid), this.npcFoodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      ROOFTOP_NPCS.map((n) => n.characterId),
+      this.npcFoodMat,
+      createFoodBodyGeometry,
+    );
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.activeHeroCharId === cid) {
         this.heroDepthMesh.geometry = geo;
@@ -244,22 +214,9 @@ export class BasketballScene {
       }
     });
 
-    const npcUnitCyl = new THREE.CylinderGeometry(1, 1, 1, 6);
-    const npcUnitSphere = new THREE.SphereGeometry(1, 7, 6);
-    const npcLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.npcLimbs = new THREE.InstancedMesh(npcUnitCyl, npcLimbMat, NPC_COUNT * 8);
-    this.npcLimbs.frustumCulled = false;
-    this.scene.add(this.npcLimbs);
-    this.npcExtremities = new THREE.InstancedMesh(npcUnitSphere, npcLimbMat, NPC_COUNT * 4);
-    this.npcExtremities.frustumCulled = false;
-    this.scene.add(this.npcExtremities);
-    this.npcEyes = new THREE.InstancedMesh(
-      eyeGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
-      NPC_COUNT * 2,
-    );
-    this.npcEyes.frustumCulled = false;
-    this.scene.add(this.npcEyes);
+    this.npcParts = new CharacterParts(this.scene, NPC_COUNT, {
+      geometries: createPartGeometries(6, 7, 6, this.heroParts.eyes.geometry),
+    });
 
     // 7. Confetti burst on swish / Money Ball!
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -288,21 +245,8 @@ export class BasketballScene {
   }
 
   private setHeroGhostMode(translucent: boolean, showCrown: boolean): void {
-    const opacity = translucent ? 0.28 : 1.0;
-    const depthWrite = !translucent;
-    const order = translucent ? 5 : 0;
-    for (const mat of [this.heroBodyMat, this.heroLimbMat, this.heroEyeMat]) {
-      mat.transparent = translucent;
-      mat.opacity = opacity;
-      mat.depthWrite = depthWrite;
-      mat.needsUpdate = true;
-    }
     this.heroDepthMesh.visible = translucent;
-    this.heroBodyMesh.renderOrder = order;
-    this.heroLimbs.renderOrder = order;
-    this.heroExtremities.renderOrder = order;
-    this.heroEyes.renderOrder = order;
-    this.heroEyes.visible = !translucent;
+    setGhostMode(this.heroBodyMesh, this.heroParts, translucent, 0.28);
     this.heroCrownMesh.visible = showCrown && !translucent;
   }
 
@@ -338,48 +282,7 @@ export class BasketballScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private writeHeroShared(pose: CharacterFrameOutput): void {
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.heroLimbs.setMatrixAt(i, this.tmpMat);
-    }
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.heroExtremities.setMatrixAt(i, this.tmpMat);
-    }
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.heroEyes.setMatrixAt(0, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.heroEyes.setMatrixAt(1, this.tmpMat);
-    this.heroLimbs.instanceMatrix.needsUpdate = true;
-    this.heroExtremities.instanceMatrix.needsUpdate = true;
-    this.heroEyes.instanceMatrix.needsUpdate = true;
-  }
-
-  private writeNpcShared(slot: number, pose: CharacterFrameOutput): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.npcLimbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.npcExtremities.setMatrixAt(eb + i, this.tmpMat);
-    }
-    const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.npcEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.npcEyes.setMatrixAt(yb + 1, this.tmpMat);
+    resizeCamera(this.camera, w, h);
   }
 
   private updateRackBalls(snap: BasketballSnapshot): void {
@@ -507,13 +410,10 @@ export class BasketballScene {
       },
       this.heroPose,
     );
-    this.heroDepthMesh.position.copy(this.heroPose.bodyPos);
-    this.heroDepthMesh.quaternion.copy(this.heroPose.bodyQuat);
-    this.heroDepthMesh.scale.copy(this.heroPose.bodyScale);
-    this.heroBodyMesh.position.copy(this.heroPose.bodyPos);
-    this.heroBodyMesh.quaternion.copy(this.heroPose.bodyQuat);
-    this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
-    this.writeHeroShared(this.heroPose);
+    applyPose(this.heroDepthMesh, this.heroPose);
+    applyPose(this.heroBodyMesh, this.heroPose);
+    this.heroParts.write(0, this.heroPose);
+    this.heroParts.commit();
 
     // Active ball visibility & smooth cart -> hands -> ballistic bounce flight -> floor removal!
     if (!snap.ballVisible || snap.phase === 'pick_money_rack' || snap.phase === 'ready') {
@@ -549,14 +449,7 @@ export class BasketballScene {
     // 3D Golden Crown on #1 leader (hidden while shooter is translucent!)
     const showCrown = Boolean(this.leaderPlayerId && active?.playerId === this.leaderPlayerId);
     if (showCrown) {
-      const anchor = getCharacterAnchor(this.activeHeroCharId);
-      const bob = Math.sin(this.clock * 4.2) * 0.012;
-      this.tmpPos.set(0, (anchor.crownY + bob) * this.heroPose.bodyScale.y, 0);
-      this.tmpPos.applyQuaternion(this.heroPose.bodyQuat);
-      this.heroCrownMesh.position.copy(this.heroPose.bodyPos).add(this.tmpPos);
-      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
-      this.tmpQuat.setFromEuler(this.tmpEuler);
-      this.heroCrownMesh.quaternion.copy(this.heroPose.bodyQuat).multiply(this.tmpQuat);
+      placeCrown(this.heroCrownMesh, this.heroPose, this.activeHeroCharId, this.clock);
     }
 
     // Cheering rooftop bleacher NPCs
@@ -578,44 +471,14 @@ export class BasketballScene {
         },
         pose,
       );
-      this.writeNpcShared(idx, pose);
+      this.npcParts.write(idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.npcLimbs.instanceMatrix.needsUpdate = true;
-    this.npcExtremities.instanceMatrix.needsUpdate = true;
-    this.npcEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.npcParts.commit();
 
     // Confetti update
     if (this.particlesActive) {
-      let alive = false;
-      for (let i = 0; i < PARTICLE_COUNT; i++) {
-        const p = this.particles[i]!;
-        if (p.life > 0) {
-          alive = true;
-          p.life -= dt;
-          p.vy -= 6.2 * dt;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.z += p.vz * dt;
-          this.particlePositions[i * 3] = p.x;
-          this.particlePositions[i * 3 + 1] = p.y;
-          this.particlePositions[i * 3 + 2] = p.z;
-        } else {
-          this.particlePositions[i * 3 + 1] = -10;
-        }
-      }
-      this.particlesPoints.geometry.attributes['position']!.needsUpdate = true;
-      if (!alive) {
-        this.particlesActive = false;
-        this.particlesPoints.visible = false;
-      }
+      this.particlesActive = stepBurst(this.particlesPoints, this.particles, dt, 6.2);
     }
 
     // Camera modes: Overhead Money-Rack Picker vs Translucent Behind-Player POV vs Celebration!
@@ -659,24 +522,11 @@ export class BasketballScene {
     this.camera.lookAt(this.camCurrentLook);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: this.cameraMode,
-    };
+    return this.stats.telemetry(this.cameraMode);
   }
 
   public dispose(): void {

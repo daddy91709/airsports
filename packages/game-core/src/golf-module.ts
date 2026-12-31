@@ -515,7 +515,6 @@ export class GolfSportModule
   }
 
   private onStrokeSettled(hole: GolfHoleDefinition): void {
-    const active = this.players[this.activePlayerIndex]!;
     const pos = this.ballBody!.translation();
     this.playerBallPositions[this.activePlayerIndex] = {
       x: pos.x,

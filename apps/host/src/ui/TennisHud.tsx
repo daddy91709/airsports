@@ -1,6 +1,6 @@
 import type { TennisSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import type { HubPointerView } from './PartyHub.js';
 

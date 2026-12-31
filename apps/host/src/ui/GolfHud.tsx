@@ -4,7 +4,7 @@ import {
   getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { PartyLobby } from './PartyLobby.js';
 
@@ -52,14 +52,12 @@ export function GolfHud(props: GolfHudProps) {
     exitVoteCount,
     exitVoteTotal,
     onReturnToHub,
-    onOpenQrModal,
     onCloseQrModal,
     onToggleMute,
     onResetGame,
   } = props;
 
   const active = snap.players[snap.activePlayerIndex];
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const ranked = [...snap.players].sort((a, b) => a.totalStrokes - b.totalStrokes);
   const isTie = ranked.length > 1 && ranked[0]!.totalStrokes === ranked[1]!.totalStrokes;
 

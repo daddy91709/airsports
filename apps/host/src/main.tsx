@@ -94,7 +94,8 @@ import {
   savePartySession,
   type PartyWins,
 } from './network/partySession.js';
-import type { BowlingScene, RenderTelemetry } from './scene/BowlingScene.js';
+import type { BowlingScene } from './scene/BowlingScene.js';
+import type { RenderTelemetry } from './scene/sceneKit.js';
 import { CharacterAssetCache } from './scene/characterAssets.js';
 import type { CharacterReaction } from './scene/characters.js';
 import {

@@ -1,6 +1,6 @@
 import type { AirHockeySnapshot } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import { getCharacterById, type PlayerSummary } from '@airsports/protocol';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
 
@@ -36,10 +36,6 @@ export function AirHockeyHud(props: AirHockeyHudProps) {
   } = props;
 
   const [p0, p1] = snapshot.players;
-  const c0 = getCharacterById(p0.characterId);
-  const c1 = getCharacterById(p1.characterId);
-  const t0 = getThemeColorById(p0.themeColor);
-  const t1 = getThemeColorById(p1.themeColor);
   const winner = snapshot.players.find((p) => p.playerId === snapshot.winnerPlayerId) ?? p0;
   const tState = snapshot.tournament;
   const isBracketOverlay =

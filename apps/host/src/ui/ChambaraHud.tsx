@@ -1,6 +1,6 @@
 import type { ChambaraBracketMatch, ChambaraSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface ChambaraHudProps {
@@ -100,8 +100,6 @@ function BracketMatchCard(props: {
 export function ChambaraHud(props: ChambaraHudProps) {
   const {
     snapshot,
-    roomCode,
-    connectedPlayers,
     leaderPlayerId,
     muted,
     showTelemetry,
@@ -119,7 +117,6 @@ export function ChambaraHud(props: ChambaraHudProps) {
   const c1 = getCharacterById(f1.characterId);
   const t0 = getThemeColorById(f0.themeColor);
   const t1 = getThemeColorById(f1.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const winner = snapshot.fighters.find((f) => f.playerId === snapshot.winnerPlayerId) ?? f0;
 
   const isBracketOverlay =

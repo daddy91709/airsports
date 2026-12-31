@@ -1,6 +1,6 @@
 import type { JetSkiSnapshot } from '@airsports/game-core';
 import { type PlayerSummary, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { CrownIcon, FoodIcon } from './HubArtwork.js';
 

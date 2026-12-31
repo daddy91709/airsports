@@ -2,17 +2,24 @@ import * as THREE from 'three';
 import { BASEBALL_CONSTANTS, type BaseballSnapshot } from '@airsports/game-core';
 import { type CharacterId } from '@airsports/protocol';
 import { buildBaseballEnvironment } from './baseballEnvironment.js';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-  getCharacterAnchor,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  applyPose,
+  createCrown,
+  npcPose,
+  placeCrown,
+  resizeCamera,
+  stepBurst,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface StadiumNpcSpec {
   characterId: CharacterId;
@@ -57,10 +64,8 @@ export class BaseballScene {
   private heroCrownMesh: THREE.Mesh;
   private activeHeroCharId: CharacterId = 'pizza';
   private leaderPlayerId: string | null = null;
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private sharedLimbs: THREE.InstancedMesh;
-  private sharedExtremities: THREE.InstancedMesh;
-  private sharedEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private parts: CharacterParts;
   private poseSolver = new CharacterPoseSolver();
   private heroPose: CharacterFrameOutput;
   private npcPoses: CharacterFrameOutput[];
@@ -77,22 +82,15 @@ export class BaseballScene {
   private camTargetPos = new THREE.Vector3(0.75, 2.35, 5.1);
   private camTargetLook = new THREE.Vector3(0, 1.35, -14);
 
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
-  private readonly tmpMat = new THREE.Matrix4();
-  private readonly tmpPos = new THREE.Vector3();
-  private readonly tmpQuat = new THREE.Quaternion();
-  private readonly tmpEuler = new THREE.Euler();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = STADIUM_NPCS.map(() => this.poseSolver.createOutput());
 
@@ -145,45 +143,20 @@ export class BaseballScene {
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.foodMat);
     this.scene.add(this.heroBodyMesh);
 
-    this.heroCrownMesh = new THREE.Mesh(
-      createGoldenCrownGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.68 }),
-    );
-    this.heroCrownMesh.visible = false;
-    this.scene.add(this.heroCrownMesh);
+    this.heroCrownMesh = createCrown(this.scene);
 
-    const byChar = new Map<CharacterId, number[]>();
-    STADIUM_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(charCache.getGeometry(cid), this.foodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      STADIUM_NPCS.map((n) => n.characterId),
+      this.foodMat,
+      (id) => charCache.getGeometry(id),
+    );
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.activeHeroCharId === cid) this.heroBodyMesh.geometry = geo;
-      const g = this.npcBodyGroups.get(cid);
-      if (g) g.mesh.geometry = geo;
+      this.crowd.setGeometry(cid, geo);
     });
 
-    const limbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.sharedLimbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 12), limbMat, TOTAL_CHARS * 8);
-    this.sharedLimbs.frustumCulled = false;
-    this.scene.add(this.sharedLimbs);
-    this.sharedExtremities = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), limbMat, TOTAL_CHARS * 4);
-    this.sharedExtremities.frustumCulled = false;
-    this.scene.add(this.sharedExtremities);
-    this.sharedEyes = new THREE.InstancedMesh(
-      createSharedEyeballGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 }),
-      TOTAL_CHARS * 2,
-    );
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS);
 
     // 5. Home Run stadium fireworks!
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -230,28 +203,7 @@ export class BaseballScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private writeShared(slot: number, pose: CharacterFrameOutput): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.sharedLimbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.sharedExtremities.setMatrixAt(eb + i, this.tmpMat);
-    }
-    const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.sharedEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.sharedEyes.setMatrixAt(yb + 1, this.tmpMat);
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: BaseballSnapshot, dt: number): void {
@@ -329,10 +281,8 @@ export class BaseballScene {
       },
       this.heroPose,
     );
-    this.heroBodyMesh.position.copy(this.heroPose.bodyPos);
-    this.heroBodyMesh.quaternion.copy(this.heroPose.bodyQuat);
-    this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
-    this.writeShared(0, this.heroPose);
+    applyPose(this.heroBodyMesh, this.heroPose);
+    this.parts.write(0, this.heroPose);
 
     // Attach maple bat to batter's right hand
     this.batMesh.position.copy(this.heroPose.rightHandWorld);
@@ -354,14 +304,7 @@ export class BaseballScene {
     const showCrown = Boolean(this.leaderPlayerId && active?.playerId === this.leaderPlayerId);
     this.heroCrownMesh.visible = showCrown;
     if (showCrown) {
-      const anchor = getCharacterAnchor(this.activeHeroCharId);
-      const bob = Math.sin(this.clock * 4.2) * 0.012;
-      this.tmpPos.set(0, (anchor.crownY + bob) * this.heroPose.bodyScale.y, 0);
-      this.tmpPos.applyQuaternion(this.heroPose.bodyQuat);
-      this.heroCrownMesh.position.copy(this.heroPose.bodyPos).add(this.tmpPos);
-      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
-      this.tmpQuat.setFromEuler(this.tmpEuler);
-      this.heroCrownMesh.quaternion.copy(this.heroPose.bodyQuat).multiply(this.tmpQuat);
+      placeCrown(this.heroCrownMesh, this.heroPose, this.activeHeroCharId, this.clock);
     }
 
     // Pitcher & cheering food spectators
@@ -377,59 +320,15 @@ export class BaseballScene {
         : excited
           ? 'seated_cheer'
           : 'seated_idle';
-      this.poseSolver.solve(
-        {
-          characterId: n.characterId,
-          rootX: n.x,
-          rootY: n.y,
-          rootZ: n.z,
-          baseYaw: n.yaw,
-          reaction: npcReact,
-          reactionTime: this.clock,
-          clock: this.clock,
-          swingProgress: 0,
-          seedOffset: n.seed,
-        },
-        pose,
-      );
-      this.writeShared(1 + idx, pose);
+      this.poseSolver.solve(npcPose(n, npcReact, this.clock), pose);
+      this.parts.write(1 + idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExtremities.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.parts.commit();
 
     // Fireworks update
     if (this.particlesActive) {
-      let alive = false;
-      for (let i = 0; i < PARTICLE_COUNT; i++) {
-        const p = this.particles[i]!;
-        if (p.life > 0) {
-          alive = true;
-          p.life -= dt;
-          p.vy -= 4.8 * dt;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.z += p.vz * dt;
-          this.particlePositions[i * 3] = p.x;
-          this.particlePositions[i * 3 + 1] = p.y;
-          this.particlePositions[i * 3 + 2] = p.z;
-        } else {
-          this.particlePositions[i * 3 + 1] = -20;
-        }
-      }
-      this.particlesPoints.geometry.attributes['position']!.needsUpdate = true;
-      if (!alive) {
-        this.particlesActive = false;
-        this.particlesPoints.visible = false;
-      }
+      this.particlesActive = stepBurst(this.particlesPoints, this.particles, dt, 4.8, { hiddenY: -20 });
     }
 
     // Dynamic batter step-up cam -> broadcast cam -> soaring home run follow cam!
@@ -449,24 +348,11 @@ export class BaseballScene {
     this.camera.lookAt(this.camCurrentLook);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {

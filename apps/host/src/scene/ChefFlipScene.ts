@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ChefDishKind, ChefFlipSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
-import {
-  type CharacterFrameOutput,
-  CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-} from './characters.js';
+import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type ChefFlipEnvBuild, buildChefFlipEnvironment } from './chefflipEnvironment.js';
+import {
+  CharacterParts,
+  RenderStats,
+  createCrown,
+  createPartGeometries,
+  resizeCamera,
+  scalePose,
+  stepDrift,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 const DISH_COLOR: Record<ChefDishKind, string> = {
   pancake: '#f59e0b',
@@ -37,32 +40,23 @@ export class ChefFlipScene {
   private readonly panMeshes: THREE.Mesh[] = [];
   private readonly dishMeshes: THREE.Mesh[] = [];
   private readonly crownMesh: THREE.Mesh;
-  private readonly sharedLimbs: THREE.InstancedMesh;
-  private readonly sharedExt: THREE.InstancedMesh;
-  private readonly sharedEyes: THREE.InstancedMesh;
+  private parts: CharacterParts;
   private readonly poseSolver = new CharacterPoseSolver();
   private readonly poses: CharacterFrameOutput[];
-  private readonly tmpMat = new THREE.Matrix4();
-  private readonly tmpVec = new THREE.Vector3();
-  private readonly tmpVecB = new THREE.Vector3();
-  private readonly tmpScale = new THREE.Vector3();
   private readonly sparklePts: THREE.Points;
   private readonly pPos: Float32Array;
   private readonly pVel: Array<{ x: number; y: number; z: number; life: number }> = [];
 
   private leaderPlayerId: string | null = null;
   private clock = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private currentFps = 60;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
+  private readonly stats: RenderStats;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#fff7ed');
     this.scene.fog = new THREE.Fog('#fff7ed', 14, 34);
 
@@ -114,26 +108,13 @@ export class ChefFlipScene {
       this.dishMeshes.push(dish);
     }
 
-    const crownGeo = createGoldenCrownGeometry();
-    this.crownMesh = new THREE.Mesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.6 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.6 });
 
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
-    const extGeo = new THREE.SphereGeometry(1, 8, 6);
-    const eyeGeo = createSharedEyeballGeometry();
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.6 });
-    const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16 });
-    this.sharedLimbs = new THREE.InstancedMesh(limbGeo, darkMat, 4 * 8);
-    this.sharedExt = new THREE.InstancedMesh(extGeo, darkMat, 4 * 4);
-    this.sharedEyes = new THREE.InstancedMesh(eyeGeo, eyeMat, 4 * 2);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExt.frustumCulled = false;
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExt, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, 4, {
+      geometries: createPartGeometries(8, 8, 6),
+      limb: { roughness: 0.6 },
+      eye: { roughness: 0.16 },
+    });
     this.poses = [0, 1, 2, 3].map(() => this.poseSolver.createOutput());
 
     this.pPos = new Float32Array(32 * 3);
@@ -193,19 +174,7 @@ export class ChefFlipScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private scaleAroundOrigin(
-    v: THREE.Vector3,
-    ox: number,
-    oy: number,
-    oz: number,
-    s: number,
-    out: THREE.Vector3,
-  ): THREE.Vector3 {
-    return out.set(ox + (v.x - ox) * s, oy + (v.y - oy) * s, oz + (v.z - oz) * s);
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: ChefFlipSnapshot, dt: number): void {
@@ -223,7 +192,6 @@ export class ChefFlipScene {
     this.camera.lookAt(0, 1.75, 0.25);
 
     this.crownMesh.visible = false;
-    const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
 
     for (let i = 0; i < 4; i++) {
       const c = snap.chefs[i];
@@ -235,13 +203,7 @@ export class ChefFlipScene {
         cm.visible = false;
         pm.visible = false;
         dm.visible = false;
-        for (let k = 0; k < 8; k++) this.sharedLimbs.setMatrixAt(i * 8 + k, zeroMat);
-        for (let k = 0; k < 4; k++) {
-          this.sharedExt.setMatrixAt(i * 4 + k, zeroMat);
-        }
-        for (let k = 0; k < 2; k++) {
-          this.sharedEyes.setMatrixAt(i * 2 + k, zeroMat);
-        }
+        this.parts.hide(i);
         continue;
       }
 
@@ -270,32 +232,9 @@ export class ChefFlipScene {
         },
         pose,
       );
-      this.scaleAroundOrigin(pose.bodyPos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
-      this.tmpScale.copy(pose.bodyScale).multiplyScalar(CHEF_SCALE);
-      this.tmpMat.compose(this.tmpVec, pose.bodyQuat, this.tmpScale);
-      cm.matrix.copy(this.tmpMat);
-      for (let k = 0; k < 8; k++) {
-        const seg = pose.segments[k]!;
-        this.scaleAroundOrigin(seg.start, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
-        this.scaleAroundOrigin(seg.end, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVecB);
-        composeLimbSegmentMatrix(this.tmpVec, this.tmpVecB, seg.radius * CHEF_SCALE, this.tmpMat);
-        this.sharedLimbs.setMatrixAt(i * 8 + k, this.tmpMat);
-      }
-      for (let k = 0; k < 4; k++) {
-        const ex = pose.extremities[k]!;
-        this.scaleAroundOrigin(ex.pos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
-        this.tmpScale.copy(ex.scale).multiplyScalar(CHEF_SCALE);
-        this.tmpMat.compose(this.tmpVec, pose.bodyQuat, this.tmpScale);
-        this.sharedExt.setMatrixAt(i * 4 + k, this.tmpMat);
-      }
-      this.scaleAroundOrigin(pose.leftEyePos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
-      this.tmpScale.copy(pose.leftEyeScale).multiplyScalar(CHEF_SCALE);
-      this.tmpMat.compose(this.tmpVec, pose.leftEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2, this.tmpMat);
-      this.scaleAroundOrigin(pose.rightEyePos, sx, CHEF_ROOT_Y, CHEF_ROOT_Z, CHEF_SCALE, this.tmpVec);
-      this.tmpScale.copy(pose.rightEyeScale).multiplyScalar(CHEF_SCALE);
-      this.tmpMat.compose(this.tmpVec, pose.rightEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2 + 1, this.tmpMat);
+      scalePose(pose, CHEF_SCALE, { x: sx, y: CHEF_ROOT_Y, z: CHEF_ROOT_Z });
+      cm.matrix.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
+      this.parts.write(i, pose);
 
       if (c.playerId === this.leaderPlayerId) {
         this.crownMesh.visible = true;
@@ -316,66 +255,20 @@ export class ChefFlipScene {
       dm.rotation.set(c.foodRotX, 0, 0);
       (dm.material as THREE.MeshStandardMaterial).color.set(DISH_COLOR[c.dishKind]);
     }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExt.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.parts.commit();
 
-    if (this.sparklePts.visible) {
-      let alive = 0;
-      for (let i = 0; i < this.pVel.length; i++) {
-        const v = this.pVel[i]!;
-        if (v.life <= 0) continue;
-        v.life -= dt;
-        v.y -= 5.2 * dt;
-        this.pPos[i * 3] = (this.pPos[i * 3] ?? 0) + v.x * dt;
-        this.pPos[i * 3 + 1] = (this.pPos[i * 3 + 1] ?? 0) + v.y * dt;
-        this.pPos[i * 3 + 2] = (this.pPos[i * 3 + 2] ?? 0) + v.z * dt;
-        if (v.life > 0) alive++;
-      }
-      (this.sparklePts.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-      if (alive === 0) this.sparklePts.visible = false;
-    }
+    stepDrift(this.sparklePts, this.pVel, dt, 5.2);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    for (const p of this.panMeshes) {
-      p.geometry.dispose();
-      (p.material as THREE.Material).dispose();
-    }
-    if (this.dishMeshes[0]) this.dishMeshes[0].geometry.dispose();
-    for (const d of this.dishMeshes) (d.material as THREE.Material).dispose();
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
-    this.sharedLimbs.geometry.dispose();
-    (this.sharedLimbs.material as THREE.Material).dispose();
-    this.sharedExt.geometry.dispose();
-    (this.sharedExt.material as THREE.Material).dispose();
-    this.sharedEyes.geometry.dispose();
-    (this.sharedEyes.material as THREE.Material).dispose();
-    this.sparklePts.geometry.dispose();
-    (this.sparklePts.material as THREE.Material).dispose();
-    this.foodMat.dispose();
   }
 }

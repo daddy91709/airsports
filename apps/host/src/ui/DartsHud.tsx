@@ -4,7 +4,7 @@ import {
   getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { PartyLobby } from './PartyLobby.js';
 
@@ -47,14 +47,12 @@ export function DartsHud(props: DartsHudProps) {
     exitVoteCount,
     exitVoteTotal,
     onReturnToHub,
-    onOpenQrModal,
     onCloseQrModal,
     onToggleMute,
     onResetGame,
   } = props;
 
   const active = snap.players[snap.activePlayerIndex];
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const ranked = [...snap.players].sort((a, b) => b.totalScore - a.totalScore);
   const isTie = ranked.length > 1 && ranked[0]!.totalScore === ranked[1]!.totalScore;
 

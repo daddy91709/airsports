@@ -6,17 +6,20 @@ import {
   getCornholeBoardSurfaceY,
 } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
-import {
-  type CharacterFrameOutput,
-  CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-  getCharacterAnchor,
-} from './characters.js';
+import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type CornholeEnvBuild, buildCornholeEnvironment } from './cornholeEnvironment.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  createCrown,
+  createPartGeometries,
+  placeCrown,
+  resizeCamera,
+  stepDrift,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 const SPECTATORS: Array<{ x: number; z: number; yaw: number; cid: CharacterId }> = [
   { x: -3.8, z: -4.2, yaw: 1.2, cid: 'burger' },
@@ -36,10 +39,8 @@ export class CornholeScene {
   private readonly heroMat: THREE.MeshStandardMaterial;
   private readonly heroBody: THREE.Mesh;
   private readonly crownMesh: THREE.Mesh;
-  private readonly npcGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private readonly sharedLimbs: THREE.InstancedMesh;
-  private readonly sharedExt: THREE.InstancedMesh;
-  private readonly sharedEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private parts: CharacterParts;
   private readonly poseSolver = new CharacterPoseSolver();
   private readonly heroPose: CharacterFrameOutput;
   private readonly npcPoses: CharacterFrameOutput[];
@@ -59,11 +60,7 @@ export class CornholeScene {
   private activeHeroCharId: CharacterId = 'pizza';
   private leaderPlayerId: string | null = null;
   private clock = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private currentFps = 60;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
+  private readonly stats: RenderStats;
   private camX = 0;
   private camY = 1.78;
   private camZ = 2.95;
@@ -80,9 +77,10 @@ export class CornholeScene {
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#162447');
     this.scene.fog = new THREE.Fog('#162447', 18, 42);
 
@@ -167,48 +165,28 @@ export class CornholeScene {
     this.heroBody.frustumCulled = false;
     this.scene.add(this.heroBody);
 
-    const crownGeo = createGoldenCrownGeometry();
-    this.crownMesh = new THREE.Mesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.6 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene, { roughness: 0.25, metalness: 0.6 });
 
-    const byChar = new Map<CharacterId, number[]>();
-    SPECTATORS.forEach((s, idx) => {
-      const list = byChar.get(s.cid) ?? [];
-      list.push(idx);
-      byChar.set(s.cid, list);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(geos[cid], this.foodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      SPECTATORS.map((n) => n.cid),
+      this.foodMat,
+      (id) => geos[id],
+    );
 
     const totalChars = 1 + SPECTATORS.length;
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
-    const extGeo = new THREE.SphereGeometry(1, 8, 6);
-    const eyeGeo = createSharedEyeballGeometry();
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.6 });
-    const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16 });
-    this.sharedLimbs = new THREE.InstancedMesh(limbGeo, darkMat, totalChars * 8);
-    this.sharedExt = new THREE.InstancedMesh(extGeo, darkMat, totalChars * 4);
-    this.sharedEyes = new THREE.InstancedMesh(eyeGeo, eyeMat, totalChars * 2);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExt.frustumCulled = false;
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExt, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, totalChars, {
+      geometries: createPartGeometries(8, 8, 6),
+      limb: { roughness: 0.6 },
+      eye: { roughness: 0.16 },
+    });
 
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = SPECTATORS.map(() => this.poseSolver.createOutput());
 
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.activeHeroCharId === cid) this.heroBody.geometry = geo;
-      const g = this.npcGroups.get(cid);
-      if (g) g.mesh.geometry = geo;
+      this.crowd.setGeometry(cid, geo);
     });
 
     this.loadGlbs();
@@ -269,34 +247,7 @@ export class CornholeScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private writeShared(charSlot: number, pose: CharacterFrameOutput, hideEyes = false): void {
-    const lo = charSlot * 8;
-    for (let i = 0; i < 8; i++) {
-      const seg = pose.segments[i]!;
-      composeLimbSegmentMatrix(seg.start, seg.end, seg.radius, this.tmpMat);
-      this.sharedLimbs.setMatrixAt(lo + i, this.tmpMat);
-    }
-    const eo = charSlot * 4;
-    for (let i = 0; i < 4; i++) {
-      const ex = pose.extremities[i]!;
-      this.tmpMat.compose(ex.pos, pose.bodyQuat, ex.scale);
-      this.sharedExt.setMatrixAt(eo + i, this.tmpMat);
-    }
-    const eyo = charSlot * 2;
-    if (hideEyes) {
-      this.tmpMat.makeScale(0, 0, 0);
-      this.sharedEyes.setMatrixAt(eyo, this.tmpMat);
-      this.sharedEyes.setMatrixAt(eyo + 1, this.tmpMat);
-    } else {
-      this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-      this.sharedEyes.setMatrixAt(eyo, this.tmpMat);
-      this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-      this.sharedEyes.setMatrixAt(eyo + 1, this.tmpMat);
-    }
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: CornholeSnapshot, dt: number): void {
@@ -332,17 +283,11 @@ export class CornholeScene {
     this.heroBody.matrixAutoUpdate = false;
     this.tmpMat.compose(this.heroPose.bodyPos, this.heroPose.bodyQuat, this.heroPose.bodyScale);
     this.heroBody.matrix.copy(this.tmpMat);
-    this.writeShared(0, this.heroPose, true);
+    this.parts.write(0, this.heroPose, true);
 
     this.crownMesh.visible = active.playerId === this.leaderPlayerId;
     if (this.crownMesh.visible) {
-      const anchor = getCharacterAnchor(active.characterId);
-      this.tmpPos.set(0, (anchor.crownY + Math.sin(this.clock * 4.2) * 0.012) * this.heroPose.bodyScale.y, 0);
-      this.tmpPos.applyQuaternion(this.heroPose.bodyQuat);
-      this.crownMesh.position.copy(this.heroPose.bodyPos).add(this.tmpPos);
-      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
-      this.tmpQuat.setFromEuler(this.tmpEuler);
-      this.crownMesh.quaternion.copy(this.heroPose.bodyQuat).multiply(this.tmpQuat);
+      placeCrown(this.crownMesh, this.heroPose, active.characterId, this.clock);
     }
 
     // Ambient cheering backyard spectators
@@ -363,19 +308,10 @@ export class CornholeScene {
         },
         pose,
       );
-      this.writeShared(1 + i, pose);
+      this.parts.write(1 + i, pose);
     });
-    for (const g of this.npcGroups.values()) {
-      for (let i = 0; i < g.slots.length; i++) {
-        const p = this.npcPoses[g.slots[i]!]!;
-        this.tmpMat.compose(p.bodyPos, p.bodyQuat, p.bodyScale);
-        g.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      g.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExt.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.parts.commit();
 
     // Update beanbags
     const count = Math.min(24, snap.bags.length);
@@ -409,21 +345,7 @@ export class CornholeScene {
     }
 
     // Particles
-    if (this.particles.visible) {
-      let alive = 0;
-      for (let i = 0; i < this.pVel.length; i++) {
-        const v = this.pVel[i]!;
-        if (v.life <= 0) continue;
-        v.life -= dt;
-        v.y -= 7.5 * dt;
-        this.pPos[i * 3] = (this.pPos[i * 3] ?? 0) + v.x * dt;
-        this.pPos[i * 3 + 1] = Math.max(0.05, (this.pPos[i * 3 + 1] ?? 0) + v.y * dt);
-        this.pPos[i * 3 + 2] = (this.pPos[i * 3 + 2] ?? 0) + v.z * dt;
-        if (v.life > 0) alive++;
-      }
-      (this.particles.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-      if (alive === 0) this.particles.visible = false;
-    }
+    stepDrift(this.particles, this.pVel, dt, 7.5, 0.05);
 
     // Choreographed camera: behind hero when aiming, smoothly tracks flying bag onto the board
     const activeBag = snap.activeBagId ? snap.bags.find((b) => b.id === snap.activeBagId) : null;
@@ -444,50 +366,15 @@ export class CornholeScene {
     this.camera.lookAt(this.lookX, this.lookY, this.lookZ);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.boardMesh.geometry.dispose();
-    (this.boardMesh.material as THREE.Material).dispose();
-    this.bagGeo.dispose();
-    this.bagMat.dispose();
-    for (const child of this.aimReticleGroup.children) {
-      if (child instanceof THREE.Mesh) child.geometry.dispose();
-    }
-    this.reticleFillMat.dispose();
-    this.reticleRingMat.dispose();
-    this.reticleDotMat.dispose();
-    this.particles.geometry.dispose();
-    (this.particles.material as THREE.Material).dispose();
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
-    this.sharedLimbs.geometry.dispose();
-    (this.sharedLimbs.material as THREE.Material).dispose();
-    this.sharedExt.geometry.dispose();
-    (this.sharedExt.material as THREE.Material).dispose();
-    this.sharedEyes.geometry.dispose();
-    (this.sharedEyes.material as THREE.Material).dispose();
-    this.foodMat.dispose();
-    this.heroMat.dispose();
   }
 }

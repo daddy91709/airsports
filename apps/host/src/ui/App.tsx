@@ -32,7 +32,7 @@ import {
   getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcheryHud } from './ArcheryHud.js';
 import { BaseballHud } from './BaseballHud.js';
 import { ArcadeCallout, type CalloutTheme } from './ArcadeCallout.js';
@@ -738,7 +738,6 @@ function renderActiveGameHud(state: HostHudState, actions: HostHudActions) {
   const snap = state.snapshot;
   const activePlayer = snap ? snap.players[snap.activePlayerIndex] : null;
   const isMultiplayer = Boolean(snap && snap.players.length > 1);
-  const onlineCount = state.connectedPlayers.filter((p) => p.connected).length;
   const peerById = new Map(state.connectedPlayers.map((p) => [p.playerId, p]));
 
   const rankedPlayers = snap

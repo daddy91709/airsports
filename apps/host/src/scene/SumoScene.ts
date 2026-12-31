@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SumoSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
-import {
-  type CharacterFrameOutput,
-  CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-} from './characters.js';
+import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type SumoEnvBuild, buildSumoEnvironment } from './sumoEnvironment.js';
+import {
+  CharacterParts,
+  RenderStats,
+  createCrown,
+  createPartGeometries,
+  resizeCamera,
+  scalePose,
+  stepDrift,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface SumoVisual {
   charMesh: THREE.Mesh;
@@ -34,34 +37,25 @@ export class SumoScene {
   private readonly fighters: SumoVisual[] = [];
   private readonly powerupMesh: THREE.Mesh;
   private readonly crownMesh: THREE.Mesh;
-  private readonly sharedLimbs: THREE.InstancedMesh;
-  private readonly sharedExt: THREE.InstancedMesh;
-  private readonly sharedEyes: THREE.InstancedMesh;
+  private parts: CharacterParts;
   private readonly burstPts: THREE.Points;
   private readonly pPos: Float32Array;
   private readonly pVel: Array<{ x: number; y: number; z: number; life: number }> = [];
   private readonly poseSolver = new CharacterPoseSolver();
   private readonly poses: CharacterFrameOutput[];
-  private readonly tmpMat = new THREE.Matrix4();
-  private readonly tmpVec = new THREE.Vector3();
-  private readonly tmpVecB = new THREE.Vector3();
-  private readonly tmpScale = new THREE.Vector3();
 
   private leaderPlayerId: string | null = null;
   private disposed = false;
   private clock = 0;
   private shakeTimer = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private currentFps = 60;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
+  private readonly stats: RenderStats;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#ffedd5');
     this.scene.fog = new THREE.Fog('#fed7aa', 26, 65);
 
@@ -121,26 +115,13 @@ export class SumoScene {
     this.powerupMesh.visible = false;
     this.scene.add(this.powerupMesh);
 
-    const crownGeo = createGoldenCrownGeometry();
-    this.crownMesh = new THREE.Mesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.6 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.6 });
 
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
-    const extGeo = new THREE.SphereGeometry(1, 8, 6);
-    const eyeGeo = createSharedEyeballGeometry();
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.6 });
-    const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16 });
-    this.sharedLimbs = new THREE.InstancedMesh(limbGeo, darkMat, 4 * 8);
-    this.sharedExt = new THREE.InstancedMesh(extGeo, darkMat, 4 * 4);
-    this.sharedEyes = new THREE.InstancedMesh(eyeGeo, eyeMat, 4 * 2);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExt.frustumCulled = false;
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExt, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, 4, {
+      geometries: createPartGeometries(8, 8, 6),
+      limb: { roughness: 0.6 },
+      eye: { roughness: 0.16 },
+    });
     this.poses = [0, 1, 2, 3].map(() => this.poseSolver.createOutput());
 
     this.pPos = new Float32Array(48 * 3);
@@ -203,19 +184,7 @@ export class SumoScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private scaleAroundOrigin(
-    v: THREE.Vector3,
-    ox: number,
-    oy: number,
-    oz: number,
-    s: number,
-    out: THREE.Vector3,
-  ): THREE.Vector3 {
-    return out.set(ox + (v.x - ox) * s, oy + (v.y - oy) * s, oz + (v.z - oz) * s);
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: SumoSnapshot, dt: number): void {
@@ -286,33 +255,9 @@ export class SumoScene {
         pose,
       );
 
-      this.scaleAroundOrigin(pose.bodyPos, f.x, f.y, f.z, scale, this.tmpVec);
-      this.tmpScale.copy(pose.bodyScale).multiplyScalar(scale);
-      this.tmpMat.compose(this.tmpVec, pose.bodyQuat, this.tmpScale);
-      fv.charMesh.matrix.copy(this.tmpMat);
-
-      for (let k = 0; k < 8; k++) {
-        const seg = pose.segments[k]!;
-        this.scaleAroundOrigin(seg.start, f.x, f.y, f.z, scale, this.tmpVec);
-        this.scaleAroundOrigin(seg.end, f.x, f.y, f.z, scale, this.tmpVecB);
-        composeLimbSegmentMatrix(this.tmpVec, this.tmpVecB, seg.radius * scale, this.tmpMat);
-        this.sharedLimbs.setMatrixAt(i * 8 + k, this.tmpMat);
-      }
-      for (let k = 0; k < 4; k++) {
-        const ex = pose.extremities[k]!;
-        this.scaleAroundOrigin(ex.pos, f.x, f.y, f.z, scale, this.tmpVec);
-        this.tmpScale.copy(ex.scale).multiplyScalar(scale);
-        this.tmpMat.compose(this.tmpVec, pose.bodyQuat, this.tmpScale);
-        this.sharedExt.setMatrixAt(i * 4 + k, this.tmpMat);
-      }
-      this.scaleAroundOrigin(pose.leftEyePos, f.x, f.y, f.z, scale, this.tmpVec);
-      this.tmpScale.copy(pose.leftEyeScale).multiplyScalar(scale);
-      this.tmpMat.compose(this.tmpVec, pose.leftEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2, this.tmpMat);
-      this.scaleAroundOrigin(pose.rightEyePos, f.x, f.y, f.z, scale, this.tmpVec);
-      this.tmpScale.copy(pose.rightEyeScale).multiplyScalar(scale);
-      this.tmpMat.compose(this.tmpVec, pose.rightEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2 + 1, this.tmpMat);
+      scalePose(pose, scale, f);
+      fv.charMesh.matrix.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
+      this.parts.write(i, pose);
 
       // Sumo Mawashi Belt strapped neatly around each food fighter's waist!
       fv.beltMesh.position.set(f.x, f.y + 0.48 * scale, f.z);
@@ -327,65 +272,21 @@ export class SumoScene {
         this.crownMesh.rotation.y = this.clock * 1.8;
       }
     }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExt.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.parts.commit();
 
-    if (this.burstPts.visible) {
-      let alive = 0;
-      for (let i = 0; i < this.pVel.length; i++) {
-        const v = this.pVel[i]!;
-        if (v.life <= 0) continue;
-        v.life -= dt;
-        v.y -= 11.0 * dt;
-        this.pPos[i * 3] = (this.pPos[i * 3] ?? 0) + v.x * dt;
-        this.pPos[i * 3 + 1] = (this.pPos[i * 3 + 1] ?? 0) + v.y * dt;
-        this.pPos[i * 3 + 2] = (this.pPos[i * 3 + 2] ?? 0) + v.z * dt;
-        if (v.life > 0) alive++;
-      }
-      (this.burstPts.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-      if (alive === 0) this.burstPts.visible = false;
-    }
+    stepDrift(this.burstPts, this.pVel, dt, 11);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.foodMat.dispose();
-    for (const f of this.fighters) {
-      f.beltMesh.geometry.dispose();
-      f.beltMat.dispose();
-    }
-    this.powerupMesh.geometry.dispose();
-    (this.powerupMesh.material as THREE.Material).dispose();
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
-    for (const inst of [this.sharedLimbs, this.sharedExt, this.sharedEyes]) {
-      inst.geometry.dispose();
-      (inst.material as THREE.Material).dispose();
-    }
-    this.burstPts.geometry.dispose();
-    (this.burstPts.material as THREE.Material).dispose();
   }
 }

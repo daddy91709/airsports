@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { type RaftingSnapshot, raftingRiverCenterX } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
-import {
-  type CharacterFrameOutput,
-  CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-} from './characters.js';
+import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js';
 import { type RaftingEnvBuild, buildRaftingEnvironment } from './raftingEnvironment.js';
+import {
+  CharacterParts,
+  RenderStats,
+  createCrown,
+  createPartGeometries,
+  resizeCamera,
+  scalePose,
+  stepDrift,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface BoatVisual {
   root: THREE.Group;
@@ -35,9 +38,7 @@ export class RaftingScene {
   private readonly foodMat: THREE.MeshStandardMaterial;
   private readonly boats: BoatVisual[] = [];
   private readonly crownMesh: THREE.Mesh;
-  private readonly sharedLimbs: THREE.InstancedMesh;
-  private readonly sharedExt: THREE.InstancedMesh;
-  private readonly sharedEyes: THREE.InstancedMesh;
+  private parts: CharacterParts;
   private readonly rocksInst: THREE.InstancedMesh;
   private readonly gatesInst: THREE.InstancedMesh;
   private readonly vortexInst: THREE.InstancedMesh;
@@ -59,17 +60,14 @@ export class RaftingScene {
   private disposed = false;
   private camInitialized = false;
   private clock = 0;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private currentFps = 60;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
+  private readonly stats: RenderStats;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#7dd3fc');
     this.scene.fog = new THREE.Fog('#bae6fd', 45, 165);
 
@@ -157,26 +155,13 @@ export class RaftingScene {
     fbBoatGeo.dispose();
     fbPaddleGeo.dispose();
 
-    const crownGeo = createGoldenCrownGeometry();
-    this.crownMesh = new THREE.Mesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.6 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.6 });
 
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
-    const extGeo = new THREE.SphereGeometry(1, 7, 6);
-    const eyeGeo = createSharedEyeballGeometry();
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.6 });
-    const eyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16 });
-    this.sharedLimbs = new THREE.InstancedMesh(limbGeo, darkMat, 4 * 8);
-    this.sharedExt = new THREE.InstancedMesh(extGeo, darkMat, 4 * 4);
-    this.sharedEyes = new THREE.InstancedMesh(eyeGeo, eyeMat, 4 * 2);
-    this.sharedLimbs.frustumCulled = false;
-    this.sharedExt.frustumCulled = false;
-    this.sharedEyes.frustumCulled = false;
-    this.scene.add(this.sharedLimbs, this.sharedExt, this.sharedEyes);
+    this.parts = new CharacterParts(this.scene, 4, {
+      geometries: createPartGeometries(7, 7, 6),
+      limb: { roughness: 0.6 },
+      eye: { roughness: 0.16 },
+    });
     this.poses = [0, 1, 2, 3].map(() => this.poseSolver.createOutput());
 
     // Water splash burst particles
@@ -255,8 +240,7 @@ export class RaftingScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: RaftingSnapshot, dt: number): void {
@@ -369,28 +353,9 @@ export class RaftingScene {
         pose,
       );
 
-      const scale = 1.05;
-      this.tmpScale.copy(pose.bodyScale).multiplyScalar(scale);
-      this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, this.tmpScale);
-      bv.charMesh.matrix.copy(this.tmpMat);
-
-      for (let k = 0; k < 8; k++) {
-        const seg = pose.segments[k]!;
-        composeLimbSegmentMatrix(seg.start, seg.end, seg.radius * scale, this.tmpMat);
-        this.sharedLimbs.setMatrixAt(i * 8 + k, this.tmpMat);
-      }
-      for (let k = 0; k < 4; k++) {
-        const ex = pose.extremities[k]!;
-        this.tmpScale.copy(ex.scale).multiplyScalar(scale);
-        this.tmpMat.compose(ex.pos, pose.bodyQuat, this.tmpScale);
-        this.sharedExt.setMatrixAt(i * 4 + k, this.tmpMat);
-      }
-      this.tmpScale.copy(pose.leftEyeScale).multiplyScalar(scale);
-      this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2, this.tmpMat);
-      this.tmpScale.copy(pose.rightEyeScale).multiplyScalar(scale);
-      this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, this.tmpScale);
-      this.sharedEyes.setMatrixAt(i * 2 + 1, this.tmpMat);
+      scalePose(pose, 1.05);
+      bv.charMesh.matrix.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
+      this.parts.write(i, pose);
 
       if (b.playerId === this.leaderPlayerId) {
         this.crownMesh.visible = true;
@@ -398,9 +363,7 @@ export class RaftingScene {
         this.crownMesh.rotation.y = this.clock * 1.8;
       }
     }
-    this.sharedLimbs.instanceMatrix.needsUpdate = true;
-    this.sharedExt.instanceMatrix.needsUpdate = true;
-    this.sharedEyes.instanceMatrix.needsUpdate = true;
+    this.parts.commit();
 
     for (const fb of focusBoats) {
       avgX += fb.x;
@@ -424,69 +387,19 @@ export class RaftingScene {
     this.tmpPosB.set(raftingRiverCenterX(avgZ + 12) * 0.5 + avgX * 0.5, 0.8, avgZ + 12);
     this.camera.lookAt(this.tmpPosB);
 
-    if (this.splashPts.visible) {
-      let alive = 0;
-      for (let i = 0; i < this.pVel.length; i++) {
-        const v = this.pVel[i]!;
-        if (v.life <= 0) continue;
-        v.life -= dt;
-        v.y -= 9.5 * dt;
-        this.pPos[i * 3] = (this.pPos[i * 3] ?? 0) + v.x * dt;
-        this.pPos[i * 3 + 1] = Math.max(0, (this.pPos[i * 3 + 1] ?? 0) + v.y * dt);
-        this.pPos[i * 3 + 2] = (this.pPos[i * 3 + 2] ?? 0) + v.z * dt;
-        if (v.life > 0) alive++;
-      }
-      (this.splashPts.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-      if (alive === 0) this.splashPts.visible = false;
-    }
+    stepDrift(this.splashPts, this.pVel, dt, 9.5, 0);
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'follow',
-    };
+    return this.stats.telemetry('follow');
   }
 
   public dispose(): void {
     this.disposed = true;
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.foodMat.dispose();
-    for (const b of this.boats) {
-      b.hull.geometry.dispose();
-      b.hullMat.dispose();
-      b.paddle.geometry.dispose();
-      (b.paddle.material as THREE.Material).dispose();
-    }
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
-    for (const inst of [
-      this.sharedLimbs,
-      this.sharedExt,
-      this.sharedEyes,
-      this.rocksInst,
-      this.gatesInst,
-      this.vortexInst,
-      this.rapidsInst,
-    ]) {
-      inst.geometry.dispose();
-      (inst.material as THREE.Material).dispose();
-    }
-    this.splashPts.geometry.dispose();
-    (this.splashPts.material as THREE.Material).dispose();
   }
 }

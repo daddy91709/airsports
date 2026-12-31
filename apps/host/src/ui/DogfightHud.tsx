@@ -1,6 +1,6 @@
 import type { DogfightPlaneSnapshot, DogfightSnapshot } from '@airsports/game-core';
 import { type PlayerSummary, getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { FoodIcon } from './HubArtwork.js';
 import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';

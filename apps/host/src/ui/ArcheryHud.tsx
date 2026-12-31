@@ -1,6 +1,6 @@
 import type { ArcherySnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface ArcheryHudProps {
@@ -20,8 +20,6 @@ interface ArcheryHudProps {
 export function ArcheryHud(props: ArcheryHudProps) {
   const {
     snapshot,
-    roomCode,
-    connectedPlayers,
     muted,
     showTelemetry,
     telemetry,
@@ -35,7 +33,6 @@ export function ArcheryHud(props: ArcheryHudProps) {
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const pctDraw = Math.round(snapshot.drawPreview * 100);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.xCount - a.xCount);
 

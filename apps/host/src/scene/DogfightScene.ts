@@ -2,9 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { DogfightSnapshot } from '@airsports/game-core';
 import { getThemeColorById } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { type CharacterAssetCache, resolvePublicAssetUrl } from './characterAssets.js';
 import { type DogfightEnvBuild, buildDogfightEnvironment } from './dogfightEnvironment.js';
+import {
+  RenderStats,
+  stepDrift,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 const BALLOON_COLORS = ['#f43f5e', '#facc15', '#34d399'];
 
@@ -114,11 +118,7 @@ export class DogfightScene {
 
   private clock = 0;
   private camInitialized = false;
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private currentFps = 60;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
+  private readonly stats: RenderStats;
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
@@ -129,6 +129,7 @@ export class DogfightScene {
     private readonly container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#38bdf8');
     this.scene.fog = new THREE.Fog('#7dd3fc', 95, 230);
 
@@ -353,20 +354,7 @@ export class DogfightScene {
     this.bulletsInstanced.instanceMatrix.needsUpdate = true;
 
     // Pop particles
-    if (this.popParticles.visible) {
-      let alive = 0;
-      for (let i = 0; i < this.pVel.length; i++) {
-        const v = this.pVel[i]!;
-        if (v.life <= 0) continue;
-        v.life -= dt;
-        this.pPos[i * 3] = (this.pPos[i * 3] ?? 0) + v.x * dt;
-        this.pPos[i * 3 + 1] = (this.pPos[i * 3 + 1] ?? 0) + v.y * dt;
-        this.pPos[i * 3 + 2] = (this.pPos[i * 3 + 2] ?? 0) + v.z * dt;
-        if (v.life > 0) alive++;
-      }
-      (this.popParticles.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-      if (alive === 0) this.popParticles.visible = false;
-    }
+    stepDrift(this.popParticles, this.pVel, dt, 0);
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
@@ -386,14 +374,12 @@ export class DogfightScene {
       this.renderer.setViewport(0, 0, halfW, h);
       this.renderer.setScissor(0, 0, halfW, h);
       this.renderer.render(this.scene, this.cam0);
-      const c1 = this.renderer.info.render.calls;
-      const t1 = this.renderer.info.render.triangles;
+      const { calls, triangles } = this.renderer.info.render;
 
       this.renderer.setViewport(halfW, 0, w - halfW, h);
       this.renderer.setScissor(halfW, 0, w - halfW, h);
       this.renderer.render(this.scene, this.cam1);
-      this.lastDrawCalls = c1 + this.renderer.info.render.calls;
-      this.lastTriangles = t1 + this.renderer.info.render.triangles;
+      this.stats.endFrame(dt, { calls, triangles });
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, w, h);
     } else {
@@ -404,46 +390,17 @@ export class DogfightScene {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, w, h);
       this.renderer.render(this.scene, this.cam0);
-      this.lastDrawCalls = this.renderer.info.render.calls;
-      this.lastTriangles = this.renderer.info.render.triangles;
-    }
-
-    this.fpsAccum += dt;
-    this.fpsSamples += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
+      this.stats.endFrame(dt);
     }
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    for (const p of this.planes) {
-      p.body.geometry.dispose();
-      p.bodyMat.dispose();
-      (p.prop.material as THREE.Material).dispose();
-      (p.shield.material as THREE.Material).dispose();
-      for (const b of p.balloons) (b.material as THREE.Material).dispose();
-    }
-    this.balloonGeo.dispose();
-    this.shieldGeo.dispose();
-    this.propGeo.dispose();
-    this.pilotMat.dispose();
-    this.bulletsInstanced.geometry.dispose();
-    (this.bulletsInstanced.material as THREE.Material).dispose();
-    this.popParticles.geometry.dispose();
-    (this.popParticles.material as THREE.Material).dispose();
     this.renderer.setScissorTest(false);
   }
 }

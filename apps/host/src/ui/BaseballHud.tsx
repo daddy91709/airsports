@@ -1,6 +1,6 @@
 import type { BaseballSnapshot } from '@airsports/game-core';
 import { getCharacterById, getThemeColorById, type PlayerSummary } from '@airsports/protocol';
-import type { RenderTelemetry } from '../scene/BowlingScene.js';
+import type { RenderTelemetry } from '../scene/sceneKit.js';
 import { ArcadeCallout } from './ArcadeCallout.js';
 
 interface BaseballHudProps {
@@ -21,8 +21,6 @@ interface BaseballHudProps {
 export function BaseballHud(props: BaseballHudProps) {
   const {
     snapshot,
-    roomCode,
-    connectedPlayers,
     leaderPlayerId,
     muted,
     showTelemetry,
@@ -37,7 +35,6 @@ export function BaseballHud(props: BaseballHudProps) {
   const active = snapshot.players[snapshot.activePlayerIndex];
   const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
-  const onlineCount = connectedPlayers.filter((p) => p.connected).length;
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.longestM - a.longestM);
 
   return (

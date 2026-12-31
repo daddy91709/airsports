@@ -2,17 +2,23 @@ import * as THREE from 'three';
 import type { BoxingSnapshot } from '@airsports/game-core';
 import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import { buildBoxingEnvironment } from './boxingEnvironment.js';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
-  getCharacterAnchor,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  createCrown,
+  createPartGeometries,
+  placeCrown,
+  setGhostMode,
+  stepBurst,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface CrowdNpcSpec {
   characterId: CharacterId;
@@ -57,14 +63,10 @@ export class BoxingScene {
 
   // Per-boxer materials so split-screen renders ONLY the camera's own boxer translucent!
   private fighterBodyMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
-  private fighterLimbMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
-  private fighterEyeMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   private fighterDepthMat: THREE.MeshBasicMaterial;
   private fighterDepthMeshes: [THREE.Mesh, THREE.Mesh];
   private fighterMeshes: [THREE.Mesh, THREE.Mesh];
-  private fighterLimbs: [THREE.InstancedMesh, THREE.InstancedMesh];
-  private fighterExtremities: [THREE.InstancedMesh, THREE.InstancedMesh];
-  private fighterEyes: [THREE.InstancedMesh, THREE.InstancedMesh];
+  private fighterParts: [CharacterParts, CharacterParts];
   private boxerCharIds: [CharacterId, CharacterId] = ['pizza', 'burger'];
 
   // 4 solid boxing gloves: [b0_L, b0_R, b1_L, b1_R]
@@ -77,10 +79,8 @@ export class BoxingScene {
   private leaderPlayerId: string | null = null;
 
   private npcFoodMat: THREE.MeshStandardMaterial;
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private npcLimbs: THREE.InstancedMesh;
-  private npcExtremities: THREE.InstancedMesh;
-  private npcEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private npcParts: CharacterParts;
 
   private poseSolver = new CharacterPoseSolver();
   private boxerPoses: [CharacterFrameOutput, CharacterFrameOutput];
@@ -102,16 +102,9 @@ export class BoxingScene {
   private camP1Look = new THREE.Vector3(0, 0.86, -0.85);
   private camP2Look = new THREE.Vector3(0, 0.86, 0.85);
 
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
-  private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
-  private readonly tmpQuat = new THREE.Quaternion();
-  private readonly tmpEuler = new THREE.Euler();
   private readonly tmpVec = new THREE.Vector3();
   private readonly baseEmissive = new THREE.Color('#dbeafe');
   private readonly rushEmissive = new THREE.Color('#fde047');
@@ -126,6 +119,7 @@ export class BoxingScene {
     private readonly container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.boxerPoses = [this.poseSolver.createOutput(), this.poseSolver.createOutput()];
     this.npcPoses = CROWD_NPCS.map(() => this.poseSolver.createOutput());
 
@@ -167,19 +161,11 @@ export class BoxingScene {
     // 2. Per-boxer materials & geometry (supports clean translucent hero POV!)
     const mkBodyMat = () =>
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.04 });
-    const mkLimbMat = () =>
-      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    const mkEyeMat = () =>
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.06 });
 
     this.fighterBodyMats = [mkBodyMat(), mkBodyMat()];
-    this.fighterLimbMats = [mkLimbMat(), mkLimbMat()];
-    this.fighterEyeMats = [mkEyeMat(), mkEyeMat()];
     this.fighterDepthMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true });
 
-    const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 12);
-    const extGeo = new THREE.SphereGeometry(1, 12, 10);
-    const eyeGeo = createSharedEyeballGeometry();
+    const geometries = createPartGeometries();
 
     this.fighterMeshes = [
       new THREE.Mesh(charCache.getGeometry('pizza'), this.fighterBodyMats[0]),
@@ -194,30 +180,11 @@ export class BoxingScene {
     this.fighterDepthMeshes[0].visible = false;
     this.fighterDepthMeshes[1].visible = false;
 
-    this.fighterLimbs = [
-      new THREE.InstancedMesh(limbGeo, this.fighterLimbMats[0], 8),
-      new THREE.InstancedMesh(limbGeo, this.fighterLimbMats[1], 8),
-    ];
-    this.fighterExtremities = [
-      new THREE.InstancedMesh(extGeo, this.fighterLimbMats[0], 4),
-      new THREE.InstancedMesh(extGeo, this.fighterLimbMats[1], 4),
-    ];
-    this.fighterEyes = [
-      new THREE.InstancedMesh(eyeGeo, this.fighterEyeMats[0], 2),
-      new THREE.InstancedMesh(eyeGeo, this.fighterEyeMats[1], 2),
-    ];
-    for (let i = 0; i < 2; i++) {
-      this.fighterLimbs[i]!.frustumCulled = false;
-      this.fighterExtremities[i]!.frustumCulled = false;
-      this.fighterEyes[i]!.frustumCulled = false;
-      this.scene.add(
-        this.fighterDepthMeshes[i]!,
-        this.fighterMeshes[i]!,
-        this.fighterLimbs[i]!,
-        this.fighterExtremities[i]!,
-        this.fighterEyes[i]!,
-      );
-    }
+    const addParts = (i: 0 | 1): CharacterParts => {
+      this.scene.add(this.fighterDepthMeshes[i], this.fighterMeshes[i]);
+      return new CharacterParts(this.scene, 1, { geometries });
+    };
+    this.fighterParts = [addParts(0), addParts(1)];
 
     // 4 solid Blender boxing_glove.glb mitts!
     this.gloveMats = [
@@ -258,27 +225,16 @@ export class BoxingScene {
       old.dispose();
     });
 
-    this.crownMesh = new THREE.Mesh(
-      createGoldenCrownGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.68 }),
-    );
-    this.crownMesh.visible = false;
-    this.scene.add(this.crownMesh);
+    this.crownMesh = createCrown(this.scene);
 
     // 3. 360° Cheering Arena Crowd (4 food types = 4 DC)
     this.npcFoodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.04 });
-    const byChar = new Map<CharacterId, number[]>();
-    CROWD_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
-    });
-    for (const [cid, slots] of byChar.entries()) {
-      const im = new THREE.InstancedMesh(charCache.getGeometry(cid), this.npcFoodMat, slots.length);
-      im.frustumCulled = false;
-      this.scene.add(im);
-      this.npcBodyGroups.set(cid, { mesh: im, slots });
-    }
+    this.crowd = new CrowdBodies(
+      this.scene,
+      CROWD_NPCS.map((n) => n.characterId),
+      this.npcFoodMat,
+      (id) => charCache.getGeometry(id),
+    );
     this.unsubChars = charCache.subscribe((cid, geo) => {
       for (let i = 0; i < 2; i++) {
         if (this.boxerCharIds[i] === cid) {
@@ -286,18 +242,10 @@ export class BoxingScene {
           this.fighterDepthMeshes[i]!.geometry = geo;
         }
       }
-      const g = this.npcBodyGroups.get(cid);
-      if (g) g.mesh.geometry = geo;
+      this.crowd.setGeometry(cid, geo);
     });
 
-    const npcLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.08 });
-    this.npcLimbs = new THREE.InstancedMesh(limbGeo, npcLimbMat, CROWD_NPCS.length * 8);
-    this.npcLimbs.frustumCulled = false;
-    this.npcExtremities = new THREE.InstancedMesh(extGeo, npcLimbMat, CROWD_NPCS.length * 4);
-    this.npcExtremities.frustumCulled = false;
-    this.npcEyes = new THREE.InstancedMesh(eyeGeo, mkEyeMat(), CROWD_NPCS.length * 2);
-    this.npcEyes.frustumCulled = false;
-    this.scene.add(this.npcLimbs, this.npcExtremities, this.npcEyes);
+    this.npcParts = new CharacterParts(this.scene, CROWD_NPCS.length, { geometries });
 
     // 4. Punch impact spark burst
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -354,70 +302,12 @@ export class BoxingScene {
   }
 
   private setBoxerGhostMode(idx: 0 | 1, translucent: boolean, crownIdx: number | null): void {
-    const opacity = translucent ? 0.25 : 1.0;
-    const depthWrite = !translucent;
-    const order = translucent ? 5 : 0;
-
-    for (const mat of [this.fighterBodyMats[idx], this.fighterLimbMats[idx], this.fighterEyeMats[idx]]) {
-      mat.transparent = translucent;
-      mat.opacity = opacity;
-      mat.depthWrite = depthWrite;
-      mat.needsUpdate = true;
-    }
-    // Keep hero body cleanly translucent without occluding their own solid boxing gloves!
-    this.fighterDepthMeshes[idx].visible = false;
-    this.fighterMeshes[idx].renderOrder = order;
-    this.fighterLimbs[idx].renderOrder = order;
-    this.fighterExtremities[idx].renderOrder = order;
-    this.fighterEyes[idx].renderOrder = order;
-    this.fighterEyes[idx].visible = !translucent;
+    // The depth pass stays off so that the hero never hides their own solid gloves.
+    setGhostMode(this.fighterMeshes[idx], this.fighterParts[idx], translucent, 0.25);
 
     if (crownIdx === idx) {
       this.crownMesh.visible = !translucent;
     }
-  }
-
-  private writeBoxerShared(idx: 0 | 1, pose: CharacterFrameOutput): void {
-    const limbs = this.fighterLimbs[idx];
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      limbs.setMatrixAt(i, this.tmpMat);
-    }
-    const exts = this.fighterExtremities[idx];
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      exts.setMatrixAt(i, this.tmpMat);
-    }
-    const eyes = this.fighterEyes[idx];
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    eyes.setMatrixAt(0, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    eyes.setMatrixAt(1, this.tmpMat);
-    limbs.instanceMatrix.needsUpdate = true;
-    exts.instanceMatrix.needsUpdate = true;
-    eyes.instanceMatrix.needsUpdate = true;
-  }
-
-  private writeNpcShared(slot: number, pose: CharacterFrameOutput): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      this.npcLimbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      this.npcExtremities.setMatrixAt(eb + i, this.tmpMat);
-    }
-    const yb = slot * 2;
-    this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-    this.npcEyes.setMatrixAt(yb, this.tmpMat);
-    this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-    this.npcEyes.setMatrixAt(yb + 1, this.tmpMat);
   }
 
   public update(snap: BoxingSnapshot, dt: number): void {
@@ -577,7 +467,8 @@ export class BoxingScene {
       glL.rotation.set(0, faceYaw, 0);
       glR.rotation.set(0, faceYaw, 0);
 
-      this.writeBoxerShared(idx, pose);
+      this.fighterParts[idx].write(0, pose);
+      this.fighterParts[idx].commit();
     }
 
     // 3D Golden Crown on leader (hidden automatically in translucent own-hero pass)
@@ -585,14 +476,7 @@ export class BoxingScene {
     if (crownIdx !== null) {
       const b = snap.boxers[crownIdx]!;
       const pose = this.boxerPoses[crownIdx]!;
-      const anchor = getCharacterAnchor(b.characterId);
-      const bob = Math.sin(this.clock * 4.2) * 0.012;
-      this.tmpPos.set(0, (anchor.crownY + bob) * pose.bodyScale.y, 0);
-      this.tmpPos.applyQuaternion(pose.bodyQuat);
-      this.crownMesh.position.copy(pose.bodyPos).add(this.tmpPos);
-      this.tmpEuler.set(0.06, this.clock * 0.45, -0.05);
-      this.tmpQuat.setFromEuler(this.tmpEuler);
-      this.crownMesh.quaternion.copy(pose.bodyQuat).multiply(this.tmpQuat);
+      placeCrown(this.crownMesh, pose, b.characterId, this.clock);
     }
 
     // Cheering Arena Crowd (bounces with the beat!)
@@ -614,44 +498,14 @@ export class BoxingScene {
         },
         pose,
       );
-      this.writeNpcShared(idx, pose);
+      this.npcParts.write(idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.npcLimbs.instanceMatrix.needsUpdate = true;
-    this.npcExtremities.instanceMatrix.needsUpdate = true;
-    this.npcEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.npcParts.commit();
 
     // Sparks
     if (this.particlesActive) {
-      let alive = false;
-      for (let i = 0; i < PARTICLE_COUNT; i++) {
-        const p = this.particles[i]!;
-        if (p.life > 0) {
-          alive = true;
-          p.life -= dt;
-          p.vy -= 6.5 * dt;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.z += p.vz * dt;
-          this.particlePositions[i * 3] = p.x;
-          this.particlePositions[i * 3 + 1] = p.y;
-          this.particlePositions[i * 3 + 2] = p.z;
-        } else {
-          this.particlePositions[i * 3 + 1] = -10;
-        }
-      }
-      this.particlesPoints.geometry.attributes['position']!.needsUpdate = true;
-      if (!alive) {
-        this.particlesActive = false;
-        this.particlesPoints.visible = false;
-      }
+      this.particlesActive = stepBurst(this.particlesPoints, this.particles, dt, 6.5);
     }
 
     const w = this.container.clientWidth || window.innerWidth;
@@ -725,47 +579,16 @@ export class BoxingScene {
       this.renderer.render(this.scene, this.cameraP1);
     }
 
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
     this.unsubChars();
     for (const d of this.envBuild.disposables) d.dispose();
-    this.beatRingGeo.dispose();
-    this.beatRingMat.dispose();
-    this.gloveGeo.dispose();
-    this.gloveMats.forEach((m) => m.dispose());
-    this.fighterBodyMats.forEach((m) => m.dispose());
-    this.fighterLimbMats.forEach((m) => m.dispose());
-    this.fighterEyeMats.forEach((m) => m.dispose());
-    this.fighterDepthMat.dispose();
-    this.fighterLimbs[0].geometry.dispose();
-    this.fighterExtremities[0].geometry.dispose();
-    this.fighterEyes[0].geometry.dispose();
-    this.npcFoodMat.dispose();
-    (this.npcLimbs.material as THREE.Material).dispose();
-    (this.npcEyes.material as THREE.Material).dispose();
-    this.crownMesh.geometry.dispose();
-    (this.crownMesh.material as THREE.Material).dispose();
-    this.particlesPoints.geometry.dispose();
-    (this.particlesPoints.material as THREE.Material).dispose();
     this.renderer.setScissorTest(false);
   }
 }

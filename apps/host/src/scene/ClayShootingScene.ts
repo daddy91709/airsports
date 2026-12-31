@@ -6,17 +6,26 @@ import {
   clayAimToRay,
 } from '@airsports/game-core';
 import type { CharacterId } from '@airsports/protocol';
-import type { RenderTelemetry } from './BowlingScene.js';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  composeLimbSegmentMatrix,
   createFoodBodyGeometry,
-  createGoldenCrownGeometry,
-  createSharedEyeballGeometry,
   type CharacterFrameOutput,
 } from './characters.js';
 import { buildClayShootingEnvironment } from './clayshootingEnvironment.js';
+import {
+  CharacterParts,
+  CrowdBodies,
+  RenderStats,
+  applyPose,
+  createCrown,
+  createDepthPrepassMaterial,
+  createPartGeometries,
+  npcPose,
+  resizeCamera,
+  stepBurst,
+  type RenderTelemetry,
+} from './sceneKit.js';
 
 interface StandNpcSpec {
   characterId: CharacterId;
@@ -55,9 +64,7 @@ export class ClayShootingScene {
   private heroDepthMesh: THREE.Mesh;
   private heroBodyMesh: THREE.Mesh;
   private heroBodyMat: THREE.MeshStandardMaterial;
-  private heroLimbs: THREE.InstancedMesh;
-  private heroExtremities: THREE.InstancedMesh;
-  private heroEyes: THREE.InstancedMesh;
+  private heroParts: CharacterParts;
   private heroCrownMesh: THREE.Mesh;
   private heroCharId: CharacterId = 'pizza';
   private leaderPlayerId: string | null = null;
@@ -67,10 +74,8 @@ export class ClayShootingScene {
   private recoilTimer = 0;
 
   private npcFoodMat: THREE.MeshStandardMaterial;
-  private npcBodyGroups = new Map<CharacterId, { mesh: THREE.InstancedMesh; slots: number[] }>();
-  private npcLimbs: THREE.InstancedMesh;
-  private npcExtremities: THREE.InstancedMesh;
-  private npcEyes: THREE.InstancedMesh;
+  private crowd: CrowdBodies;
+  private npcParts: CharacterParts;
 
   private trapArms: Record<ClayTrapId, THREE.Mesh>;
   private clayMeshes: [THREE.Mesh, THREE.Mesh];
@@ -97,21 +102,17 @@ export class ClayShootingScene {
   private smoothAimY = 0;
   private camPos = new THREE.Vector3(0, 1.66, 6.28);
   private camLook = new THREE.Vector3(0, 3.55, -14.0);
-  private lastDrawCalls = 0;
-  private lastTriangles = 0;
-  private fpsAccum = 0;
-  private fpsSamples = 0;
-  private currentFps = 60;
+  private readonly stats: RenderStats;
 
-  private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpTarget = new THREE.Vector3();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.stats = new RenderStats(renderer);
     this.heroPose = this.poseSolver.createOutput();
     this.npcPoses = STAND_NPCS.map(() => this.poseSolver.createOutput());
 
@@ -136,67 +137,30 @@ export class ClayShootingScene {
     this.scene.add(this.envBuild.staticMesh, this.envBuild.emissiveMesh);
 
     // Translucent behind-the-back Hero with depth prepass (strictly back-only silhouette!)
-    const cyl = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const sph = new THREE.SphereGeometry(1, 10, 8);
-    const eyeGeo = createSharedEyeballGeometry();
+    const geometries = createPartGeometries(10, 10, 8);
+    const seeThrough = { transparent: true, opacity: 0.36, depthWrite: false };
 
     this.heroBodyMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.46,
       metalness: 0.04,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
+      ...seeThrough,
     });
-    const heroLimbMat = new THREE.MeshStandardMaterial({
-      color: '#111827',
-      roughness: 0.46,
-      metalness: 0.08,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    });
-    const heroEyeMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.18,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    });
-    const heroDepthMat = new THREE.MeshBasicMaterial({
-      colorWrite: false,
-      depthWrite: true,
-      transparent: true,
-      polygonOffset: true,
-      polygonOffsetFactor: 0.5,
-      polygonOffsetUnits: 1,
-    });
+    const heroDepthMat = createDepthPrepassMaterial();
     this.heroDepthMesh = new THREE.Mesh(charCache.getGeometry('pizza'), heroDepthMat);
     this.heroDepthMesh.renderOrder = 4;
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
     this.heroBodyMesh.renderOrder = 5;
-    this.heroLimbs = new THREE.InstancedMesh(cyl, heroLimbMat, 8);
-    this.heroLimbs.renderOrder = 5;
-    this.heroLimbs.frustumCulled = false;
-    this.heroExtremities = new THREE.InstancedMesh(sph, heroLimbMat, 4);
-    this.heroExtremities.renderOrder = 5;
-    this.heroExtremities.frustumCulled = false;
-    this.heroEyes = new THREE.InstancedMesh(eyeGeo, heroEyeMat, 2);
-    this.heroEyes.visible = false; // Viewed strictly from behind!
-    this.scene.add(
-      this.heroDepthMesh,
-      this.heroBodyMesh,
-      this.heroLimbs,
-      this.heroExtremities,
-      this.heroEyes,
-    );
+    this.scene.add(this.heroDepthMesh, this.heroBodyMesh);
+    this.heroParts = new CharacterParts(this.scene, 1, {
+      geometries,
+      limb: { roughness: 0.46, metalness: 0.08, ...seeThrough },
+      eye: { roughness: 0.18, ...seeThrough },
+    });
+    this.heroParts.setRenderOrder(5);
+    this.heroParts.eyes.visible = false; // Viewed strictly from behind!
 
-    this.heroCrownMesh = new THREE.Mesh(
-      createGoldenCrownGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.68 }),
-    );
-    this.heroCrownMesh.visible = false;
-    this.scene.add(this.heroCrownMesh);
+    this.heroCrownMesh = createCrown(this.scene);
 
     // Blender over-under sport shotgun held at shoulder line
     const sgMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.42 });
@@ -316,35 +280,24 @@ export class ClayShootingScene {
 
     // Low-poly side bleacher spectators (instanced!)
     this.npcFoodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.04 });
-    const byChar = new Map<CharacterId, number[]>();
-    STAND_NPCS.forEach((n, idx) => {
-      const a = byChar.get(n.characterId) ?? [];
-      a.push(idx);
-      byChar.set(n.characterId, a);
+    this.crowd = new CrowdBodies(
+      this.scene,
+      STAND_NPCS.map((n) => n.characterId),
+      this.npcFoodMat,
+      (id) => charCache.getGeometry(id),
+    );
+    this.npcParts = new CharacterParts(this.scene, STAND_NPCS.length, {
+      geometries,
+      limb: { roughness: 0.46 },
+      eye: { roughness: 0.18 },
     });
-    for (const [cid, slots] of byChar.entries()) {
-      const mesh = new THREE.InstancedMesh(charCache.getGeometry(cid), this.npcFoodMat, slots.length);
-      mesh.frustumCulled = false;
-      this.npcBodyGroups.set(cid, { mesh, slots });
-      this.scene.add(mesh);
-    }
-    const nLimbMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46 });
-    const nEyeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18 });
-    this.npcLimbs = new THREE.InstancedMesh(cyl, nLimbMat, STAND_NPCS.length * 8);
-    this.npcExtremities = new THREE.InstancedMesh(sph, nLimbMat, STAND_NPCS.length * 4);
-    this.npcEyes = new THREE.InstancedMesh(eyeGeo, nEyeMat, STAND_NPCS.length * 2);
-    this.npcLimbs.frustumCulled = false;
-    this.npcExtremities.frustumCulled = false;
-    this.npcEyes.frustumCulled = false;
-    this.scene.add(this.npcLimbs, this.npcExtremities, this.npcEyes);
 
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.heroCharId === cid) {
         this.heroDepthMesh.geometry = geo;
         this.heroBodyMesh.geometry = geo;
       }
-      const grp = this.npcBodyGroups.get(cid);
-      if (grp) grp.mesh.geometry = geo;
+      this.crowd.setGeometry(cid, geo);
     });
     void createFoodBodyGeometry;
   }
@@ -384,36 +337,7 @@ export class ClayShootingScene {
   }
 
   public resize(w: number, h: number): void {
-    this.camera.aspect = w / Math.max(1, h);
-    this.camera.updateProjectionMatrix();
-  }
-
-  private writeInstanced(
-    limbs: THREE.InstancedMesh,
-    ext: THREE.InstancedMesh,
-    eyes: THREE.InstancedMesh | null,
-    slot: number,
-    pose: CharacterFrameOutput,
-  ): void {
-    const lb = slot * 8;
-    for (let i = 0; i < 8; i++) {
-      const s = pose.segments[i]!;
-      composeLimbSegmentMatrix(s.start, s.end, s.radius, this.tmpMat);
-      limbs.setMatrixAt(lb + i, this.tmpMat);
-    }
-    const eb = slot * 4;
-    for (let i = 0; i < 4; i++) {
-      const e = pose.extremities[i]!;
-      this.tmpMat.compose(e.pos, pose.bodyQuat, e.scale);
-      ext.setMatrixAt(eb + i, this.tmpMat);
-    }
-    if (eyes) {
-      const yb = slot * 2;
-      this.tmpMat.compose(pose.leftEyePos, pose.leftEyeQuat, pose.leftEyeScale);
-      eyes.setMatrixAt(yb, this.tmpMat);
-      this.tmpMat.compose(pose.rightEyePos, pose.rightEyeQuat, pose.rightEyeScale);
-      eyes.setMatrixAt(yb + 1, this.tmpMat);
-    }
+    resizeCamera(this.camera, w, h);
   }
 
   public update(snap: ClayShootingSnapshot, dt: number): void {
@@ -483,15 +407,10 @@ export class ClayShootingScene {
       },
       this.heroPose,
     );
-    this.heroDepthMesh.position.copy(this.heroPose.bodyPos);
-    this.heroDepthMesh.quaternion.copy(this.heroPose.bodyQuat);
-    this.heroDepthMesh.scale.copy(this.heroPose.bodyScale);
-    this.heroBodyMesh.position.copy(this.heroPose.bodyPos);
-    this.heroBodyMesh.quaternion.copy(this.heroPose.bodyQuat);
-    this.heroBodyMesh.scale.copy(this.heroPose.bodyScale);
-    this.writeInstanced(this.heroLimbs, this.heroExtremities, null, 0, this.heroPose);
-    this.heroLimbs.instanceMatrix.needsUpdate = true;
-    this.heroExtremities.instanceMatrix.needsUpdate = true;
+    applyPose(this.heroDepthMesh, this.heroPose);
+    applyPose(this.heroBodyMesh, this.heroPose);
+    this.heroParts.write(0, this.heroPose);
+    this.heroParts.commit();
 
     this.heroCrownMesh.visible = this.leaderPlayerId === active.playerId;
     if (this.heroCrownMesh.visible) {
@@ -564,82 +483,25 @@ export class ClayShootingScene {
 
     // Shatter shard burst
     if (this.shardsActive) {
-      let alive = false;
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        const s = this.shards[i]!;
-        if (s.life > 0) {
-          alive = true;
-          s.life -= dt;
-          s.vy -= 9.8 * dt;
-          s.x += s.vx * dt;
-          s.y = Math.max(0.05, s.y + s.vy * dt);
-          s.z += s.vz * dt;
-          this.shardPositions[i * 3] = s.x;
-          this.shardPositions[i * 3 + 1] = s.y;
-          this.shardPositions[i * 3 + 2] = s.z;
-        } else {
-          this.shardPositions[i * 3 + 1] = -20;
-        }
-      }
-      this.shardsPoints.geometry.attributes['position']!.needsUpdate = true;
-      if (!alive) {
-        this.shardsActive = false;
-        this.shardsPoints.visible = false;
-      }
+      this.shardsActive = stepBurst(this.shardsPoints, this.shards, dt, 9.8, { floor: 0.05, hiddenY: -20 });
     }
 
     // Cheering bleacher spectators
     const excited = this.cheerTimer > 0 || snap.phase === 'game_over';
     STAND_NPCS.forEach((n, idx) => {
       const pose = this.npcPoses[idx]!;
-      this.poseSolver.solve(
-        {
-          characterId: n.characterId,
-          rootX: n.x,
-          rootY: n.y,
-          rootZ: n.z,
-          baseYaw: n.yaw,
-          reaction: excited ? 'seated_cheer' : 'seated_idle',
-          reactionTime: this.clock,
-          clock: this.clock,
-          swingProgress: 0,
-          seedOffset: n.seed,
-        },
-        pose,
-      );
-      this.writeInstanced(this.npcLimbs, this.npcExtremities, this.npcEyes, idx, pose);
+      this.poseSolver.solve(npcPose(n, excited ? 'seated_cheer' : 'seated_idle', this.clock), pose);
+      this.npcParts.write(idx, pose);
     });
-    for (const grp of this.npcBodyGroups.values()) {
-      for (let i = 0; i < grp.slots.length; i++) {
-        const pose = this.npcPoses[grp.slots[i]!]!;
-        this.tmpMat.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
-        grp.mesh.setMatrixAt(i, this.tmpMat);
-      }
-      grp.mesh.instanceMatrix.needsUpdate = true;
-    }
-    this.npcLimbs.instanceMatrix.needsUpdate = true;
-    this.npcExtremities.instanceMatrix.needsUpdate = true;
-    this.npcEyes.instanceMatrix.needsUpdate = true;
+    this.crowd.write(this.npcPoses);
+    this.npcParts.commit();
 
     this.renderer.render(this.scene, this.camera);
-    this.lastDrawCalls = this.renderer.info.render.calls;
-    this.lastTriangles = this.renderer.info.render.triangles;
-    this.fpsAccum += dt;
-    this.fpsSamples++;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsSamples = 0;
-    }
+    this.stats.endFrame(dt);
   }
 
   public getTelemetry(): RenderTelemetry {
-    return {
-      drawCalls: this.lastDrawCalls,
-      triangles: this.lastTriangles,
-      fps: this.currentFps,
-      cameraMode: 'aiming',
-    };
+    return this.stats.telemetry('aiming');
   }
 
   public dispose(): void {
