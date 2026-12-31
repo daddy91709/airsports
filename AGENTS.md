@@ -57,7 +57,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 - **Stylized borderless callouts (`ArcadeCallout`):** Use bold, clean, stylized typography **with no rounded box containers** around callouts. Show them selectively for big moments (e.g., Bowling callouts, Basketball swish only — never spam text on every shot).
 - **Unified gloved pointer hand ("manina"):**
   - Reuse the exact same white SVG gloved pointing hand with player-color outline, inline lightweight SVG shadow path (no CSS `drop-shadow` filter), and `P<slot>` + food icon wrist badge across **Party Hub**, **Basketball** money-rack picker, and **Tennis** 2v2 slot picker.
-  - Position hands exclusively via GPU-composited `transform: translate3d(x, y, 0) rotate(r)` updated directly on the DOM (`overlayHandElMap` / `applyOverlayPointerTransforms`) — never animate `left`/`top` or trigger Preact re-renders on pointer movement.
+  - Position hands exclusively via GPU-composited `transform: translate3d(x, y, 0) rotate(r)` updated directly on the DOM ([`PointerHands.ts`](apps/host/src/ui/PointerHands.ts)) — never animate `left`/`top` or trigger Preact re-renders on pointer movement.
 - **No OS emojis in TV menus (Amazon Silk safe):** Party Hub and Lobby channel previews, food character avatars, mini sport win chips, crown, trophy, and pointer icons use custom flat inline SVGs from [`HubArtwork.tsx`](apps/host/src/ui/HubArtwork.tsx) (no `<filter>`, no CSS animations).
 - **Standard party flow:**
   1. **Party Lobby:** Connect phones first via QR code / 4-char room code.
@@ -90,12 +90,12 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
 1. **Draw-call budget:** Every 3D scene must stay strictly **`< 35` draw calls** (verified by Playwright E2E across all 21 sports).
 2. **Zero `backdrop-blur-*` anywhere in `apps/host/src/ui/`:** Real-time `backdrop-filter: blur()` over a 60 FPS WebGL canvas kills TV GPUs. Use crisp semi-opaque backgrounds (`bg-slate-950/90`–`/92`, `bg-white/95`) instead. Avoid giant `blur-3xl` blobs and full-screen alpha-blend stripes.
 3. **Mandatory lazy-loading & code-splitting:**
-   - **Never statically import** any `*Scene.ts` file into `apps/host/src/main.tsx`. Always load via [`sceneRegistry.ts`](apps/host/src/scene/sceneRegistry.ts) (`createSportScene`) and dispose cleanly on `enterHub()` or sport switch.
+   - **Never statically import** any `*Scene.ts` file outside `apps/host/src/scene/` (types only). Always load via [`sceneRegistry.ts`](apps/host/src/scene/sceneRegistry.ts); [`SportStage`](apps/host/src/scene/SportStage.ts) disposes the scene on `enterHub()` or sport switch.
    - **Never statically import** `@dimforge/rapier3d-compat` in game modules. Always use `ensureRapierInitialized()` / `getRapierModule()` from `packages/game-core/src/bowling-physics.ts` so `rapier-vendor` (`~2 MB` raw WASM) stays out of the Lobby/Hub initial download.
    - Shared resources (`sharedRenderer`, `charCache` geometries) must **never** be disposed by an individual scene's `dispose()` method (always check ownership flags and unsubscribe from `charCache`).
 4. **Pause WebGL in opaque UI modes:** Do not call `scene.update()` while in `lobby` or `hub` modes.
-5. **Cached hit-testing & direct DOM hands:** Cache `[data-hub-target]` / `[data-hub-game]` rectangles (`invalidateHubHitRects` on resize/page/render) instead of calling `getBoundingClientRect()` at 60 Hz. Drive Hub, Basketball, and Tennis pointer hands directly via `translate3d`.
-6. **Event/signature-driven HUD rendering:** Do **not** force periodic `render(<App />)` timers (e.g., every 250 ms) during gameplay. Use `renderGameHudIfNeeded(dt, telemetry, liveSig, pickerHands)` so Preact only re-renders when a visible HUD value changes (or every `0.5s` when `showTelemetry` is enabled).
+5. **Cached hit-testing & direct DOM hands:** Cache `[data-hub-target]` / `[data-hub-game]` rectangles in `PointerHands` (`invalidateLayout()` on resize/page/render) instead of calling `getBoundingClientRect()` at 60 Hz. Drive Hub, Basketball, and Tennis pointer hands directly via `translate3d`.
+6. **Event/signature-driven HUD rendering:** Do **not** force periodic `render(<App />)` timers (e.g., every 250 ms) during gameplay. `HostApp.renderGameHud` re-renders Preact only when the adapter's `hudKey(snapshot)` changes, so put every value visible in the HUD in that key (or every `0.5s` when `showTelemetry` is enabled).
 7. **Dynamic Resolution Scaling (DRS) & TV profile ([`performanceProfile.ts`](apps/host/src/scene/performanceProfile.ts)):**
    - Auto-detects Fire Stick / Android TV / Smart TV (`Silk`, `AFT*`, `Android TV`, `Tizen`, `Web0S`, etc.; override via `?perf=low` / `?perf=high`).
    - Current behavior: TV profile disables MSAA and starts at DPR `1.0` (`[1.0, 0.85, 0.72]`). **Open quality note for 4K TVs:** consider keeping `antialias: true` and clamping the DRS floor to avoid dropping below `~1280×720` effective pixels on large 4K screens.
@@ -114,14 +114,58 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   2. Implement a headless `SportModule` in `packages/game-core/src/` (lazy-load Rapier3D if used) + unit tests.
   3. Add motion engine in `packages/motion/src/` + unit tests.
   4. Build 3D scene + rich living environment in `apps/host/src/scene/` (`< 35` DC, behind-the-back translucent POV if close 3D action, safe `dispose()` that unsubscribes from `charCache`).
-  5. Register the dynamic loader in `apps/host/src/scene/sceneRegistry.ts` (no static import in `main.tsx`).
-  6. Build HUD in `apps/host/src/ui/` (zero `backdrop-blur-*`, borderless `ArcadeCallout`, minimal clutter) and wire into `renderGameHudIfNeeded` with an accurate `liveSig`.
+  5. Register the dynamic loader in `apps/host/src/scene/sceneRegistry.ts`, then write the sport's adapter in `apps/host/src/game/sports/<sport>.ts` and add it to `index.ts` (phone messages → inputs, turn state, events → sound/haptics, winners, `hudKey`). `HostApp.tsx` must not need changes.
+  6. Build HUD in `apps/host/src/ui/` (zero `backdrop-blur-*`, borderless `ArcadeCallout`, minimal clutter) from the parts in `hudKit.tsx`, and make sure the adapter's `hudKey` covers every visible value.
   7. Add a custom 3-step animated inline SVG infographic entry for the new sport in `GameBriefing.tsx` (`BRIEFING_SPECS`, no Bowling/fallback art) and compact mobile controls in `apps/controller/src/` (verify `< 45 KB` gz budget).
   8. Validate `.glb` budgets (`npm run assets:validate`) and add a Playwright E2E test in `tests/e2e/bowling.spec.ts`.
 
 ---
 
-## 8. Git Branching, CI/CD & Verification Gates
+## 8. Clean Code Rules
+
+**Look for an existing helper before writing one.** Shared code lives here:
+
+| Need | Where |
+|---|---|
+| Colored/merged geometry (`box`, `cyl`, `mergeParts`, …) | `apps/host/src/scene/geometryKit.ts` |
+| Characters, crowds, crown, ghost POV, particles, camera resize | `apps/host/src/scene/sceneKit.ts` |
+| Loading any `.glb` (cache, late load after dispose, fallback mesh) | `apps/host/src/scene/characterAssets.ts` |
+| HUD buttons, score tables, docks, winner/duel/standings screens | `apps/host/src/ui/hudKit.tsx` |
+| Pointer hands | `apps/host/src/ui/PointerHands.ts` + `PointerHandLayer.tsx` |
+| Adapter helpers (turn state, bracket state, signatures) | `apps/host/src/game/sports/shared.ts` |
+| Roster, bots, player metadata | `packages/game-core/src/roster.ts` |
+| Bracket phases, duel sides, countdown | `packages/game-core/src/tournament.ts` |
+| Seeded random numbers | `packages/game-core/src/random.ts` |
+| Angles, filters, held aim | `packages/motion/src/filters.ts`, `held-aim.ts` |
+
+**Structure**
+- **One place per sport, no sport names in shared code.** Everything the host must know about a sport is in its adapter (`SportAdapter` in `game/sports/types.ts`). Do not write `if (sport === 'darts')` in `HostApp`, `SportMatch`, `SportStage` or `main.tsx`: add an optional field to the adapter contract instead.
+- **Keep the layers apart.** Rules and scoring go in `game-core` (no DOM, no Three.js); scenes only draw a snapshot; HUDs only read a snapshot and call actions; adapters connect them. Never compute a score or a winner in a scene or a HUD.
+- **One owner per piece of state.** Votes, wins and leaderboard are in `PartyState`, match lifecycle in `SportMatch`, loaded scene in `SportStage`. Do not keep a second copy to synchronise.
+- **`main.tsx` only starts the app.** The debug API belongs in `debugHook.ts`; tests use its generic `getSnapshot(sport)` and `applyInput(sport, input)`, not one accessor per sport.
+
+**Duplication**
+- When you are about to paste a block a second time, extract it. When two blocks only look alike but change for different reasons (physics constants, camera feel, venue decor), leave them separate.
+- A shared helper takes the differences as parameters. If it needs more than two or three flags, it is probably two helpers.
+- Delete replaced code in the same change: no unused exports, no commented-out code, no "legacy" copies.
+
+**Code**
+- Aim for functions under ~60 lines and files under ~800. Big data tables and artwork are fine; big logic is not. `controller/src/main.ts`, `BowlingScene.ts` and `AudioEngine.ts` are over the limit for historical reasons: split what you touch, do not grow them.
+- No `any`. `as unknown as` only for vendor-prefixed browser APIs or at a single typed boundary (e.g. the match registry), never to silence an error. Use exhaustive `Record<MinigameId, …>` maps, so a new sport fails to compile until it is complete.
+- Do not allocate per frame in scenes and physics steps: reuse vectors, matrices and pose objects. Results returned by such helpers are overwritten by the next call, so copy what you keep.
+- Whoever creates a timer, listener, subscription or GPU resource releases it. Scenes do it in `dispose()`.
+- Comments explain why, not what.
+
+**Refactoring safely**
+- Keep behaviour changes and refactoring in separate commits, and mention any visible difference.
+- Characterise first: seeded modules make it easy to feed the same inputs to the old and the new version and compare snapshots.
+- Unit tests cover behaviour that can break. Do not repeat the same case in several files or test constants and re-exports.
+- `npm run check:rules` rejects the most common regressions (private copies of shared helpers, raw `GLTFLoader`, sport names in the host runtime).
+- To find copies: `npx jscpd@4 apps packages --pattern "**/src/**/*.{ts,tsx}" --min-lines 6 --min-tokens 60`.
+
+---
+
+## 9. Git Branching, CI/CD & Verification Gates
 
 - **Branching workflow:**
   - Do all local development and testing on **`develop`**.
@@ -137,6 +181,6 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   npm run typecheck
   npm test
   npm run assets:validate
-  npm run check:rules      # no "wii", no backdrop-blur, no static scene/Rapier imports, controller < 45 KB gz
+  npm run check:rules      # no "wii", no backdrop-blur, no static scene/Rapier imports, no copied helpers, controller < 45 KB gz
   npx playwright test                              # 33/33 E2E, < 35 DC, 0 errors (open the host with ?debug=1)
   ```

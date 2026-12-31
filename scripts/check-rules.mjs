@@ -36,8 +36,12 @@ function forbid(files, pattern, rule) {
 
 forbid(sources, /wii/gi, 'mentions a third-party console brand');
 forbid(filesUnder(path.join(ROOT, 'apps/host/src/ui')), /backdrop-blur/g, 'uses backdrop-blur');
+const hostSrc = path.join(ROOT, 'apps/host/src');
+const inHost = (...names) => names.map((name) => path.join(hostSrc, name));
+const except = (...names) => sources.filter((file) => !names.some((name) => file.endsWith(path.normalize(name))));
+
 forbid(
-  [path.join(ROOT, 'apps/host/src/main.tsx')],
+  filesUnder(hostSrc).filter((file) => !file.startsWith(path.join(hostSrc, 'scene'))),
   /^import\s+(?!type\b)[^;]*?from\s+['"][^'"]*Scene(?:\.js)?['"]/gm,
   'statically imports a scene (use sceneRegistry.ts)',
 );
@@ -45,6 +49,26 @@ forbid(
   sources,
   /^import\s+(?!type\b)[^;]*?['"]@dimforge\/rapier3d-compat['"]/gm,
   'statically imports Rapier (use ensureRapierInitialized)',
+);
+
+forbid(
+  except('scene/characterAssets.ts'),
+  /new GLTFLoader\b/g,
+  'loads a GLB by hand (use the helpers in characterAssets.ts)',
+);
+forbid(
+  except('motion/src/filters.ts', 'game-core/src/random.ts', 'game-core/src/tournament.ts'),
+  /\b(?:function|const)\s+(?:wrapAngle|mulberry32|isBracketPhase)\b/g,
+  'copies a shared helper (import it from motion or game-core)',
+);
+
+const catalog = fs.readFileSync(path.join(ROOT, 'packages/protocol/src/catalog.ts'), 'utf8');
+const sportIds = [...catalog.matchAll(/^\s+id: '(\w+)'/gm)].map((match) => match[1]);
+if (sportIds.length === 0) failures.push('no sport ids found in packages/protocol/src/catalog.ts');
+forbid(
+  inHost('main.tsx', 'HostApp.tsx', 'game/SportMatch.ts', 'game/PartyState.ts', 'scene/SportStage.ts'),
+  new RegExp(`(?:[!=]==\\s*|\\bcase\\s+)'(?:${sportIds.join('|')})'`, 'g'),
+  'branches on a sport id (add a field to its SportAdapter)',
 );
 
 if (fs.existsSync(CONTROLLER_ASSETS)) {
