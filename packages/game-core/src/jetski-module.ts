@@ -92,7 +92,7 @@ export type JetSkiEvent =
   | { type: 'PLAYER_FINISHED'; playerIndex: number; rank: number; timeSec: number }
   | { type: 'GAME_OVER'; winnerPlayerId: string | null };
 
-export const JETSKI_COURSE_LENGTH = 420;
+export const JETSKI_COURSE_LENGTH = 840;
 export const JETSKI_HALF_WIDTH = 9.2;
 
 /** Shared rolling tropical bay swell height function (meters). */
@@ -117,7 +117,7 @@ function mulberry32(seed: number): () => number {
 const DEFAULT_CHARS: CharacterId[] = ['pizza', 'burger', 'nigiri', 'gyoza', 'fries', 'soda'];
 const DEFAULT_COLORS: ThemeColorId[] = ['sky', 'coral', 'emerald', 'amber'];
 const BOT_NAMES = ['Wave Bot', 'Reef Bot', 'Lagoon Bot'];
-const MAX_RACE_SECONDS = 68;
+const MAX_RACE_SECONDS = 110;
 
 /**
  * Simultaneous 1–4P Jet Ski / Wave Runner tropical slalom SportModule.
@@ -228,11 +228,11 @@ export class JetSkiSportModule
     this.hitRamps = this.riders.map(() => new Set<number>());
     this.jumpCooldowns = this.riders.map(() => 0);
 
-    // 12 slalom buoy gates alternating gently across the bay
+    // Proportional slalom buoy gates alternating gently across the bay (24 on 840m)
     this.gates = [];
-    const gateCount = 12;
+    const gateCount = Math.max(10, Math.round(this.courseLengthM / 35));
     for (let i = 0; i < gateCount; i++) {
-      const z = 30 + i * ((this.courseLengthM - 56) / Math.max(1, gateCount - 1));
+      const z = 32 + i * ((this.courseLengthM - 62) / Math.max(1, gateCount - 1));
       const side = i % 2 === 0 ? -1 : 1;
       const x = side * (2.0 + rand() * 3.2);
       this.gates.push({
@@ -244,11 +244,11 @@ export class JetSkiSportModule
       });
     }
 
-    // 8 floating wave jump ramps placed between buoy gates
+    // Proportional floating wave jump ramps placed between buoy gates (15 on 840m)
     this.ramps = [];
-    const rampCount = 8;
+    const rampCount = Math.max(6, Math.round(this.courseLengthM / 55));
     for (let i = 0; i < rampCount; i++) {
-      const z = 46 + i * ((this.courseLengthM - 82) / Math.max(1, rampCount - 1));
+      const z = 48 + i * ((this.courseLengthM - 90) / Math.max(1, rampCount - 1));
       const x = (rand() - 0.5) * 9.5;
       this.ramps.push({
         id: i + 1,
@@ -282,9 +282,10 @@ export class JetSkiSportModule
 
     if (kind === 'boost') {
       if (r.boostGauge >= 35) {
+        const maxSpeed = r.isAi ? 24.5 : 31.5;
         r.boostGauge = Math.max(0, r.boostGauge - 35);
-        r.boostTimer = Math.max(r.boostTimer, 1.85);
-        r.vz = Math.min(31.5, r.vz + 5.2);
+        r.boostTimer = Math.max(r.boostTimer, r.isAi ? 1.3 : 1.85);
+        r.vz = Math.min(maxSpeed, r.vz + (r.isAi ? 3.2 : 5.2));
         this.events.push({ type: 'TURBO_BOOST', playerIndex: idx });
         if (!r.isAi) this.setCallout('TURBO JET!', 0.9);
       }
@@ -360,23 +361,28 @@ export class JetSkiSportModule
         continue;
       }
 
-      // Smart AI riders carve smoothly toward buoy gates and jump off ramps!
+      // Balanced AI riders carve imperfectly so human players can consistently beat them
       if (r.isAi) {
         const nextGate = this.gates.find((g) => g.z > r.z + 2 && g.z < r.z + 36);
-        const nextRamp = this.ramps.find((rm) => rm.z > r.z + 1 && rm.z < r.z + 16 && Math.abs(rm.x - r.x) < 3.2);
-        const targetX = nextRamp ? nextRamp.x : nextGate ? nextGate.x : 0;
+        const nextRamp = this.ramps.find(
+          (rm) => (rm.id + i) % 2 === 1 && rm.z > r.z + 1 && rm.z < r.z + 15 && Math.abs(rm.x - r.x) < 2.8,
+        );
+        const drift = Math.sin(this.elapsedSec * (0.9 + i * 0.25) + i * 2.1) * 1.9;
+        const baseTargetX = nextRamp ? nextRamp.x : nextGate ? nextGate.x : 0;
         // +steerInput carves screen-right (-X), so targetX < r.x requires positive steerInput
-        r.steerInput = clamp((r.x - targetX) * 0.28, -0.82, 0.82);
-        r.throttleInput = 0.82 + (i % 3) * 0.04;
+        r.steerInput = clamp((r.x - (baseTargetX + drift)) * 0.18, -0.58, 0.58);
+        r.throttleInput = 0.56 + (i % 3) * 0.05;
         if (nextRamp && Math.abs(r.z - nextRamp.z) < 2.2 && !r.airborne) {
-          this.triggerAction(i, 'jump', 0.78);
-        } else if (r.boostGauge >= 65 && r.boostTimer <= 0) {
-          this.triggerAction(i, 'boost', 0.8);
+          this.triggerAction(i, 'jump', 0.68);
+        } else if (r.boostGauge >= 92 && r.boostTimer <= 0) {
+          this.triggerAction(i, 'boost', 0.72);
         }
       }
 
       // Speed & carving physics (+steerInput -> screen-right = -X)
-      const baseTargetSpeed = 14.5 + r.throttleInput * 7.5 + (r.boostTimer > 0 ? 7.2 : 0);
+      const boostBonus = r.boostTimer > 0 ? (r.isAi ? 4.0 : 7.2) : 0;
+      const maxSpeed = r.isAi ? 24.5 : 31.5;
+      const baseTargetSpeed = 14.5 + r.throttleInput * 7.5 + boostBonus;
       const accelRate = r.airborne ? 0.3 : 2.1;
       r.vz += (baseTargetSpeed - r.vz) * Math.min(1, dt * accelRate);
 
@@ -427,8 +433,8 @@ export class JetSkiSportModule
             r.jumpsLanded += 1;
             r.score += 150;
             r.boostGauge = Math.min(100, r.boostGauge + 32);
-            r.boostTimer = Math.max(r.boostTimer, 2.0);
-            r.vz = Math.min(31.5, r.vz + 5.6);
+            r.boostTimer = Math.max(r.boostTimer, r.isAi ? 1.2 : 2.0);
+            r.vz = Math.min(maxSpeed, r.vz + (r.isAi ? 3.2 : 5.6));
             this.events.push({ type: 'WAVE_LAND_BOOST', playerIndex: i, trick: true });
             if (!r.isAi) this.setCallout('WAVE BOOST!', 1.0);
           } else {
@@ -448,8 +454,8 @@ export class JetSkiSportModule
           r.gatesCleared += 1;
           r.score += 100;
           r.boostGauge = Math.min(100, r.boostGauge + 26);
-          r.boostTimer = Math.max(r.boostTimer, 0.95);
-          r.vz = Math.min(31.5, r.vz + 3.2);
+          r.boostTimer = Math.max(r.boostTimer, r.isAi ? 0.65 : 0.95);
+          r.vz = Math.min(maxSpeed, r.vz + (r.isAi ? 1.8 : 3.2));
           this.events.push({ type: 'BUOY_GATE', playerIndex: i, gatesCleared: r.gatesCleared });
           if (!r.isAi) this.setCallout(`GATE x${r.gatesCleared}!`, 0.85);
         }

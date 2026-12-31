@@ -11,7 +11,11 @@ import {
   createGoldenCrownGeometry,
   createSharedEyeballGeometry,
 } from './characters.js';
-import { type JetSkiEnvBuild, buildJetSkiEnvironment } from './jetskiEnvironment.js';
+import {
+  type JetSkiEnvBuild,
+  buildJetSkiEnvironment,
+  createJetSkiRampGeometry,
+} from './jetskiEnvironment.js';
 
 interface SkiVisual {
   root: THREE.Group;
@@ -70,11 +74,11 @@ export class JetSkiScene {
     private readonly charCache: CharacterAssetCache,
   ) {
     this.scene.background = new THREE.Color('#38bdf8');
-    this.scene.fog = new THREE.Fog('#7dd3fc', 65, 220);
+    this.scene.fog = new THREE.Fog('#7dd3fc', 85, 260);
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.2, 320);
+    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.2, 380);
 
     this.scene.add(new THREE.HemisphereLight('#fef9c3', '#0369a1', 1.25));
     const sun = new THREE.DirectionalLight('#ffffff', 1.4);
@@ -84,21 +88,20 @@ export class JetSkiScene {
     this.envBuild = buildJetSkiEnvironment();
     this.scene.add(this.envBuild.staticMesh, this.envBuild.emissiveMesh, this.envBuild.waterMesh);
 
-    // Instanced slalom buoys (1 DC) + floating wave ramps (1 DC)
+    // Instanced slalom buoys (1 DC) + detailed floating marine wave ramps (1 DC)
     const buoyGeo = new THREE.ConeGeometry(0.45, 1.85, 8);
     buoyGeo.translate(0, 0.85, 0);
     const buoyMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 });
-    this.buoysInst = new THREE.InstancedMesh(buoyGeo, buoyMat, 32);
+    this.buoysInst = new THREE.InstancedMesh(buoyGeo, buoyMat, 64);
     this.buoysInst.frustumCulled = false;
 
-    const rampGeo = new THREE.BoxGeometry(1.0, 0.65, 1.0);
-    rampGeo.rotateX(-0.22);
+    const rampGeo = createJetSkiRampGeometry();
     const rampMat = new THREE.MeshStandardMaterial({
-      color: '#facc15',
-      roughness: 0.38,
-      metalness: 0.1,
+      vertexColors: true,
+      roughness: 0.36,
+      metalness: 0.12,
     });
-    this.rampsInst = new THREE.InstancedMesh(rampGeo, rampMat, 12);
+    this.rampsInst = new THREE.InstancedMesh(rampGeo, rampMat, 24);
     this.rampsInst.frustumCulled = false;
     this.scene.add(this.buoysInst, this.rampsInst);
 
@@ -234,9 +237,9 @@ export class JetSkiScene {
     posAttr.needsUpdate = true;
 
     // Instanced floating slalom buoys
-    this.buoysInst.count = Math.min(32, snap.gates.length * 2);
+    this.buoysInst.count = Math.min(64, snap.gates.length * 2);
     this.tmpScale.set(1, 1, 1);
-    for (let i = 0; i < snap.gates.length && i * 2 + 1 < 32; i++) {
+    for (let i = 0; i < snap.gates.length && i * 2 + 1 < 64; i++) {
       const g = snap.gates[i]!;
       const bobL = jetskiWaveHeight(g.x - g.halfGap, g.z, t);
       const bobR = jetskiWaveHeight(g.x + g.halfGap, g.z, t);
@@ -259,14 +262,14 @@ export class JetSkiScene {
     this.buoysInst.instanceMatrix.needsUpdate = true;
     if (this.buoysInst.instanceColor) this.buoysInst.instanceColor.needsUpdate = true;
 
-    // Instanced floating wave ramps
-    this.rampsInst.count = Math.min(12, snap.ramps.length);
+    // Instanced detailed floating marine wave ramps
+    this.rampsInst.count = Math.min(24, snap.ramps.length);
     for (let i = 0; i < this.rampsInst.count; i++) {
       const rm = snap.ramps[i]!;
       const ry = jetskiWaveHeight(rm.x, rm.z, t);
-      this.tmpPos.set(rm.x, ry + 0.18, rm.z);
+      this.tmpPos.set(rm.x, ry - 0.05, rm.z);
       this.tmpQuat.identity();
-      this.tmpScale.set(rm.width, 1, rm.length);
+      this.tmpScale.set(rm.width, 1.1, rm.length);
       this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
       this.rampsInst.setMatrixAt(i, this.tmpMat);
     }

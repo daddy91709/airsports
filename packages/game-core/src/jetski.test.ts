@@ -70,4 +70,44 @@ describe('JetSkiSportModule', () => {
     expect(done.isGameFinished).toBe(true);
     expect(done.winnerPlayerId).toBeTruthy();
   });
+
+  it('uses an 840m island course with balanced AI bots that a skilled human beats cleanly', async () => {
+    const mod = new JetSkiSportModule();
+    await mod.init({
+      players: [{ playerId: 'p1', name: 'Marco', characterId: 'soda', themeColor: 'sky' }],
+      seed: 505,
+    });
+
+    const init = mod.getSnapshot();
+    expect(init.courseLengthM).toBe(840);
+    expect(init.gates.length).toBeGreaterThanOrEqual(20);
+    expect(init.ramps.length).toBeGreaterThanOrEqual(12);
+
+    for (let i = 0; i < 1500 && !mod.getSnapshot().isGameFinished; i++) {
+      const snap = mod.getSnapshot();
+      const r0 = snap.riders[0]!;
+      const nextGate = snap.gates.find((g) => g.z > r0.z);
+      if (nextGate) {
+        mod.applyInput({
+          type: 'STEER',
+          playerId: 'p1',
+          steer: Math.max(-1, Math.min(1, (r0.x - nextGate.x) * 0.45)),
+          throttle: 1.0,
+        });
+      }
+      if (r0.boostGauge >= 45 && r0.boostTimer <= 0) {
+        mod.applyInput({
+          type: 'ACTION',
+          playerId: 'p1',
+          action: { kind: 'boost', power: 1, source: 'touch', clientTimestampMs: i * 40 },
+        });
+      }
+      mod.step(0.04);
+    }
+
+    const done = mod.getSnapshot();
+    expect(done.isGameFinished).toBe(true);
+    expect(done.winnerPlayerId).toBe('p1');
+    expect(done.riders[0]!.rank).toBe(1);
+  });
 });

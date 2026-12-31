@@ -1234,7 +1234,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
     steps: [
       { badge: 'Step 1 • Carve', title: 'Lean & Carve Buoys!', desc: 'Tilt your phone like handlebars to carve cleanly through red & green buoy gates and build your Turbo Boost gauge!', illustration: JetSkiBuoysSvg },
       { badge: 'Step 2 • Jump', title: 'Flick Up on Wave Crests!', desc: 'Hit floating yellow wave ramps or flick your phone upward on wave crests to pull off aerial Tricks!', illustration: JetSkiJumpSvg },
-      { badge: 'Step 3 • Turbo', title: 'Land Tricks for Wave Boost!', desc: 'Stick your wave-crest landings for an instant Wave Boost and fire Turbo Jet when charged to cross the 420m bay finish arch first!', illustration: JetSkiTurboSvg },
+      { badge: 'Step 3 • Turbo', title: 'Land Tricks for Wave Boost!', desc: 'Stick your wave-crest landings for an instant Wave Boost and fire Turbo Jet when charged to cross the 840m island bay finish arch first!', illustration: JetSkiTurboSvg },
     ],
     touchHint: '👆 Touch Mode: Drag Left/Right to carve buoys • Tap JUMP on waves & BOOST for Turbo Jet!',
   },
