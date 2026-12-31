@@ -1466,17 +1466,28 @@ function render(): void {
     }).join('');
     const colorSwatchesHtml = THEME_META.map(([id, name, hex]) => `<button type="button" class="color-swatch${state.themeColor === id ? ' selected' : ''}" data-theme-color="${id}" style="background:${hex}" title="${name}" aria-label="${name}"></button>`).join('');
 
-    root.innerHTML = `<div class="screen"><div class="topbar"><div class="brand">AIRSPORTS</div><div class="badges"><div class="badge">Party Controller</div>${fsBtnHtml()}</div></div><div class="join-wrap"><div class="card"><h1 class="title">Pair with TV</h1><p class="sub">Pick your food character &amp; color, then connect!</p><div class="row-2"><div class="field"><label for="room-input">Room Code</label><input id="room-input" class="input code" maxlength="4" autocomplete="off" placeholder="ABCD" value="${escapeHtml(state.roomCode)}"/></div><div class="field"><label for="name-input">Player Name</label><input id="name-input" class="input" maxlength="16" placeholder="Auto (P1..4)" value="${escapeHtml(state.playerName)}"/></div></div><div id="rejoin-banner-host">${state.mySeat ? `<div class="rejoin-banner">Welcome back! Seat P${state.mySeat.slot} as ${getCharacterById(state.mySeat.characterId).emoji} ${escapeHtml(state.mySeat.name)}.</div>` : ''}</div><div class="field"><div class="char-carousel"><button id="char-prev-btn" type="button" class="char-nav" aria-label="Previous">◀</button><div class="char-stage"><canvas id="char-preview-canvas"></canvas><span class="char-spin-hint">↻ Drag</span></div><button id="char-next-btn" type="button" class="char-nav" aria-label="Next">▶</button></div><div id="selected-char-label" class="char-name-bar">${escapeHtml(selChar.name)}</div><div class="char-dots">${charDotsHtml}</div></div><div class="field"><label><span>Theme Color</span><span id="selected-color-label" style="color:${selColor.hex}">${escapeHtml(selColor.name)}</span></label><div class="color-row">${colorSwatchesHtml}</div></div><div class="field"><button id="connect-motion-btn" class="btn">Enable Motion &amp; Connect</button></div><div class="field"><button id="connect-touch-btn" class="btn secondary">Connect in Touch-Swipe Mode</button></div>${insecureLan ? '<div class="notice">Motion requires HTTPS over LAN, or use Touch-Swipe Mode.</div>' : ''}${state.errorText ? `<div class="error">${escapeHtml(state.errorText)}</div>` : ''}</div></div></div>`;
+    const ro = platform === 'ios' ? ' readonly' : '';
+    root.innerHTML = `<div class="screen"><div class="topbar"><div class="brand">AIRSPORTS</div><div class="badges"><div class="badge">Party Controller</div>${fsBtnHtml()}</div></div><div class="join-wrap"><div class="card"><h1 class="title">Pair with TV</h1><p class="sub">Pick your food character &amp; color, then connect!</p><div class="row-2"><div class="field"><label for="room-input">Room Code</label><input id="room-input" class="input code" maxlength="4" autocomplete="off" placeholder="ABCD" value="${escapeHtml(state.roomCode)}"${ro}/></div><div class="field"><label for="name-input">Player Name</label><input id="name-input" class="input" maxlength="16" placeholder="Auto (P1..4)" value="${escapeHtml(state.playerName)}"${ro}/></div></div><div id="rejoin-banner-host">${state.mySeat ? `<div class="rejoin-banner">Welcome back! Seat P${state.mySeat.slot} as ${getCharacterById(state.mySeat.characterId).emoji} ${escapeHtml(state.mySeat.name)}.</div>` : ''}</div><div class="field"><div class="char-carousel"><button id="char-prev-btn" type="button" class="char-nav" aria-label="Previous">◀</button><div class="char-stage"><canvas id="char-preview-canvas"></canvas><span class="char-spin-hint">↻ Drag</span></div><button id="char-next-btn" type="button" class="char-nav" aria-label="Next">▶</button></div><div id="selected-char-label" class="char-name-bar">${escapeHtml(selChar.name)}</div><div class="char-dots">${charDotsHtml}</div></div><div class="field"><label><span>Theme Color</span><span id="selected-color-label" style="color:${selColor.hex}">${escapeHtml(selColor.name)}</span></label><div class="color-row">${colorSwatchesHtml}</div></div><div class="field"><button id="connect-motion-btn" class="btn">Enable Motion &amp; Connect</button></div><div class="field"><button id="connect-touch-btn" class="btn secondary">Connect in Touch-Swipe Mode</button></div>${insecureLan ? '<div class="notice">Motion requires HTTPS over LAN, or use Touch-Swipe Mode.</div>' : ''}${state.errorText ? `<div class="error">${escapeHtml(state.errorText)}</div>` : ''}</div></div></div>`;
 
     const roomInput = $('room-input') as HTMLInputElement;
     const nameInput = $('name-input') as HTMLInputElement;
-    roomInput.oninput = () => {
-      const norm = normalizeRoomCode(roomInput.value).slice(0, 4);
-      state.roomCode = norm;
+    const setRoom = (raw: string) => {
+      const norm = normalizeRoomCode(raw).slice(0, 4);
+      roomInput.value = state.roomCode = norm;
       if (norm.length === 4) void fetchRoomInfo(norm);
       else { state.takenCharacters = []; state.mySeat = null; updateJoinPickerDom(); }
     };
-    nameInput.oninput = () => { state.playerName = nameInput.value.trim(); saveUserPreferences({ playerName: state.playerName }); };
+    const setName = (raw: string) => {
+      const v = raw.trim().slice(0, 16);
+      nameInput.value = state.playerName = v;
+      saveUserPreferences({ playerName: v });
+    };
+    roomInput.oninput = () => setRoom(roomInput.value);
+    nameInput.oninput = () => setName(nameInput.value);
+    if (ro) {
+      roomInput.onclick = () => { const v = prompt('Room Code (4 letters)', state.roomCode); if (v !== null) setRoom(v); };
+      nameInput.onclick = () => { const v = prompt('Player Name', state.playerName); if (v !== null) setName(v); };
+    }
     const previewCanvas = $('char-preview-canvas') as HTMLCanvasElement | null;
     if (previewCanvas) charPreview = new CharacterPreview3D(previewCanvas, state.characterId, selColor.hex);
 
@@ -1501,6 +1512,8 @@ function render(): void {
     });
 
     const doConnect = async (preferredMode: InputMode) => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      window.getSelection?.()?.removeAllRanges();
       haptics.unlock(); void wakeLock.enable(); enterFsLock();
       const code = normalizeRoomCode(roomInput.value);
       if (code.length !== 4) { state.errorText = 'Enter a 4-character room code.'; render(); return; }
