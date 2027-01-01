@@ -18,6 +18,7 @@ import {
   stepDrift,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface SkiVisual {
   root: THREE.Group;
@@ -69,8 +70,8 @@ export class JetSkiScene {
     private readonly charCache: CharacterAssetCache,
   ) {
     this.stats = new RenderStats(renderer);
-    this.scene.background = new THREE.Color('#38bdf8');
     this.scene.fog = new THREE.Fog('#7dd3fc', 85, 260);
+    addSky(this.scene, '#1689e0');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);

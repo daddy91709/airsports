@@ -4,13 +4,13 @@ import type { CharacterId } from '@airsports/protocol';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  createFoodBodyGeometry,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
 import { buildTennisEnvironment } from './tennisEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   createPartGeometries,
@@ -18,6 +18,7 @@ import {
   resizeCamera,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface StandNpcSpec {
   characterId: CharacterId;
@@ -45,8 +46,12 @@ const TRAIL_SAMPLES = 16;
  * - Overhead top-down view during `pick_slots` with screen-space projection for the 4 grey boxes.
  * - Classic wide doubles broadcast camera during match play showing all 4 food players & rackets.
  */
+const COURT_FLOOR_Y = 0.02;
+
 export class TennisScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly ballShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildTennisEnvironment>;
 
@@ -104,8 +109,10 @@ export class TennisScene {
     this.npcPoses = STAND_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#38bdf8');
+    this.shadows = new ContactShadows(this.scene);
+    this.ballShadow = this.shadows.reserve(1);
     this.scene.fog = new THREE.Fog('#bae6fd', 26, 70);
+    addSky(this.scene, '#1d8fe0');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -134,15 +141,19 @@ export class TennisScene {
       this.scene,
       STAND_NPCS.map((n) => n.characterId),
       this.foodMat,
-      createFoodBodyGeometry,
+      (id) => charCache.getGeometry(id),
     );
     this.unsubChars = charCache.subscribe((cid, geo) => {
+      this.crowd.setGeometry(cid, geo);
       for (let i = 0; i < 4; i++) {
         if (this.playerCharIds[i] === cid) this.playerMeshes[i]!.geometry = geo;
       }
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { geometries: createPartGeometries(8, 8, 6) });
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, {
+      geometries: createPartGeometries(8, 8, 6),
+      shadows: this.shadows,
+    });
 
     // 4 Blender Tennis Rackets
     const rMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.18 });
@@ -281,6 +292,8 @@ export class TennisScene {
     // Ball & Trail
     this.ballMesh.visible = snap.phase !== 'pick_slots';
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
+    if (this.ballMesh.visible) this.shadows.place(this.ballShadow, snap.ballPos, COURT_FLOOR_Y, 0.42);
+    else this.shadows.hide(this.ballShadow);
     for (let i = TRAIL_SAMPLES - 1; i > 0; i--) {
       this.trailHistory[i]!.copy(this.trailHistory[i - 1]!);
     }

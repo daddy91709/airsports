@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addBox, addCone, addCyl, addSphere, colorize, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface DogfightEnvBuild {
   staticMesh: THREE.Mesh;
@@ -252,12 +253,11 @@ export function buildDogfightEnvironment(): DogfightEnvBuild {
     addSphere(clouds, 3.0 * sc, 1.2, 0.58, 1.0, cx2 + 4.2 * sc, cy2 - 0.4, cz2 - 0.6, '#f1f5f9', 9, 7);
   }
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
   const cloudsGeo = mergeParts(clouds);
 
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const staticMat = createSceneryMaterial({
     roughness: 0.72,
     metalness: 0.05,
   });

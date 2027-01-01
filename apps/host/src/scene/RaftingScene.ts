@@ -14,6 +14,7 @@ import {
   stepDrift,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface BoatVisual {
   root: THREE.Group;
@@ -66,8 +67,8 @@ export class RaftingScene {
     private readonly charCache: CharacterAssetCache,
   ) {
     this.stats = new RenderStats(renderer);
-    this.scene.background = new THREE.Color('#7dd3fc');
     this.scene.fog = new THREE.Fog('#bae6fd', 45, 165);
+    addSky(this.scene, '#3a9ee6');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);

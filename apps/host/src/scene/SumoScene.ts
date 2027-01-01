@@ -6,6 +6,7 @@ import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js'
 import { type SumoEnvBuild, buildSumoEnvironment } from './sumoEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   RenderStats,
   createCrown,
   createPartGeometries,
@@ -14,6 +15,7 @@ import {
   stepDrift,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface SumoVisual {
   charMesh: THREE.Mesh;
@@ -29,6 +31,7 @@ interface SumoVisual {
  */
 export class SumoScene {
   public readonly scene = new THREE.Scene();
+  private readonly shadows: ContactShadows;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: SumoEnvBuild;
   private readonly unsubChars: () => void;
@@ -53,9 +56,10 @@ export class SumoScene {
     container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.shadows = new ContactShadows(this.scene);
     this.stats = new RenderStats(renderer);
-    this.scene.background = new THREE.Color('#ffedd5');
     this.scene.fog = new THREE.Fog('#fed7aa', 26, 65);
+    addSky(this.scene, '#fb923c');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -116,6 +120,7 @@ export class SumoScene {
     this.crownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.6 });
 
     this.parts = new CharacterParts(this.scene, 4, {
+      shadows: this.shadows,
       geometries: createPartGeometries(8, 8, 6),
       limb: { roughness: 0.6 },
       eye: { roughness: 0.16 },
@@ -239,6 +244,8 @@ export class SumoScene {
       );
 
       scalePose(pose, scale, f);
+      const onPlate = Math.hypot(f.x, f.z) < snap.plateRadius && f.y > -0.1;
+      pose.floorY = onPlate ? 0.03 : null;
       fv.charMesh.matrix.compose(pose.bodyPos, pose.bodyQuat, pose.bodyScale);
       this.parts.write(i, pose);
 

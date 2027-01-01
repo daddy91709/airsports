@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, cyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface BaseballEnvBuild {
   staticMesh: THREE.Mesh;
@@ -97,10 +98,10 @@ export function buildBaseballEnvironment(): BaseballEnvBuild {
   parts.push(cyl(0.32, 0.38, 6, 8, '#334155', -4.5, 3, -37.2));
   parts.push(cyl(0.32, 0.38, 6, 8, '#334155', 4.5, 3, -37.2));
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.08 });
+  const staticMat = createSceneryMaterial({ roughness: 0.68, metalness: 0.08 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   const signTex = createStadiumBoardTexture();

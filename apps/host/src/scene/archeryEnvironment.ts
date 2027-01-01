@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { box, cyl, mergeParts, sphere } from './geometryKit.js';
+import { box, cyl, sphere } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface ArcheryEnvBuild {
   staticMesh: THREE.Mesh;
@@ -114,9 +115,8 @@ export function buildArcheryEnvironment(): ArcheryEnvBuild {
     parts.push(cyl(0.06, 0.08, 4.2, 8, '#475569', sx * 0.95, 2.1, -16));
   }
 
-  const staticGeo = mergeParts(parts);
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const staticGeo = mergeScenery(parts);
+  const staticMat = createSceneryMaterial({
     roughness: 0.72,
     metalness: 0.04,
   });

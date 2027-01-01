@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TENNIS_CONSTANTS } from '@airsports/game-core';
 import { box, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface TennisEnvBuild {
   staticMesh: THREE.Mesh;
@@ -65,13 +66,13 @@ export function buildTennisEnvironment(): TennisEnvBuild {
   parts.push(box(20, 1.4, 0.6, '#1e3a8a', 0, 0.7, -(hl + 3.8)));
   emissive.push(box(12, 0.18, 0.1, '#a3e635', 0, 1.45, -(hl + 3.45)));
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
   return {
     staticMesh: new THREE.Mesh(
       staticGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 }),
+      createSceneryMaterial({ roughness: 0.62, metalness: 0.05 }),
     ),
     emissiveMesh: new THREE.Mesh(emissiveGeo, new THREE.MeshBasicMaterial({ vertexColors: true })),
     disposables: [staticGeo, emissiveGeo],

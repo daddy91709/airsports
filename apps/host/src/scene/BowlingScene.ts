@@ -25,13 +25,13 @@ import {
 } from './characters.js';
 import {
   createBallTextureForTheme,
-  createContactShadowTexture,
   createLaneTexture,
   createPinTexture,
 } from './textures.js';
 import { mergeParts } from './geometryKit.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -230,6 +230,9 @@ function createPinsetterTableGeometry(): THREE.BufferGeometry {
  */
 export class BowlingScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly ballShadow: number;
+  private readonly firstPinShadow: number;
   private camera: THREE.PerspectiveCamera;
 
   private alleyBuild!: AlleyStaticBuild;
@@ -239,9 +242,7 @@ export class BowlingScene {
   private ballMesh!: THREE.Mesh;
   private ballTextureCache = new Map<ThemeColorId, THREE.CanvasTexture>();
   private activeBallTheme: ThemeColorId = 'sky';
-  private ballShadow!: THREE.Mesh;
   private pinInstanced!: THREE.InstancedMesh;
-  private pinShadowInstanced!: THREE.InstancedMesh;
   private sweeperInstanced!: THREE.InstancedMesh;
   private pinsetterTableInstanced!: THREE.InstancedMesh;
   private neighborBallsInstanced!: THREE.InstancedMesh;
@@ -297,10 +298,6 @@ export class BowlingScene {
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler();
-  private readonly flatShadowQuat = new THREE.Quaternion().setFromAxisAngle(
-    new THREE.Vector3(1, 0, 0),
-    -Math.PI / 2,
-  );
   private readonly tmpScale = new THREE.Vector3(1, 1, 1);
   private readonly camTargetPos = new THREE.Vector3();
   private readonly camTargetLook = new THREE.Vector3();
@@ -323,6 +320,9 @@ export class BowlingScene {
     this.stats = new RenderStats(this.renderer);
 
     this.scene = new THREE.Scene();
+    this.shadows = new ContactShadows(this.scene);
+    this.ballShadow = this.shadows.reserve(1);
+    this.firstPinShadow = this.shadows.reserve(TOTAL_PINS);
     this.scene.background = new THREE.Color('#111930');
     this.scene.fog = new THREE.Fog('#111930', 26, 56);
 
@@ -378,13 +378,6 @@ export class BowlingScene {
 
   private buildBallPinsAndSweepers(): void {
     const C = BOWLING_CONSTANTS;
-    const shadowTex = createContactShadowTexture();
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTex,
-      transparent: true,
-      depthWrite: false,
-    });
-
     // Pre-generate themed bowling ball textures for all 8 ThemeColorId options
     for (const spec of THEME_COLOR_CATALOG) {
       this.ballTextureCache.set(spec.id, createBallTextureForTheme(spec.id));
@@ -399,12 +392,6 @@ export class BowlingScene {
     this.ballMesh = new THREE.Mesh(ballGeo, ballMat);
     this.scene.add(this.ballMesh);
 
-    // Hero ball contact shadow
-    this.ballShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), shadowMat);
-    this.ballShadow.rotation.x = -Math.PI / 2;
-    this.ballShadow.position.y = 0.004;
-    this.scene.add(this.ballShadow);
-
     // 50 USBC Pins (10 hero + 40 neighbor) via ONE InstancedMesh (1 draw call!)
     const pinGeo = createUsbcPinGeometry();
     const pinMat = new THREE.MeshStandardMaterial({
@@ -416,16 +403,6 @@ export class BowlingScene {
     this.pinInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.pinInstanced.frustumCulled = false;
     this.scene.add(this.pinInstanced);
-
-    // 50 Pin contact shadows via ONE InstancedMesh (1 draw call!)
-    this.pinShadowInstanced = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(0.18, 0.18),
-      shadowMat,
-      TOTAL_PINS,
-    );
-    this.pinShadowInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.pinShadowInstanced.frustumCulled = false;
-    this.scene.add(this.pinShadowInstanced);
 
     // 5 Pinsetter Sweepers (1 hero + 4 neighbor) via ONE InstancedMesh (1 draw call!)
     const sweeperGeo = createPinsetterSweeperGeometry();
@@ -518,6 +495,7 @@ export class BowlingScene {
     );
 
     this.parts = new CharacterParts(this.scene, TOTAL_CHARACTERS, {
+      shadows: this.shadows,
       geometries: createPartGeometries(14, 16, 12),
     });
   }
@@ -823,7 +801,7 @@ export class BowlingScene {
     const b = snapshot.ball;
     if (this.showcaseOverride && this.showcaseOverride.reaction !== 'aiming') {
       this.ballMesh.visible = false;
-      this.ballShadow.visible = false;
+      this.shadows.hide(this.ballShadow);
     } else if (snapshot.phase === 'aiming') {
       const hand = this.heroPose.rightHandWorld;
       // Nudge slightly outward from the hand so the ball never clips the character's arm or body
@@ -838,18 +816,17 @@ export class BowlingScene {
         0,
       );
       this.ballMesh.visible = true;
-      this.ballShadow.visible = true;
-      this.ballShadow.position.set(this.ballMesh.position.x, 0.004, this.ballMesh.position.z);
+      this.shadows.place(this.ballShadow, this.ballMesh.position, 0, 0.34);
     } else {
       this.ballMesh.position.set(b.position.x, b.position.y, b.position.z);
       this.ballMesh.quaternion.set(b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w);
       this.ballMesh.visible = b.position.z > BOWLING_CONSTANTS.PIT_BACK_Z - 0.3;
-      this.ballShadow.visible = !b.inPit && b.position.y < 0.45;
-      this.ballShadow.position.set(
-        b.position.x,
-        b.inGutter ? BOWLING_CONSTANTS.GUTTER_FLOOR_Y + 0.005 : 0.004,
-        b.position.z,
-      );
+      if (b.inPit || b.position.y >= 0.45) {
+        this.shadows.hide(this.ballShadow);
+      } else {
+        const floorY = b.inGutter ? BOWLING_CONSTANTS.GUTTER_FLOOR_Y : 0;
+        this.shadows.place(this.ballShadow, b.position, floorY, 0.34);
+      }
     }
 
     // 5. Update live simulated neighboring lanes & ambient food NPCs
@@ -1091,7 +1068,7 @@ export class BowlingScene {
         this.tmpScale.set(0.001, 0.001, 0.001);
         this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
         this.pinInstanced.setMatrixAt(i, this.tmpMat);
-        this.pinShadowInstanced.setMatrixAt(i, this.tmpMat);
+        this.shadows.hide(this.firstPinShadow + i);
       } else {
         this.tmpPos.set(px, py, pz);
         this.tmpQuat.set(qx, qy, qz, qw);
@@ -1099,11 +1076,8 @@ export class BowlingScene {
         this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
         this.pinInstanced.setMatrixAt(i, this.tmpMat);
 
-        this.tmpPos.set(px, 0.003, pz);
-        const s = isFallenVisual ? 0.001 : 1;
-        this.tmpScale.set(s, s, s);
-        this.tmpMat.compose(this.tmpPos, this.flatShadowQuat, this.tmpScale);
-        this.pinShadowInstanced.setMatrixAt(i, this.tmpMat);
+        if (isFallenVisual) this.shadows.hide(this.firstPinShadow + i);
+        else this.shadows.place(this.firstPinShadow + i, this.tmpPos, 0, 0.2);
       }
     }
 
@@ -1119,7 +1093,7 @@ export class BowlingScene {
           this.tmpScale.set(0.001, 0.001, 0.001);
           this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
           this.pinInstanced.setMatrixAt(slot, this.tmpMat);
-          this.pinShadowInstanced.setMatrixAt(slot, this.tmpMat);
+          this.shadows.hide(this.firstPinShadow + slot);
         } else {
           this.tmpPos.set(np.x, np.y, np.z);
           this.tmpEuler.set(np.tiltX, 0, np.tiltZ);
@@ -1128,16 +1102,14 @@ export class BowlingScene {
           this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
           this.pinInstanced.setMatrixAt(slot, this.tmpMat);
 
-          this.tmpPos.set(np.x, 0.003, np.z);
-          const s = Math.abs(np.tiltX) > 0.35 || np.y > 0.05 ? 0.001 : 1;
-          this.tmpScale.set(s, s, s);
-          this.tmpMat.compose(this.tmpPos, this.flatShadowQuat, this.tmpScale);
-          this.pinShadowInstanced.setMatrixAt(slot, this.tmpMat);
+          const isStanding = Math.abs(np.tiltX) <= 0.35 && np.y <= 0.05;
+          if (isStanding) this.shadows.place(this.firstPinShadow + slot, np, 0, 0.2);
+          else this.shadows.hide(this.firstPinShadow + slot);
         }
       }
     }
     this.pinInstanced.instanceMatrix.needsUpdate = true;
-    this.pinShadowInstanced.instanceMatrix.needsUpdate = true;
+    this.shadows.commit();
 
     // 7. Update ALL 5 sweepers & pinsetter tables (slot 0 = hero lane, slots 1..4 = neighbor lanes)
     this.tmpMat.makeTranslation(ALL_LANE_X[2], heroSweeperY, heroSweeperZ);

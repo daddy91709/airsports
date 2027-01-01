@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RAFTING_COURSE_LENGTH, RAFTING_HALF_WIDTH, raftingRiverCenterX } from '@airsports/game-core';
 import { addBox, addCone, addCyl, colorize, mergeParts } from './geometryKit.js';
+import { addRipples, createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface RaftingEnvBuild {
   staticMesh: THREE.Mesh;
@@ -131,13 +132,13 @@ export function buildRaftingEnvironment(): RaftingEnvBuild {
   rim.rotateY(Math.PI / 2);
   wheelParts.push(colorize(rim, '#78350f'));
   rim.dispose();
-  const waterwheelGeo = mergeParts(wheelParts);
+  const waterwheelGeo = mergeScenery(wheelParts);
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
   const waterGeo = mergeParts(waterGeos);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+  const staticMat = createSceneryMaterial({ roughness: 0.78 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const waterMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -148,6 +149,7 @@ export function buildRaftingEnvironment(): RaftingEnvBuild {
   const staticMesh = new THREE.Mesh(staticGeo, staticMat);
   const emissiveMesh = new THREE.Mesh(emissiveGeo, emissiveMat);
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  addRipples(waterMesh);
   const waterwheelMesh = new THREE.Mesh(waterwheelGeo, staticMat);
   waterwheelMesh.position.set(millX - 3.35, 2.35, millZ);
 

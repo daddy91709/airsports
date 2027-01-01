@@ -17,6 +17,7 @@ import {
 } from './characters.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -29,6 +30,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface RooftopNpcSpec {
   characterId: CharacterId;
@@ -60,8 +62,13 @@ const PARTICLE_COUNT = 90;
  * - Behind-the-player translucent POV camera (matching Chambara) with ZERO locked aiming arc.
  * - 5 rolling metal ball carts (`carrellini`) stocked with orange & golden balls + live pickup animation!
  */
+/** Top of the painted court. */
+const COURT_FLOOR_Y = 0.045;
+
 export class BasketballScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly ballShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildBasketballEnvironment>;
   private hoopMesh: THREE.Mesh;
@@ -122,8 +129,10 @@ export class BasketballScene {
     this.npcPoses = ROOFTOP_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#fb923c');
+    this.shadows = new ContactShadows(this.scene);
+    this.ballShadow = this.shadows.reserve(1);
     this.scene.fog = new THREE.Fog('#c084fc', 26, 66);
+    addSky(this.scene, '#f97316');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -195,7 +204,7 @@ export class BasketballScene {
     this.heroDepthMesh.visible = false;
     this.heroBodyMesh = new THREE.Mesh(charCache.getGeometry('pizza'), this.heroBodyMat);
     this.scene.add(this.heroDepthMesh, this.heroBodyMesh);
-    this.heroParts = new CharacterParts(this.scene, 1);
+    this.heroParts = new CharacterParts(this.scene, 1, { shadows: this.shadows });
 
     this.heroCrownMesh = createCrown(this.scene);
 
@@ -215,6 +224,7 @@ export class BasketballScene {
     });
 
     this.npcParts = new CharacterParts(this.scene, NPC_COUNT, {
+      shadows: this.shadows,
       geometries: createPartGeometries(6, 7, 6, this.heroParts.eyes.geometry),
     });
 
@@ -444,6 +454,11 @@ export class BasketballScene {
       this.ballMesh.visible = true;
       this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
       this.ballMesh.rotation.x = snap.ballRotX;
+    }
+    if (this.ballMesh.visible) {
+      this.shadows.place(this.ballShadow, this.ballMesh.position, COURT_FLOOR_Y, 0.5);
+    } else {
+      this.shadows.hide(this.ballShadow);
     }
 
     // 3D Golden Crown on #1 leader (hidden while shooter is translucent!)

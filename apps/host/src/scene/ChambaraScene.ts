@@ -15,6 +15,7 @@ import {
 } from './characters.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   createCrown,
@@ -25,6 +26,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 const NPC_COUNT = CHAMBARA_SPECTATOR_SPOTS.length; // 22 spectators across 4 stands & 2 piers
 const PARTICLE_COUNT = 96;
@@ -79,6 +81,7 @@ function createSwordTrailMesh(): {
  */
 export class ChambaraScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;
@@ -159,8 +162,9 @@ export class ChambaraScene {
     this.swordStates = [makeSwordState(), makeSwordState()];
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#fb923c');
+    this.shadows = new ContactShadows(this.scene);
     this.scene.fog = new THREE.Fog('#fdba74', 20, 56);
+    addSky(this.scene, '#e8590c');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -221,7 +225,7 @@ export class ChambaraScene {
       this.fighterDepthMeshes[i].renderOrder = 4;
       this.fighterDepthMeshes[i].visible = false;
       this.scene.add(this.fighterDepthMeshes[i], this.fighterMeshes[i]);
-      return new CharacterParts(this.scene, 1, { geometries });
+      return new CharacterParts(this.scene, 1, { geometries, shadows: this.shadows });
     };
     this.fighterParts = [addParts(0), addParts(1)];
 
@@ -273,6 +277,7 @@ export class ChambaraScene {
     });
 
     this.npcParts = new CharacterParts(this.scene, NPC_COUNT, {
+      shadows: this.shadows,
       geometries: createPartGeometries(6, 7, 6, geometries.eye),
     });
 

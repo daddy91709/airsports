@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, cyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface BoxingEnvBuild {
   staticMesh: THREE.Mesh;
@@ -84,10 +85,10 @@ export function buildBoxingEnvironment(): BoxingEnvBuild {
   emissive.push(box(12.2, 0.12, 0.12, '#ec4899', 0, 0.15, -4.4));
   emissive.push(box(12.2, 0.12, 0.12, '#38bdf8', 0, 0.15, 4.4));
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.14 });
+  const staticMat = createSceneryMaterial({ roughness: 0.56, metalness: 0.14 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   const signTex = createArenaBannerTexture();

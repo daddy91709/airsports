@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { JETSKI_COURSE_LENGTH, JETSKI_HALF_WIDTH } from '@airsports/game-core';
 import { addBox, addCone, addCyl, addSphere, colorize, mergeParts } from './geometryKit.js';
+import { addRipples, createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface JetSkiEnvBuild {
   staticMesh: THREE.Mesh;
@@ -306,10 +307,10 @@ export function buildJetSkiEnvironment(): JetSkiEnvBuild {
   waterGeo.rotateX(-Math.PI / 2);
   waterGeo.translate(0, 0, JETSKI_COURSE_LENGTH * 0.5 + 40);
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
+  const staticMat = createSceneryMaterial({ roughness: 0.68 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const waterMat = new THREE.MeshStandardMaterial({
     color: '#0284c7',
@@ -320,10 +321,13 @@ export function buildJetSkiEnvironment(): JetSkiEnvBuild {
     flatShading: true,
   });
 
+  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  addRipples(waterMesh);
+
   return {
     staticMesh: new THREE.Mesh(staticGeo, staticMat),
     emissiveMesh: new THREE.Mesh(emissiveGeo, emissiveMat),
-    waterMesh: new THREE.Mesh(waterGeo, waterMat),
+    waterMesh,
     disposables: [staticGeo, emissiveGeo, waterGeo, staticMat, emissiveMat, waterMat],
   };
 }

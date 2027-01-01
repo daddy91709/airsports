@@ -10,6 +10,7 @@ import {
 import { buildCurlingEnvironment } from './curlingEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -20,6 +21,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface RinkNpcSpec {
   characterId: CharacterId;
@@ -50,6 +52,8 @@ const PARTICLE_COUNT = 72;
  */
 export class CurlingScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly firstPropShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildCurlingEnvironment>;
 
@@ -111,8 +115,10 @@ export class CurlingScene {
     this.npcPoses = RINK_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#bae6fd');
+    this.shadows = new ContactShadows(this.scene);
+    this.firstPropShadow = this.shadows.reserve(MAX_STONES + 1);
     this.scene.fog = new THREE.Fog('#e0f2fe', 26, 62);
+    addSky(this.scene, '#5fb4ec');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -193,7 +199,7 @@ export class CurlingScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { shadows: this.shadows });
 
     // 6. Frosty ice-sweep sparkles!
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -271,8 +277,10 @@ export class CurlingScene {
       this.stoneMeshes.setMatrixAt(count, this.tmpMat);
       this.tmpColor.set(getThemeColorById(st.themeColor).hex);
       this.stoneMeshes.setColorAt(count, this.tmpColor);
+      this.shadows.place(this.firstPropShadow + count, this.tmpPos, 0, 0.68);
       count++;
     }
+    for (let i = count; i < MAX_STONES; i++) this.shadows.hide(this.firstPropShadow + i);
     this.stoneMeshes.count = count;
     this.stoneMeshes.instanceMatrix.needsUpdate = true;
     if (this.stoneMeshes.instanceColor) this.stoneMeshes.instanceColor.needsUpdate = true;
@@ -282,6 +290,9 @@ export class CurlingScene {
     if (this.previewStone.visible && active) {
       this.previewStone.position.set(0, 0.01, CURLING_CONSTANTS.HACK_Z);
       this.previewStoneMat.color.set(getThemeColorById(active.themeColor).hex);
+      this.shadows.place(this.firstPropShadow + MAX_STONES, this.previewStone.position, 0, 0.68);
+    } else {
+      this.shadows.hide(this.firstPropShadow + MAX_STONES);
     }
 
     if (snap.phase !== this.prevPhase) {

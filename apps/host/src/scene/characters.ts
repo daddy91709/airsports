@@ -929,6 +929,8 @@ export interface CharacterFrameOutput {
   extremities: Array<{ pos: THREE.Vector3; scale: THREE.Vector3 }>;
   /** Exact world position of the right hand (used to hold the bowling ball during aiming). */
   rightHandWorld: THREE.Vector3;
+  /** Height of the ground under the feet, or null when the character casts no shadow on it. */
+  floorY: number | null;
 }
 
 export interface CharacterAnimParams {
@@ -980,6 +982,7 @@ function allocOutput(): CharacterFrameOutput {
     segments,
     extremities,
     rightHandWorld: new THREE.Vector3(),
+    floorY: 0,
   };
 }
 
@@ -1898,6 +1901,7 @@ export class CharacterPoseSolver {
     out.extremities[3]!.scale.set(0.048, 0.036, 0.068);
 
     out.rightHandWorld.copy(this.rHand);
+    out.floorY = seated ? null : p.rootY;
   }
 }
 

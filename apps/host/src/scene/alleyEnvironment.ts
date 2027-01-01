@@ -4,6 +4,7 @@ import type { CharacterId } from '@airsports/protocol';
 import type { CharacterReaction } from './characters.js';
 import { createAlleySignageAtlasTexture } from './textures.js';
 import { box, colored, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export const LANE_PITCH_X = 2.15;
 export const ALL_LANE_X = [-LANE_PITCH_X * 2, -LANE_PITCH_X, 0, LANE_PITCH_X, LANE_PITCH_X * 2] as const;
@@ -274,10 +275,9 @@ export function buildAlleyEnvironment(laneTexture: THREE.CanvasTexture): AlleySt
     staticParts.push(colored(new THREE.CylinderGeometry(0.042, 0.032, 0.14, 7), '#38bdf8', tx + 0.11, 0.82, tz - 0.06));
   }
 
-  const staticGeo = mergeParts(staticParts);
+  const staticGeo = mergeScenery(staticParts);
 
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const staticMat = createSceneryMaterial({
     roughness: 0.62,
     metalness: 0.14,
   });

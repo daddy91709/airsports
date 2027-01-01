@@ -13,6 +13,7 @@ import {
 } from './characters.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   createCrown,
@@ -55,6 +56,7 @@ const PARTICLE_COUNT = 84;
  */
 export class BoxingScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;
@@ -127,6 +129,7 @@ export class BoxingScene {
     this.npcPoses = CROWD_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
+    this.shadows = new ContactShadows(this.scene);
     this.scene.background = new THREE.Color('#090d1f');
     this.scene.fog = new THREE.Fog('#0f172a', 16, 44);
 
@@ -185,7 +188,7 @@ export class BoxingScene {
 
     const addParts = (i: 0 | 1): CharacterParts => {
       this.scene.add(this.fighterDepthMeshes[i], this.fighterMeshes[i]);
-      return new CharacterParts(this.scene, 1, { geometries });
+      return new CharacterParts(this.scene, 1, { geometries, shadows: this.shadows });
     };
     this.fighterParts = [addParts(0), addParts(1)];
 
@@ -248,7 +251,7 @@ export class BoxingScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.npcParts = new CharacterParts(this.scene, CROWD_NPCS.length, { geometries });
+    this.npcParts = new CharacterParts(this.scene, CROWD_NPCS.length, { geometries, shadows: this.shadows });
 
     // 4. Punch impact spark burst
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);

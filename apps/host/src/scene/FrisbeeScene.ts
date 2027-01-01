@@ -10,6 +10,7 @@ import {
 import { buildFrisbeeEnvironment } from './frisbeeEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -20,6 +21,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface BeachNpcSpec {
   characterId: CharacterId;
@@ -54,8 +56,13 @@ const PARTICLE_COUNT = 80;
  * Reuses Blender `palm_tree.glb` + new `frisbee_disc.glb`, concentric floating target sandbar,
  * cheering food beachgoers, and < 26 draw calls!
  */
+const SHORE_Z = -7;
+const OCEAN_Y = -0.22;
+
 export class FrisbeeScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly discShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildFrisbeeEnvironment>;
   private palmInstanced: THREE.InstancedMesh;
@@ -104,8 +111,10 @@ export class FrisbeeScene {
     this.npcPoses = BEACH_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#38bdf8');
+    this.shadows = new ContactShadows(this.scene);
+    this.discShadow = this.shadows.reserve(1);
     this.scene.fog = new THREE.Fog('#7dd3fc', 32, 85);
+    addSky(this.scene, '#1689e0');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -199,7 +208,7 @@ export class FrisbeeScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { shadows: this.shadows });
 
     // 7. Confetti / Splash particles
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -302,6 +311,8 @@ export class FrisbeeScene {
       this.discMesh.position.set(snap.discPos.x, snap.discPos.y, snap.discPos.z);
       this.discMesh.rotation.set(0.06, snap.discRotY, -snap.discBankZ);
     }
+    const { position: disc } = this.discMesh;
+    this.shadows.place(this.discShadow, disc, disc.z < SHORE_Z ? OCEAN_Y : 0, 0.6);
 
     // 3D Golden Crown
     const showCrown = Boolean(this.leaderPlayerId && active?.playerId === this.leaderPlayerId);

@@ -10,6 +10,7 @@ import {
 } from './characters.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -20,6 +21,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface StadiumNpcSpec {
   characterId: CharacterId;
@@ -51,6 +53,8 @@ const PARTICLE_COUNT = 100;
  */
 export class BaseballScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly ballShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildBaseballEnvironment>;
   private batMesh: THREE.Mesh;
@@ -95,8 +99,10 @@ export class BaseballScene {
     this.npcPoses = STADIUM_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0f172a');
+    this.shadows = new ContactShadows(this.scene);
+    this.ballShadow = this.shadows.reserve(1);
     this.scene.fog = new THREE.Fog('#1e1b4b', 38, 92);
+    addSky(this.scene, '#060b1d');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -156,7 +162,7 @@ export class BaseballScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { shadows: this.shadows });
 
     // 5. Home Run stadium fireworks!
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -232,6 +238,7 @@ export class BaseballScene {
       this.ballMat.emissiveIntensity = 0;
     }
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
+    this.shadows.place(this.ballShadow, this.ballMesh.position, 0.05, 0.42);
 
     // Timing ring pulses & turns bright emerald right inside the tightened Home Run sweet spot!
     this.timingRing.visible = snap.phase === 'pitching' || snap.phase === 'windup';

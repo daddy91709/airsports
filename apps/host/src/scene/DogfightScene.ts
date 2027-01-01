@@ -8,6 +8,7 @@ import {
   stepDrift,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 const BALLOON_COLORS = ['#f43f5e', '#facc15', '#34d399'];
 
@@ -129,8 +130,8 @@ export class DogfightScene {
     private readonly charCache: CharacterAssetCache,
   ) {
     this.stats = new RenderStats(renderer);
-    this.scene.background = new THREE.Color('#38bdf8');
     this.scene.fog = new THREE.Fog('#7dd3fc', 95, 230);
+    addSky(this.scene, '#1a86dd');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);

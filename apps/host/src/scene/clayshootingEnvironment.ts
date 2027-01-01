@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CLAYSHOOTING_CONSTANTS } from '@airsports/game-core';
 import { addBox, addCyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface ClayShootingEnvBuild {
   staticMesh: THREE.Mesh;
@@ -88,10 +89,10 @@ export function buildClayShootingEnvironment(): ClayShootingEnvBuild {
     addBox(glow, 1.15, 0.52, 0.06, fx + (fx < 0 ? 0.58 : -0.58), 3.9, -18.5, '#f97316');
   }
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
+  const staticMat = createSceneryMaterial({ roughness: 0.78, metalness: 0.04 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   const staticMesh = new THREE.Mesh(staticGeo, staticMat);

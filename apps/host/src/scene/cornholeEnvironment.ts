@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addBox, addCone, addCyl, addSphere, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface CornholeEnvBuild {
   staticMesh: THREE.Mesh;
@@ -89,11 +90,10 @@ export function buildCornholeEnvironment(): CornholeEnvBuild {
   addBox(glow, 1.1, 1.2, 0.1, -8.2, 2.3, -17.85, '#fde047');
   addBox(glow, 1.1, 1.2, 0.1, -4.8, 2.3, -17.85, '#fde047');
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
 
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const staticMat = createSceneryMaterial({
     roughness: 0.78,
     metalness: 0.04,
   });

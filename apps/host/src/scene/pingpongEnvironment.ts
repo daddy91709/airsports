@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PINGPONG_CONSTANTS } from '@airsports/game-core';
 import { box, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface PingPongEnvBuild {
   staticMesh: THREE.Mesh;
@@ -69,13 +70,13 @@ export function buildPingPongEnvironment(): PingPongEnvBuild {
     emissive.push(box(0.74, 0.55, 0.06, side < 0 ? '#38bdf8' : '#fb7185', side * 4.8, 1.45, -4.7));
   }
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
   return {
     staticMesh: new THREE.Mesh(
       staticGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }),
+      createSceneryMaterial({ roughness: 0.55, metalness: 0.1 }),
     ),
     emissiveMesh: new THREE.Mesh(emissiveGeo, new THREE.MeshBasicMaterial({ vertexColors: true })),
     disposables: [staticGeo, emissiveGeo],

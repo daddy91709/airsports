@@ -6,6 +6,7 @@ import { CharacterPoseSolver, type CharacterFrameOutput } from './characters.js'
 import { buildShuffleboardEnvironment } from './shuffleboardEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -15,6 +16,7 @@ import {
   resizeCamera,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface DeckNpcSpec {
   characterId: CharacterId;
@@ -44,6 +46,8 @@ const MAX_PUCKS = 12;
  */
 export class ShuffleboardScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly firstPropShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildShuffleboardEnvironment>;
 
@@ -93,8 +97,10 @@ export class ShuffleboardScene {
     this.npcPoses = DECK_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#f97316');
+    this.shadows = new ContactShadows(this.scene);
+    this.firstPropShadow = this.shadows.reserve(MAX_PUCKS + 1);
     this.scene.fog = new THREE.Fog('#fdba74', 24, 64);
+    addSky(this.scene, '#d9480f');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -159,7 +165,7 @@ export class ShuffleboardScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS);
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { shadows: this.shadows });
   }
 
   public setLeaderPlayerId(id: string | null): void {
@@ -203,8 +209,10 @@ export class ShuffleboardScene {
       this.puckMeshes.setMatrixAt(count, this.tmpMat);
       this.tmpColor.set(getThemeColorById(pk.themeColor).hex);
       this.puckMeshes.setColorAt(count, this.tmpColor);
+      this.shadows.place(this.firstPropShadow + count, this.tmpPos, SHUFFLEBOARD_CONSTANTS.TABLE_Y, 0.42);
       count++;
     }
+    for (let i = count; i < MAX_PUCKS; i++) this.shadows.hide(this.firstPropShadow + i);
     this.puckMeshes.count = count;
     this.puckMeshes.instanceMatrix.needsUpdate = true;
     if (this.puckMeshes.instanceColor) this.puckMeshes.instanceColor.needsUpdate = true;
@@ -213,6 +221,14 @@ export class ShuffleboardScene {
     if (this.previewPuck.visible && active) {
       this.previewPuck.position.set(0, SHUFFLEBOARD_CONSTANTS.TABLE_Y + 0.01, SHUFFLEBOARD_CONSTANTS.LAUNCH_Z);
       this.previewMat.color.set(getThemeColorById(active.themeColor).hex);
+      this.shadows.place(
+        this.firstPropShadow + MAX_PUCKS,
+        this.previewPuck.position,
+        SHUFFLEBOARD_CONSTANTS.TABLE_Y,
+        0.42,
+      );
+    } else {
+      this.shadows.hide(this.firstPropShadow + MAX_PUCKS);
     }
 
     const lungeZ =

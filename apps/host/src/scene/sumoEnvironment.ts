@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addBox, addCyl, colorize, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface SumoEnvBuild {
   staticMesh: THREE.Mesh;
@@ -119,18 +120,17 @@ export function buildSumoEnvironment(): SumoEnvBuild {
     line.dispose();
   }
 
-  const plateGeo = mergeParts(plateParts);
+  const plateGeo = mergeScenery(plateParts);
 
   const dangerGeo = new THREE.TorusGeometry(1.02, 0.032, 8, 36);
   dangerGeo.rotateX(Math.PI / 2);
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
+  const staticMat = createSceneryMaterial({ roughness: 0.65 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const plateMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const plateMat = createSceneryMaterial({
     roughness: 0.42,
     metalness: 0.08,
   });

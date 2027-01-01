@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addBox, addCyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface ChefFlipEnvBuild {
   staticMesh: THREE.Mesh;
@@ -70,11 +71,10 @@ export function buildChefFlipEnvironment(): ChefFlipEnvBuild {
     addBox(solid, 3.8, 1.1, 1.2, sx, 0.55, -3.7, '#78350f');
   }
 
-  const staticGeo = mergeParts(solid);
+  const staticGeo = mergeScenery(solid);
   const emissiveGeo = mergeParts(glow);
 
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const staticMat = createSceneryMaterial({
     roughness: 0.48,
     metalness: 0.16,
   });

@@ -10,6 +10,7 @@ import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js'
 import { type CornholeEnvBuild, buildCornholeEnvironment } from './cornholeEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   createCrown,
@@ -19,6 +20,7 @@ import {
   stepDrift,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 const SPECTATORS: Array<{ x: number; z: number; yaw: number; cid: CharacterId }> = [
   { x: -3.8, z: -4.2, yaw: 1.2, cid: 'burger' },
@@ -29,8 +31,18 @@ const SPECTATORS: Array<{ x: number; z: number; yaw: number; cid: CharacterId }>
   { x: 2.0, z: -11.4, yaw: -0.25, cid: 'tomato' },
 ];
 
+const MAX_BAGS = 24;
+
+function floorUnderBag({ x, z }: { x: number; z: number }): number {
+  const { centerX, centerZ, width, length } = CORNHOLE_BOARD;
+  const overBoard = Math.abs(x - centerX) <= width / 2 && Math.abs(z - centerZ) <= length / 2;
+  return overBoard ? getCornholeBoardSurfaceY(z) : 0;
+}
+
 export class CornholeScene {
   public readonly scene = new THREE.Scene();
+  private readonly shadows: ContactShadows;
+  private readonly firstPropShadow: number;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: CornholeEnvBuild;
   private readonly unsubChars: () => void;
@@ -79,9 +91,11 @@ export class CornholeScene {
     container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.shadows = new ContactShadows(this.scene);
+    this.firstPropShadow = this.shadows.reserve(MAX_BAGS);
     this.stats = new RenderStats(renderer);
-    this.scene.background = new THREE.Color('#162447');
     this.scene.fog = new THREE.Fog('#162447', 18, 42);
+    addSky(this.scene, '#070d22');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -175,6 +189,7 @@ export class CornholeScene {
 
     const totalChars = 1 + SPECTATORS.length;
     this.parts = new CharacterParts(this.scene, totalChars, {
+      shadows: this.shadows,
       geometries: createPartGeometries(8, 8, 6),
       limb: { roughness: 0.6 },
       eye: { roughness: 0.16 },
@@ -295,7 +310,7 @@ export class CornholeScene {
     this.parts.commit();
 
     // Update beanbags
-    const count = Math.min(24, snap.bags.length);
+    const count = Math.min(MAX_BAGS, snap.bags.length);
     this.bagsInstanced.count = count;
     for (let i = 0; i < count; i++) {
       const b = snap.bags[i]!;
@@ -307,7 +322,9 @@ export class CornholeScene {
       this.bagsInstanced.setMatrixAt(i, this.tmpMat);
       this.tmpColor.set(getThemeColorById(b.themeColor).hex);
       this.bagsInstanced.setColorAt(i, this.tmpColor);
+      this.shadows.place(this.firstPropShadow + i, b, floorUnderBag(b), 0.42);
     }
+    for (let i = count; i < MAX_BAGS; i++) this.shadows.hide(this.firstPropShadow + i);
     this.bagsInstanced.instanceMatrix.needsUpdate = true;
     if (this.bagsInstanced.instanceColor) this.bagsInstanced.instanceColor.needsUpdate = true;
 

@@ -6,6 +6,7 @@ import { type CharacterFrameOutput, CharacterPoseSolver } from './characters.js'
 import { type ChefFlipEnvBuild, buildChefFlipEnvironment } from './chefflipEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   RenderStats,
   createCrown,
   createPartGeometries,
@@ -30,6 +31,7 @@ const PAN_Z = 0.88;
 
 export class ChefFlipScene {
   public readonly scene = new THREE.Scene();
+  private readonly shadows: ContactShadows;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly envBuild: ChefFlipEnvBuild;
   private readonly unsubChars: () => void;
@@ -55,6 +57,7 @@ export class ChefFlipScene {
     container: HTMLElement,
     private readonly charCache: CharacterAssetCache,
   ) {
+    this.shadows = new ContactShadows(this.scene);
     this.stats = new RenderStats(renderer);
     this.scene.background = new THREE.Color('#fff7ed');
     this.scene.fog = new THREE.Fog('#fff7ed', 14, 34);
@@ -110,6 +113,7 @@ export class ChefFlipScene {
     this.crownMesh = createCrown(this.scene, { roughness: 0.22, metalness: 0.6 });
 
     this.parts = new CharacterParts(this.scene, 4, {
+      shadows: this.shadows,
       geometries: createPartGeometries(8, 8, 6),
       limb: { roughness: 0.6 },
       eye: { roughness: 0.16 },

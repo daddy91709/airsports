@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, colored, cyl, mergeParts } from './geometryKit.js';
+import { addRipples, createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface FrisbeeEnvBuild {
   staticMesh: THREE.Mesh;
@@ -51,10 +52,10 @@ export function buildFrisbeeEnvironment(): FrisbeeEnvBuild {
   // Big warm sunset sun over the tropical ocean horizon
   emissive.push(colored(new THREE.SphereGeometry(4.8, 20, 14), '#fde047', 0, 5.2, -48));
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.04 });
+  const staticMat = createSceneryMaterial({ roughness: 0.68, metalness: 0.04 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   const oceanGeo = new THREE.PlaneGeometry(140, 140);
@@ -66,6 +67,7 @@ export function buildFrisbeeEnvironment(): FrisbeeEnvBuild {
   });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = -0.22;
+  addRipples(oceanMesh);
 
   return {
     staticMesh: new THREE.Mesh(staticGeo, staticMat),

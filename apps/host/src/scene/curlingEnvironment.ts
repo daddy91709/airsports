@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CURLING_CONSTANTS } from '@airsports/game-core';
 import { box, colored, cyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface CurlingEnvBuild {
   staticMesh: THREE.Mesh;
@@ -77,10 +78,10 @@ export function buildCurlingEnvironment(): CurlingEnvBuild {
     parts.push(colored(new THREE.ConeGeometry(0.62, 1.3, 7), '#e2e8f0', tx, 3.25, tz));
   }
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.06 });
+  const staticMat = createSceneryMaterial({ roughness: 0.62, metalness: 0.06 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   const iceGeo = new THREE.PlaneGeometry(5.1, 22.5);

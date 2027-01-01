@@ -17,6 +17,7 @@ import {
 import { buildDartsPubEnvironment } from './dartsEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -133,6 +134,7 @@ interface BurstParticle {
  */
 export class DartsScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
   private camera: THREE.PerspectiveCamera;
   private foodMat: THREE.MeshStandardMaterial;
   private heroBodyMesh: THREE.Mesh;
@@ -191,6 +193,7 @@ export class DartsScene {
     this.npcPoses = PUB_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
+    this.shadows = new ContactShadows(this.scene);
     this.scene.background = new THREE.Color('#23130c');
     this.scene.fog = new THREE.Fog('#23130c', 6.5, 16);
 
@@ -336,7 +339,7 @@ export class DartsScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_PUB_CHARS);
+    this.parts = new CharacterParts(this.scene, TOTAL_PUB_CHARS, { shadows: this.shadows });
 
     // 6. Confetti particles
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);

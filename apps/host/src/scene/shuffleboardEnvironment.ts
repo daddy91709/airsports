@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHUFFLEBOARD_CONSTANTS } from '@airsports/game-core';
 import { box, colored, cyl, mergeParts } from './geometryKit.js';
+import { addRipples, createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface ShuffleEnvBuild {
   staticMesh: THREE.Mesh;
@@ -65,7 +66,7 @@ export function buildShuffleboardEnvironment(): ShuffleEnvBuild {
   // Setting sunset sun over the ocean
   emissive.push(colored(new THREE.SphereGeometry(4.5, 18, 12), '#fb923c', 0, 4.2, -44));
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
   const oceanGeo = new THREE.PlaneGeometry(140, 140);
@@ -73,11 +74,12 @@ export function buildShuffleboardEnvironment(): ShuffleEnvBuild {
   const oceanMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.2, metalness: 0.3 });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = -2.2;
+  addRipples(oceanMesh);
 
   return {
     staticMesh: new THREE.Mesh(
       staticGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.1 }),
+      createSceneryMaterial({ roughness: 0.48, metalness: 0.1 }),
     ),
     emissiveMesh: new THREE.Mesh(emissiveGeo, new THREE.MeshBasicMaterial({ vertexColors: true })),
     oceanMesh,

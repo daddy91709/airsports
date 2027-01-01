@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BASKETBALL_CONSTANTS, BASKETBALL_SPOTS } from '@airsports/game-core';
 import { box, colored, cyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface BasketballRackLayout {
   spotIndex: number;
@@ -268,10 +269,10 @@ export function buildBasketballEnvironment(): BasketballEnvBuild {
   // Big glowing setting sun sphere on the horizon!
   emissive.push(colored(new THREE.SphereGeometry(4.2, 20, 14), '#fbbf24', 0, 3.8, -36));
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
-  const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.08 });
+  const staticMat = createSceneryMaterial({ roughness: 0.68, metalness: 0.08 });
   const emissiveMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   const staticMesh = new THREE.Mesh(staticGeo, staticMat);

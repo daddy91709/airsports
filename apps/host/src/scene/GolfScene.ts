@@ -15,6 +15,7 @@ import { buildGolfIslandEnvironment } from './golfEnvironment.js';
 import { colored, mergeParts } from './geometryKit.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -25,6 +26,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky, createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 interface IslandNpcSpec {
   characterId: CharacterId;
@@ -43,8 +45,8 @@ const ISLAND_NPCS: readonly IslandNpcSpec[] = [
   { characterId: 'gyoza', x: -3.55, y: 0.08, z: 0.45, yaw: 1.5, idle: 'seated_idle', cheer: 'seated_cheer', seed: 2.2 },
   { characterId: 'onigiri', x: -3.55, y: 0.08, z: 1.15, yaw: 1.55, idle: 'seated_idle', cheer: 'seated_cheer', seed: 3.1 },
   { characterId: 'hotdog', x: -3.2, y: 0.16, z: -2.9, yaw: 0.4, idle: 'standing_cheer', cheer: 'standing_cheer', seed: 3.9 },
-  { characterId: 'carrot', x: -2.45, y: 0.0, z: -1.35, yaw: 0.75, idle: 'standing_cheer', cheer: 'standing_cheer', seed: 4.7 },
-  { characterId: 'broccoli', x: 2.45, y: 0.0, z: -1.35, yaw: -0.75, idle: 'standing_cheer', cheer: 'standing_cheer', seed: 5.4 },
+  { characterId: 'carrot', x: -2.9, y: 0.0, z: -1.35, yaw: 0.75, idle: 'standing_cheer', cheer: 'standing_cheer', seed: 4.7 },
+  { characterId: 'broccoli', x: 3.2, y: 0.0, z: -2.0, yaw: -0.75, idle: 'standing_cheer', cheer: 'standing_cheer', seed: 5.4 },
 ];
 
 const TOTAL_GOLF_CHARS = 1 + ISLAND_NPCS.length; // 8 total
@@ -52,11 +54,13 @@ const PARTICLE_COUNT = 100;
 
 /**
  * Stylized 3D Mini Golf Scene set on "Sunny Snack Island".
- * Renders all 5 holes dynamically (including Hole 3's spinning windmill & Hole 5's sliding gate)
+ * Renders every hole dynamically (including spinning windmills and sliding gates)
  * inside a lush tropical resort using the shared WebGLRenderer & CharacterAssetCache (< 30 DC).
  */
 export class GolfScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly ballShadow: number;
   private camera: THREE.PerspectiveCamera;
   private foodMat: THREE.MeshStandardMaterial;
   private heroBodyMesh: THREE.Mesh;
@@ -76,7 +80,7 @@ export class GolfScene {
   private holeStaticMesh: THREE.Mesh;
   private holeWaterMesh: THREE.Mesh | null = null;
   private movingObsMeshes: THREE.Mesh[] = [];
-  private builtHoleNumber = -1;
+  private builtHole: GolfHoleDefinition | null = null;
 
   private ballMesh: THREE.Mesh;
   private flagGroup: THREE.Group;
@@ -117,8 +121,10 @@ export class GolfScene {
     this.npcPoses = ISLAND_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#38bdf8');
+    this.shadows = new ContactShadows(this.scene);
+    this.ballShadow = this.shadows.reserve(1);
     this.scene.fog = new THREE.Fog('#7dd3fc', 24, 62);
+    addSky(this.scene, '#1689e0');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -143,14 +149,14 @@ export class GolfScene {
       this.islandBuild.sailboatGroup,
     );
 
-    // 2. Dynamic Hole Geometry placeholder (rebuilt only when holeNumber changes)
+    // 2. Dynamic Hole Geometry placeholder (rebuilt only when the hole changes)
     this.holeStaticMesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.04 }),
+      createSceneryMaterial({ roughness: 0.58, metalness: 0.04 }),
     );
     this.scene.add(this.holeStaticMesh);
 
-    // 3. Windmill prop for Hole 3 (swapped with Blender windmill_prop.glb)
+    // 3. Windmill prop (swapped with Blender windmill_prop.glb)
     const wmFallback = new THREE.BoxGeometry(0.9, 1.4, 0.8);
     this.windmillMesh = new THREE.Mesh(
       wmFallback,
@@ -221,7 +227,7 @@ export class GolfScene {
       this.crowd.setGeometry(cid, geo);
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_GOLF_CHARS);
+    this.parts = new CharacterParts(this.scene, TOTAL_GOLF_CHARS, { shadows: this.shadows });
 
     // 8. Celebration confetti
     this.particlePositions = new Float32Array(PARTICLE_COUNT * 3);
@@ -300,7 +306,7 @@ export class GolfScene {
   }
 
   private rebuildHoleVisuals(hole: GolfHoleDefinition): void {
-    this.builtHoleNumber = hole.number;
+    this.builtHole = hole;
     const parts: THREE.BufferGeometry[] = [];
 
     // Fairway turf slabs (vibrant emerald with crisp border trim)
@@ -339,7 +345,7 @@ export class GolfScene {
     parts.push(colored(new THREE.CylinderGeometry(0.14, 0.14, 0.02, 16), '#fef3c7', hole.teePos.x, hole.teePos.y + 0.01, hole.teePos.z));
     parts.push(colored(new THREE.CylinderGeometry(GOLF_CONSTANTS.CUP_RADIUS, GOLF_CONSTANTS.CUP_RADIUS, 0.025, 20), '#0f172a', hole.cupPos.x, hole.cupPos.y + 0.008, hole.cupPos.z));
 
-    const merged = mergeParts(parts);
+    const merged = mergeScenery(parts);
     this.holeStaticMesh.geometry.dispose();
     this.holeStaticMesh.geometry = merged;
 
@@ -361,8 +367,8 @@ export class GolfScene {
       this.scene.add(this.holeWaterMesh);
     }
 
-    // Windmill prop placement (Hole 3)
-    if (hole.hasWindmill && hole.windmillPos) {
+    // Windmill prop placement
+    if (hole.windmillPos) {
       this.windmillMesh.visible = true;
       this.windmillMesh.position.set(hole.windmillPos.x, 0, hole.windmillPos.z);
     } else {
@@ -404,7 +410,7 @@ export class GolfScene {
     this.heroReactionTime += dt;
     if (this.cheerTimer > 0) this.cheerTimer = Math.max(0, this.cheerTimer - dt);
 
-    if (snap.holeNumber !== this.builtHoleNumber) {
+    if (snap.holeDef !== this.builtHole) {
       this.rebuildHoleVisuals(snap.holeDef);
     }
 
@@ -432,6 +438,7 @@ export class GolfScene {
     }
     (this.ballMesh.material as THREE.MeshStandardMaterial).color.set(theme.hex);
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
+    this.shadows.place(this.ballShadow, this.ballMesh.position, snap.ballPos.y - GOLF_CONSTANTS.BALL_RADIUS, 0.17);
 
     if (snap.phase !== this.prevPhase) {
       if (snap.phase === 'rolling') {

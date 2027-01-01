@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTER_CATALOG, type CharacterId } from '@airsports/protocol';
 import { createAllFoodGeometries } from './characters.js';
+import { shadeCharacterBody } from './sceneryKit.js';
 
 export type CharacterAssetListener = (id: CharacterId, geo: THREE.BufferGeometry) => void;
 
@@ -87,6 +88,7 @@ export class CharacterAssetCache {
             for (const p of mergeInputs) p.dispose();
           }
           if (!finalGeo) return;
+          shadeCharacterBody(finalGeo);
           finalGeo.computeBoundingSphere();
 
           const oldGeo = this.geos[spec.id];

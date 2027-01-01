@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, colored, cyl, mergeParts, sphere } from './geometryKit.js';
+import { addRipples, createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface GolfIslandBuild {
   oceanMesh: THREE.Mesh;
@@ -53,6 +54,7 @@ export function buildGolfIslandEnvironment(): GolfIslandBuild {
   });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = -0.72;
+  addRipples(oceanMesh);
 
   // 2. Golden sandy coastline base & lush green island plateau
   parts.push(cyl(9.8, 12.2, 0.72, 28, '#fde68a', 0, -0.46, 0));
@@ -137,8 +139,8 @@ export function buildGolfIslandEnvironment(): GolfIslandBuild {
     cyl(0.028, 0.035, 1.65, 8, '#78350f', 0, 0.95, 0),
     colored(new THREE.ConeGeometry(0.62, 1.25, 3), '#ffffff', 0.0, 1.05, 0.18, 0, Math.PI / 2, 0),
   ];
-  const mergedBoat = mergeParts(boatParts);
-  const boatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 });
+  const mergedBoat = mergeScenery(boatParts);
+  const boatMat = createSceneryMaterial({ roughness: 0.4 });
   const boatMesh1 = new THREE.Mesh(mergedBoat, boatMat);
   boatMesh1.position.set(-10.5, -0.62, -9.8);
   boatMesh1.rotation.y = 0.65;
@@ -154,9 +156,8 @@ export function buildGolfIslandEnvironment(): GolfIslandBuild {
   const signageMesh = new THREE.Mesh(signGeo, signMat);
   signageMesh.position.set(tx, 1.72, tz + 1.32);
 
-  const mergedStatic = mergeParts(parts);
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const mergedStatic = mergeScenery(parts);
+  const staticMat = createSceneryMaterial({
     roughness: 0.64,
     metalness: 0.04,
   });

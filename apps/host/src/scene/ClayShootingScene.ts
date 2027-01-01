@@ -9,12 +9,12 @@ import type { CharacterId } from '@airsports/protocol';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  createFoodBodyGeometry,
   type CharacterFrameOutput,
 } from './characters.js';
 import { buildClayShootingEnvironment } from './clayshootingEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -26,6 +26,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface StandNpcSpec {
   characterId: CharacterId;
@@ -58,6 +59,7 @@ const TRAIL_SAMPLES = 10;
  */
 export class ClayShootingScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildClayShootingEnvironment>;
 
@@ -117,9 +119,10 @@ export class ClayShootingScene {
     this.npcPoses = STAND_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
+    this.shadows = new ContactShadows(this.scene);
     // Crisp bright blue sky so orange & gold clay saucers pop with maximum contrast!
-    this.scene.background = new THREE.Color('#38bdf8');
     this.scene.fog = new THREE.Fog('#bae6fd', 32, 95);
+    addSky(this.scene, '#1d8fe0');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -153,6 +156,7 @@ export class ClayShootingScene {
     this.heroBodyMesh.renderOrder = 5;
     this.scene.add(this.heroDepthMesh, this.heroBodyMesh);
     this.heroParts = new CharacterParts(this.scene, 1, {
+      shadows: this.shadows,
       geometries,
       limb: { roughness: 0.46, metalness: 0.08, ...seeThrough },
       eye: { roughness: 0.18, ...seeThrough },
@@ -299,7 +303,6 @@ export class ClayShootingScene {
       }
       this.crowd.setGeometry(cid, geo);
     });
-    void createFoodBodyGeometry;
   }
 
   public setLeaderPlayerId(id: string | null): void {

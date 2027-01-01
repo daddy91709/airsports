@@ -8,13 +8,13 @@ import type { CharacterId } from '@airsports/protocol';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  createFoodBodyGeometry,
   type CharacterFrameOutput,
   type CharacterReaction,
 } from './characters.js';
 import { buildPingPongEnvironment } from './pingpongEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   createCrown,
@@ -54,8 +54,15 @@ const TRAIL_SAMPLES = 14;
  *   behind their own translucent character!
  * - Free live 3D paddle motion mirroring Right/Left-Handed setup & Forehand/Backhand rubber flip.
  */
+function floorUnderBall({ x, z }: { x: number; z: number }): number {
+  const { TABLE_HALF_W, TABLE_HALF_L, TABLE_Y } = PINGPONG_CONSTANTS;
+  return Math.abs(x) <= TABLE_HALF_W && Math.abs(z) <= TABLE_HALF_L ? TABLE_Y : 0;
+}
+
 export class PingPongScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly ballShadow: number;
   private cameraP1: THREE.PerspectiveCamera;
   private cameraP2: THREE.PerspectiveCamera;
   private cameraOrbit: THREE.PerspectiveCamera;
@@ -103,6 +110,8 @@ export class PingPongScene {
     this.npcPoses = LOFT_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
+    this.shadows = new ContactShadows(this.scene);
+    this.ballShadow = this.shadows.reserve(1);
     this.scene.background = new THREE.Color('#1e1b4b');
     this.scene.fog = new THREE.Fog('#1e1b4b', 16, 40);
 
@@ -145,7 +154,7 @@ export class PingPongScene {
       this.playerDepthMeshes[i].renderOrder = 4;
       this.playerDepthMeshes[i].visible = false;
       this.scene.add(this.playerDepthMeshes[i], this.playerMeshes[i]);
-      return new CharacterParts(this.scene, 1, { geometries });
+      return new CharacterParts(this.scene, 1, { geometries, shadows: this.shadows });
     };
     this.playerParts = [addParts(0), addParts(1)];
 
@@ -155,9 +164,10 @@ export class PingPongScene {
       this.scene,
       LOFT_NPCS.map((n) => n.characterId),
       this.foodMat,
-      createFoodBodyGeometry,
+      (id) => charCache.getGeometry(id),
     );
     this.unsubChars = charCache.subscribe((cid, geo) => {
+      this.crowd.setGeometry(cid, geo);
       for (let i = 0; i < 2; i++) {
         if (this.playerCharIds[i] === cid) {
           this.playerDepthMeshes[i]!.geometry = geo;
@@ -166,7 +176,7 @@ export class PingPongScene {
       }
     });
 
-    this.npcParts = new CharacterParts(this.scene, NPC_COUNT, { geometries });
+    this.npcParts = new CharacterParts(this.scene, NPC_COUNT, { geometries, shadows: this.shadows });
 
     // 3. Solid Paddles (renderOrder = 6 so they stay crystal clear over translucent heroes)
     const padMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 });
@@ -318,6 +328,7 @@ export class PingPongScene {
 
     // Ball & Dynamic Trail
     this.ballMesh.position.set(snap.ballPos.x, snap.ballPos.y, snap.ballPos.z);
+    this.shadows.place(this.ballShadow, snap.ballPos, floorUnderBall(snap.ballPos), 0.16);
     for (let i = TRAIL_SAMPLES - 1; i > 0; i--) {
       this.ballTrailHistory[i]!.copy(this.ballTrailHistory[i - 1]!);
     }

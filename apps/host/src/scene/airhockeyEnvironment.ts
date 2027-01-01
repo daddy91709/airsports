@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AIRHOCKEY_CONSTANTS } from '@airsports/game-core';
 import { box, colored, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface AirHockeyEnvBuild {
   staticMesh: THREE.Mesh;
@@ -102,13 +103,13 @@ export function buildAirHockeyEnvironment(): AirHockeyEnvBuild {
     emissive.push(box(gw * 2, 0.06, 0.04, goalCol, 0, ty + 0.02, endSign * (hl + railW + 0.02)));
   }
 
-  const staticGeo = mergeParts(parts);
+  const staticGeo = mergeScenery(parts);
   const emissiveGeo = mergeParts(emissive);
 
   return {
     staticMesh: new THREE.Mesh(
       staticGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.16 }),
+      createSceneryMaterial({ roughness: 0.34, metalness: 0.16 }),
     ),
     emissiveMesh: new THREE.Mesh(emissiveGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })),
     disposables: [staticGeo, emissiveGeo],

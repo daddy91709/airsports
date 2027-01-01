@@ -4,12 +4,12 @@ import { type CharacterId, getThemeColorById } from '@airsports/protocol';
 import { CharacterAssetCache, loadSingleGlbGeometry } from './characterAssets.js';
 import {
   CharacterPoseSolver,
-  createFoodBodyGeometry,
   type CharacterFrameOutput,
 } from './characters.js';
 import { buildAirHockeyEnvironment } from './airhockeyEnvironment.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   createPartGeometries,
@@ -49,6 +49,8 @@ const SPARK_COUNT = 64;
  */
 export class AirHockeyScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
+  private readonly puckShadow: number;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildAirHockeyEnvironment>;
 
@@ -97,6 +99,8 @@ export class AirHockeyScene {
     this.npcPoses = ARCADE_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
+    this.shadows = new ContactShadows(this.scene);
+    this.puckShadow = this.shadows.reserve(1);
     this.scene.background = new THREE.Color('#090d1f');
     this.scene.fog = new THREE.Fog('#090d1f', 12, 30);
 
@@ -127,14 +131,18 @@ export class AirHockeyScene {
       this.scene,
       ARCADE_NPCS.map((n) => n.characterId),
       this.foodMat,
-      createFoodBodyGeometry,
+      (id) => charCache.getGeometry(id),
     );
     this.unsubChars = charCache.subscribe((cid, geo) => {
+      this.crowd.setGeometry(cid, geo);
       if (this.playerCharIds[0] === cid) this.playerMeshes[0].geometry = geo;
       if (this.playerCharIds[1] === cid) this.playerMeshes[1].geometry = geo;
     });
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { geometries: createPartGeometries(8, 8, 6) });
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, {
+      geometries: createPartGeometries(8, 8, 6),
+      shadows: this.shadows,
+    });
 
     // Mallets & Puck (Blender GLBs)
     this.malletMats = [
@@ -346,6 +354,7 @@ export class AirHockeyScene {
 
     // Puck & trail
     this.puckMesh.position.set(snap.puckPos.x, ty + 0.004, snap.puckPos.z);
+    this.shadows.place(this.puckShadow, this.puckMesh.position, ty, 0.34);
     for (let i = TRAIL_SAMPLES - 1; i > 0; i--) {
       this.trailHistory[i]!.copy(this.trailHistory[i - 1]!);
     }

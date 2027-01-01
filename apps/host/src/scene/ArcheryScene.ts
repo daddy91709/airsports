@@ -13,6 +13,7 @@ import {
 } from './characters.js';
 import {
   CharacterParts,
+  ContactShadows,
   CrowdBodies,
   RenderStats,
   applyPose,
@@ -23,6 +24,7 @@ import {
   stepBurst,
   type RenderTelemetry,
 } from './sceneKit.js';
+import { addSky } from './sceneryKit.js';
 
 interface OrchardNpcSpec {
   characterId: CharacterId;
@@ -56,6 +58,7 @@ const WIND_STREAK_COUNT = 18;
  */
 export class ArcheryScene {
   public readonly scene: THREE.Scene;
+  private readonly shadows: ContactShadows;
   private camera: THREE.PerspectiveCamera;
   private envBuild: ReturnType<typeof buildArcheryEnvironment>;
 
@@ -115,8 +118,9 @@ export class ArcheryScene {
     this.npcPoses = ORCHARD_NPCS.map(() => this.poseSolver.createOutput());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#60a5fa');
+    this.shadows = new ContactShadows(this.scene);
     this.scene.fog = new THREE.Fog('#bae6fd', 26, 72);
+    addSky(this.scene, '#2f7fe8');
 
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
@@ -198,7 +202,10 @@ export class ArcheryScene {
       (id) => charCache.getGeometry(id),
     );
 
-    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, { eye: { roughness: 0.16, metalness: 0.04 } });
+    this.parts = new CharacterParts(this.scene, TOTAL_CHARS, {
+      eye: { roughness: 0.16, metalness: 0.04 },
+      shadows: this.shadows,
+    });
 
     this.unsubChars = charCache.subscribe((cid, geo) => {
       if (this.activeHeroCharId === cid) this.heroBodyMesh.geometry = geo;

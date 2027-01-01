@@ -213,9 +213,9 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
-  grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.22)');
-  grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.6)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.26)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(canvas);

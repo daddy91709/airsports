@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DARTS_CONSTANTS } from '@airsports/game-core';
 import { box, cyl, mergeParts } from './geometryKit.js';
+import { createSceneryMaterial, mergeScenery } from './sceneryKit.js';
 
 export interface DartsPubBuild {
   staticMesh: THREE.Mesh;
@@ -219,9 +220,8 @@ export function buildDartsPubEnvironment(): DartsPubBuild {
     makeUvQuad(1.38, 0.92, 0.5, 0, 1, 0.5, 1.55, 1.88, bz - 0.18, 0),
   ];
 
-  const mergedStatic = mergeParts(staticParts);
-  const staticMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const mergedStatic = mergeScenery(staticParts);
+  const staticMat = createSceneryMaterial({
     roughness: 0.62,
     metalness: 0.08,
   });
