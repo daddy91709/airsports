@@ -1,16 +1,15 @@
 import { isBracketPhase } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
+import { FoodIcon } from './HubArtwork.js';
 import type { SportHudProps } from './hudState.js';
-import { DuelResult, HudControls } from './hudKit.js';
+import { DuelResult, HudControls, LeaderCrown } from './hudKit.js';
 
 export function PingPongHud(props: SportHudProps<'pingpong'>) {
   const { snapshot, leaderPlayerId } = props;
 
   const [p0, p1] = snapshot.players;
-  const c0 = getCharacterById(p0.characterId);
-  const c1 = getCharacterById(p1.characterId);
   const t0 = getThemeColorById(p0.themeColor);
   const t1 = getThemeColorById(p1.themeColor);
   const winner = snapshot.players.find((p) => p.playerId === snapshot.winnerPlayerId) ?? p0;
@@ -27,21 +26,21 @@ export function PingPongHud(props: SportHudProps<'pingpong'>) {
 
         {/* Arcade Match Scoreboard (hidden behind full bracket screen) */}
         {!isBracketOverlay && (
-          <div class="w-full max-w-xl mx-auto flex items-center justify-between bg-slate-950/92 border border-amber-400/35 rounded-2xl px-5 py-2 shadow-2xl">
+          <div class="board w-full max-w-xl mx-auto flex items-center justify-between border-amber-400/35 px-5 py-2">
             <div class="flex items-center gap-2.5">
-              <span class="text-2xl">{c0.emoji}</span>
-              <span class="text-sm font-black" style={{ color: t0.hex }}>{leaderPlayerId === p0.playerId ? '👑 ' : ''}{p0.name}</span>
+              <FoodIcon id={p0.characterId} className="w-7 h-7 shrink-0" />
+              <span class="text-sm font-display" style={{ color: t0.hex }}><LeaderCrown player={p0} leaderPlayerId={leaderPlayerId} />{p0.name}</span>
             </div>
-            <div class="text-3xl font-black font-mono text-white tracking-widest">
+            <div class="text-3xl font-display text-white tracking-widest">
               <span class="text-amber-300">{p0.score}</span>
               <span class="text-slate-500 mx-2">–</span>
               <span class="text-sky-300">{p1.score}</span>
             </div>
             <div class="flex items-center gap-2.5">
-              <span class="text-sm font-black" style={{ color: t1.hex }}>
-                {leaderPlayerId === p1.playerId ? '👑 ' : ''}{p1.name} {p1.isAi ? '(AI)' : ''}
+              <span class="text-sm font-display" style={{ color: t1.hex }}>
+                <LeaderCrown player={p1} leaderPlayerId={leaderPlayerId} />{p1.name} {p1.isAi ? '(AI)' : ''}
               </span>
-              <span class="text-2xl">{c1.emoji}</span>
+              <FoodIcon id={p1.characterId} className="w-7 h-7 shrink-0" />
             </div>
           </div>
         )}
@@ -50,7 +49,7 @@ export function PingPongHud(props: SportHudProps<'pingpong'>) {
       <TournamentBracketOverlay
         hud={props}
         snapshot={snapshot}
-        subtitle="🏓 SINGLE-ELIMINATION BRACKET • FIRST TO 11"
+        subtitle="SINGLE-ELIMINATION BRACKET • FIRST TO 11"
         championLabel="Table Tennis Champion"
         nextMatchLabel={`${p0.name} vs ${p1.name}`}
       />

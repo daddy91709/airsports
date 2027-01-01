@@ -1,5 +1,5 @@
 import { BASKETBALL_SPOTS } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { CrownIcon, FoodIcon } from './HubArtwork.js';
 import { PointerHandLayer } from './PointerHandLayer.js';
@@ -10,7 +10,6 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
   const { snapshot, leaderPlayerId, pointers, pickerPositions, onPickOption } = props;
 
   const active = snapshot.players[snapshot.activePlayerIndex];
-  const activeChar = getCharacterById(active?.characterId);
   const activeColor = getThemeColorById(active?.themeColor);
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.makes - a.makes);
   const isPicking = snapshot.phase === 'pick_money_rack';
@@ -30,18 +29,18 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
       {/* Compact Overlapping Vertical Side Score Bar (hidden during overhead rack picker) */}
       {!isPicking && !snapshot.isGameFinished && (
         <div class="fixed left-4 top-1/2 -translate-y-1/2 flex flex-col items-center gap-2 pointer-events-none z-20">
-          <div class="text-[10px] font-black uppercase tracking-widest text-amber-300 bg-slate-950/90 border border-amber-400/40 px-2 py-0.5 rounded-full">
+          <div class="tag text-[10px] font-display uppercase tracking-widest text-amber-300 px-2 py-0.5">
             {maxPts} PTS
           </div>
-          <div class="relative w-8 h-64 sm:h-72 rounded-full bg-slate-950/90 border-2 border-white/25 overflow-visible shadow-2xl">
-            <div class="absolute inset-0 rounded-full overflow-hidden">
+          <div class="relative w-8 h-64 sm:h-72 bg-ink/90 border-2 border-paper/50">
+            <div class="absolute inset-0 overflow-hidden">
               {barOrder.map(({ p, origIdx, pct }) => {
                 const col = getThemeColorById(p.themeColor).hex;
                 const isAct = origIdx === snapshot.activePlayerIndex;
                 return (
                   <div
                     key={p.playerId}
-                    class="absolute bottom-0 left-0 right-0 rounded-b-full transition-all duration-300"
+                    class="absolute bottom-0 left-0 right-0 transition-all duration-300"
                     style={{
                       height: `${Math.max(4, pct)}%`,
                       backgroundColor: col,
@@ -70,7 +69,7 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
                   }}
                 >
                   <div
-                    class={`relative w-7 h-7 rounded-full bg-slate-950/95 border-2 flex items-center justify-center shadow-lg ${
+                    class={`relative w-7 h-7 rounded-full bg-slate-950/95 border-2 flex items-center justify-center ${
                       isAct ? 'scale-110' : ''
                     }`}
                     style={{ borderColor: col }}
@@ -83,7 +82,7 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
                     )}
                   </div>
                   <span
-                    class="px-1.5 py-0.5 rounded-full bg-slate-950/90 border border-white/15 font-mono text-[10px] font-black text-white leading-none"
+                    class="tag px-1.5 py-0.5 text-[10px] font-display text-white leading-none"
                     style={{ color: col }}
                   >
                     {p.totalScore}
@@ -92,7 +91,7 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
               );
             })}
           </div>
-          <div class="text-[9px] font-black uppercase tracking-widest text-slate-300 bg-slate-950/85 px-2 py-0.5 rounded-full">
+          <div class="tag text-[9px] font-display uppercase tracking-widest text-slate-300 px-2 py-0.5">
             0
           </div>
         </div>
@@ -101,8 +100,8 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
       {/* Overhead Money Ball Rack Picker Banner + Floating Clickable Rack Pins + Gloved Pointer Hand */}
       {isPicking && (
         <>
-          <div class="self-center mt-2 mb-auto px-6 py-2 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 border-2 border-white shadow-[0_6px_28px_rgba(245,158,11,0.55)] text-slate-950 font-black text-base sm:text-lg tracking-wide">
-            💰 CHOOSE YOUR MONEY BALL RACK! • Point hand at a cart &amp; click!
+          <div class="sticker self-center mt-2 mb-auto px-6 py-2 bg-mustard text-ink font-display text-base sm:text-lg">
+            CHOOSE YOUR MONEY BALL RACK! • Point hand at a cart &amp; click!
           </div>
 
           <div class="fixed inset-0 pointer-events-none z-20">
@@ -114,17 +113,17 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
                   key={rp.index}
                   data-money-rack={rp.index}
                   onClick={() => onPickOption(rp.index)}
-                  class={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full px-3.5 py-1.5 rounded-full border-2 font-black text-xs whitespace-nowrap shadow-xl transition-transform cursor-pointer ${
+                  class={`btn pointer-events-auto absolute -translate-x-1/2 -translate-y-full px-3.5 py-1.5 text-xs whitespace-nowrap ${
                     hovered
-                      ? 'scale-115 bg-yellow-300 border-white text-slate-950 shadow-[0_0_26px_rgba(253,224,71,0.9)]'
-                      : 'bg-slate-950/88 hover:bg-amber-400 hover:text-slate-950 border-amber-300/80 text-amber-200'
+                      ? 'scale-115 bg-mustard text-ink'
+                      : 'bg-paper hover:bg-mustard text-ink'
                   }`}
                   style={{
                     left: `${Math.max(8, Math.min(92, rp.x * 100))}%`,
                     top: `${Math.max(24, Math.min(84, rp.y * 100 - 4))}%`,
                   }}
                 >
-                  💰 #{rp.index + 1} {spot?.name ?? ''}
+                  #{rp.index + 1} {spot?.name ?? ''}
                 </button>
               );
             })}
@@ -158,10 +157,10 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
 
       {/* Compact Bottom Shooter Dock */}
       <div class="flex items-end justify-between gap-3">
-        <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/92 border border-white/15">
-          <span class="text-2xl">{activeChar.emoji}</span>
+        <div class="board pointer-events-auto flex items-center gap-3 px-4 py-2.5">
+          {active && <FoodIcon id={active.characterId} className="w-8 h-8 shrink-0" />}
           <div>
-            <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">
+            <div class="text-[10px] font-display uppercase tracking-widest text-slate-400">
               {isPicking
                 ? 'Select Money Rack'
                 : snapshot.phase === 'grabbing' || snapshot.phase === 'holding'
@@ -170,7 +169,7 @@ export function BasketballHud(props: SportHudProps<'basketball'>) {
                     ? `Rack ${snapshot.spotIndex + 1}/5 • Money Ball (+2)`
                     : `Rack ${snapshot.spotIndex + 1}/5 • Ball ${snapshot.ballInRack}/3`}
             </div>
-            <div class="text-sm font-black" style={{ color: activeColor.hex }}>
+            <div class="text-sm font-display" style={{ color: activeColor.hex }}>
               {active?.name ?? 'Player'}
             </div>
           </div>

@@ -1205,7 +1205,7 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
   await hostPage.waitForTimeout(260);
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-golf-briefing.png') });
 
-  // Ready up -> Hole 1 Sunny Snack Island
+  // Ready up -> first hole of a random course
   await ctrl1Page.click('#briefing-ready-btn');
   await hostPage.waitForFunction(() => (window as unknown as Record<string, { getMode: () => string }>)['__AIRSPORTS_DEBUG__']!.getMode() === 'game');
   await ctrl1Page.waitForSelector('#golf-pad');
@@ -1213,7 +1213,10 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
   await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-golf-hole1.png') });
   await ctrl1Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'controller-golf.png') });
 
-  // Straight Hole 1 putt -> HOLE IN ONE!
+  // Straight putt on Breezy Straight -> HOLE IN ONE!
+  await hostPage.evaluate(() => {
+    (window as unknown as Record<string, { loadGolfHole: (i: number) => void }>)['__AIRSPORTS_DEBUG__']!.loadGolfHole(0);
+  });
   await ctrl1Page.evaluate(() => {
     (window as unknown as Record<string, { simulateGolfPutt: (p: Record<string, unknown>) => void }>)['__AIRSPORTS_CONTROLLER__']!.simulateGolfPutt({ aimAngleRad: 0, power: 0.45 });
   });
@@ -1222,12 +1225,12 @@ test('Mini Golf: 5-hole Sunny Snack Island, briefing, putt & cup sink, windmill 
     return gs.phase === 'cup_drop' && gs.lastCallout === 'HOLE IN ONE!';
   }, { timeout: 10000 });
 
-  // Jump to Hole 3 (Windmill Bridge) and screenshot
+  // Jump to Windmill Bridge and screenshot
   await hostPage.evaluate(() => {
     (window as unknown as Record<string, { loadGolfHole: (i: number) => void }>)['__AIRSPORTS_DEBUG__']!.loadGolfHole(2);
   });
   await hostPage.waitForTimeout(650);
-  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-golf-hole3-windmill.png') });
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-golf-windmill.png') });
 
   // Hit a short off-angle Stroke 1 putt -> verify Stroke 2 guide line, cup camera & planted golfer
   await ctrl1Page.evaluate(() => {
@@ -2202,7 +2205,12 @@ test('2P Simultaneous Chambara Duel -> Full Match Completion -> Party Hub Win Cr
   expect(hubAfterWin.leaderPlayerId).toBeTruthy();
 
   // Verify UI golden crown renders on Yuki inside Chambara HUD!
-  await expect(hostPage.locator('body')).toContainText('👑 Yuki');
+  await expect(
+    hostPage.locator(`[data-leader-crown="${hubAfterWin.leaderPlayerId}"]`).first(),
+  ).toBeVisible();
+  await expect(hostPage.locator('body')).toContainText('NEW RECORD!');
+  await expect(hostPage.locator('body')).toContainText('by Yuki');
+  await hostPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'host-new-record.png') });
 
   // Both phones automatically switch to split Play Again / Main Menu post-game vote pad!
   await ctrl1Page.waitForSelector('#pg-play-btn');

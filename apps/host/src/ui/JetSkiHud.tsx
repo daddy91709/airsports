@@ -39,20 +39,20 @@ export function JetSkiHud(props: SportHudProps<'jetski'>) {
           return (
             <div
               key={r.playerId}
-              class="rounded-2xl bg-slate-950/90 border-2 px-3 py-1.5 flex flex-col gap-1 shadow-xl"
+              class="board px-3 py-1.5 flex flex-col gap-1"
               style={{ borderColor: t.hex }}
             >
               <div class="flex items-center justify-between gap-1">
                 <div class="flex items-center gap-1 min-w-0">
-                  <span class="text-xs font-black text-amber-300">#{r.rank}</span>
+                  <span class="text-xs font-display text-amber-300">#{r.rank}</span>
                   <PlayerTag player={r} leaderPlayerId={leaderPlayerId} />
                 </div>
-                <span class="font-mono text-xs font-black text-white shrink-0">
+                <span class="text-xs font-display text-white shrink-0">
                   {Math.round(r.vz * 3.6)}<span class="text-[9px] text-slate-400">km/h</span>
                 </span>
               </div>
               <div class="flex items-center gap-2">
-                <div class="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div class="gauge flex-1 h-1.5">
                   <div
                     class="h-full rounded-full"
                     style={{

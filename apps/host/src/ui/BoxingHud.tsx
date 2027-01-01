@@ -1,16 +1,15 @@
 import { isBracketPhase } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
 import { TournamentBracketOverlay } from './TournamentBracketOverlay.js';
+import { FoodIcon } from './HubArtwork.js';
 import type { SportHudProps } from './hudState.js';
-import { DuelResult, HudControls } from './hudKit.js';
+import { DuelResult, HudControls, LeaderCrown } from './hudKit.js';
 
 export function BoxingHud(props: SportHudProps<'boxing'>) {
   const { snapshot, leaderPlayerId } = props;
 
   const [b0, b1] = snapshot.boxers;
-  const c0 = getCharacterById(b0.characterId);
-  const c1 = getCharacterById(b1.characterId);
   const t0 = getThemeColorById(b0.themeColor);
   const t1 = getThemeColorById(b1.themeColor);
   const winner = snapshot.boxers.find((b) => b.playerId === snapshot.winnerPlayerId) ?? b0;
@@ -44,24 +43,24 @@ export function BoxingHud(props: SportHudProps<'boxing'>) {
 
         {/* Compact VS HP + Groove / RUSH Bar */}
         {!isBracketOverlay && (
-          <div class="w-full max-w-4xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/92 border border-white/15 rounded-2xl px-4 py-2 shadow-2xl">
+          <div class="board w-full max-w-4xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2">
             <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-2xl leading-none">{c0.emoji}</span>
+              <FoodIcon id={b0.characterId} className="w-7 h-7 shrink-0" />
               <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-black truncate" style={{ color: t0.hex }}>
-                    {leaderPlayerId === b0.playerId ? '👑 ' : ''}{b0.name}
+                  <span class="text-sm font-display truncate" style={{ color: t0.hex }}>
+                    <LeaderCrown player={b0} leaderPlayerId={leaderPlayerId} />{b0.name}
                   </span>
-                  <span class="text-[10px] font-black uppercase text-amber-300 shrink-0">{statusText(b0)}</span>
+                  <span class="text-[10px] font-display uppercase text-amber-300 shrink-0">{statusText(b0)}</span>
                 </div>
-                <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                <div class="gauge h-2.5 mt-1">
                   <div class="h-full transition-all duration-100" style={{ width: `${b0.hp}%`, backgroundColor: t0.hex }} />
                 </div>
                 <div class="flex items-center gap-1.5 mt-1">
-                  <span class="text-[9px] font-black uppercase tracking-wider text-sky-300 w-10 shrink-0">
+                  <span class="text-[9px] font-display uppercase tracking-wider text-sky-300 w-10 shrink-0">
                     {b0.rushTimer > 0 ? 'RUSH' : 'FLOW'}
                   </span>
-                  <div class="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div class="gauge flex-1 h-1.5">
                     <div
                       class="h-full transition-all duration-100"
                       style={{ width: `${Math.round(b0.groove)}%`, background: grooveBg(b0.groove, b0.rushTimer > 0) }}
@@ -71,7 +70,7 @@ export function BoxingHud(props: SportHudProps<'boxing'>) {
               </div>
             </div>
 
-            <div class="px-3 py-1 rounded-xl bg-slate-900 border text-center" style={{ borderColor: snapshot.rushActive ? '#facc15' : 'rgba(244,63,94,0.45)' }}>
+            <div class="px-3 py-1 rounded-sm bg-slate-900 border text-center" style={{ borderColor: snapshot.rushActive ? '#facc15' : 'rgba(244,63,94,0.45)' }}>
               <div class="flex items-center justify-center gap-1">
                 <span
                   class="inline-block w-2 h-2 rounded-full"
@@ -80,28 +79,28 @@ export function BoxingHud(props: SportHudProps<'boxing'>) {
                     transform: snapshot.beatIndex % 2 === 0 ? 'scale(1.25)' : 'scale(0.8)',
                   }}
                 />
-                <span class="text-[9px] font-black uppercase tracking-widest text-rose-300">{snapshot.bpm} BPM</span>
+                <span class="text-[9px] font-display uppercase tracking-widest text-rose-300">{snapshot.bpm} BPM</span>
               </div>
-              <div class="text-xl font-black font-mono text-white leading-tight">{Math.ceil(snapshot.timeLeft)}</div>
+              <div class="text-xl font-display text-white leading-tight">{Math.ceil(snapshot.timeLeft)}</div>
             </div>
 
             <div class="flex items-center gap-2.5 flex-row-reverse text-right min-w-0">
-              <span class="text-2xl leading-none">{c1.emoji}</span>
+              <FoodIcon id={b1.characterId} className="w-7 h-7 shrink-0" />
               <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between flex-row-reverse gap-2">
-                  <span class="text-sm font-black truncate" style={{ color: t1.hex }}>
-                    {leaderPlayerId === b1.playerId ? '👑 ' : ''}{b1.name} {b1.isAi ? '(AI)' : ''}
+                  <span class="text-sm font-display truncate" style={{ color: t1.hex }}>
+                    <LeaderCrown player={b1} leaderPlayerId={leaderPlayerId} />{b1.name} {b1.isAi ? '(AI)' : ''}
                   </span>
-                  <span class="text-[10px] font-black uppercase text-amber-300 shrink-0">{statusText(b1)}</span>
+                  <span class="text-[10px] font-display uppercase text-amber-300 shrink-0">{statusText(b1)}</span>
                 </div>
-                <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                <div class="gauge h-2.5 mt-1">
                   <div class="h-full ml-auto transition-all duration-100" style={{ width: `${b1.hp}%`, backgroundColor: t1.hex }} />
                 </div>
                 <div class="flex items-center gap-1.5 flex-row-reverse mt-1">
-                  <span class="text-[9px] font-black uppercase tracking-wider text-sky-300 w-10 shrink-0">
+                  <span class="text-[9px] font-display uppercase tracking-wider text-sky-300 w-10 shrink-0">
                     {b1.rushTimer > 0 ? 'RUSH' : 'FLOW'}
                   </span>
-                  <div class="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div class="gauge flex-1 h-1.5">
                     <div
                       class="h-full ml-auto transition-all duration-100"
                       style={{ width: `${Math.round(b1.groove)}%`, background: grooveBg(b1.groove, b1.rushTimer > 0) }}

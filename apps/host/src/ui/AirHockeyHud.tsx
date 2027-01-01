@@ -20,7 +20,7 @@ export function AirHockeyHud(props: SportHudProps<'airhockey'>) {
       <TournamentBracketOverlay
         hud={props}
         snapshot={snapshot}
-        subtitle="🏒 SINGLE-ELIMINATION BRACKET • FIRST TO 7"
+        subtitle="SINGLE-ELIMINATION BRACKET • FIRST TO 7"
         championLabel="Neon Air Hockey Champion"
         nextMatchLabel={`${p0.name} vs ${p1.name}`}
         accent="cyan"

@@ -51,7 +51,7 @@ export function PointerHandLayer({
                   />
                 </svg>
                 <div
-                  class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black flex items-center gap-0.5 shadow-md whitespace-nowrap border border-white"
+                  class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-sm text-white text-[9px] font-display flex items-center gap-0.5 whitespace-nowrap border border-white"
                   style={{ backgroundColor: hex }}
                 >
                   <span>P{ptr.slot}</span>

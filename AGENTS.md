@@ -25,6 +25,8 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
   - **Theme color tinting:** Each player picks a theme color that tints their equipment (bowling ball, wrist badge, pointer outline, paddles/stones/etc.).
   - **Leader crown:** The `#1` player on the Party Hub leaderboard wears a golden crown both in the bottom HUD dock and on their 3D character in-game.
 - **Rich, living environments — never bare arenas:** Every sport must feel like a complete venue filled with scenery, lighting, signage, props, and ambient NPCs/spectators (e.g., neighboring bowling lanes and cheering booths, arena stands watching Chambara duels, sunny island props in Mini-Golf, pub decor in Darts).
+- **Detail that costs nothing at render time:** shading is baked into vertex colors and one small tiling texture breaks up flat areas (`mergeScenery` + `createSceneryMaterial`); shadows are flat instanced decals, one draw call per scene (`ContactShadows`). Do not add real-time shadow maps or post-processing.
+- **Music:** each sport is given one of a few shared tracks in [`tracks.ts`](apps/host/src/audio/tracks.ts). Tunes are note tables rendered once to a loop with `OfflineAudioContext`, so there are no audio files to download and playing them costs the same as a sound file. The audio button cycles all → effects only → off.
 - **Distinct animations:** Characters should visibly swing, throw, release, guard, wave, celebrate (strike, double, turkey, spare, split spare, swish), or react sadly (gutter, miss, split).
 
 ---
@@ -54,11 +56,16 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 
 ## 4. TV UI, Callouts & Pointer Hands ("Manine")
 
+- **Snack-bar look, not generic rounded cards:** the UI looks like a snack bar: checked tablecloth, paper order tickets, menu boards, stickers. Build screens from the classes in [`index.css`](apps/host/src/index.css), which use only solid colors, borders and hard shadows (no blur, no filters, no CSS animations):
+  - `tablecloth` (opaque screens), `ticket` (paper sheet, torn edge), `board` (dark in-game panel, colored base line set with `border-*`), `tag` (small label), `sticker` (tilted title or alert), `btn` (buttons), `gauge` (bars), `callout-ink` (outlined text over the 3D scene).
+  - Colors: `ink`, `paper`, `crust`, `ketchup`, `mustard`, `basil`, `soda`. Titles, names, numbers and buttons use `font-display` (Lilita One, a single weight: never add `font-bold`/`font-black`). Running text uses the system font.
+  - Do not use `rounded-xl`/`2xl`/`3xl` boxes, pill labels, gradient fills or glow. `rounded-full` is only for real circles (lights, balls, dots).
+- **Records:** the hub card and the briefing show the best result ever on this TV and who made it; beating it shows a "NEW RECORD!" sticker. There are no difficulty levels or unlocks: replay value comes from records and from courses that change every match.
 - **Stylized borderless callouts (`ArcadeCallout`):** Use bold, clean, stylized typography **with no rounded box containers** around callouts. Show them selectively for big moments (e.g., Bowling callouts, Basketball swish only — never spam text on every shot).
 - **Unified gloved pointer hand ("manina"):**
   - Reuse the exact same white SVG gloved pointing hand with player-color outline, inline lightweight SVG shadow path (no CSS `drop-shadow` filter), and `P<slot>` + food icon wrist badge across **Party Hub**, **Basketball** money-rack picker, and **Tennis** 2v2 slot picker.
   - Position hands exclusively via GPU-composited `transform: translate3d(x, y, 0) rotate(r)` updated directly on the DOM ([`PointerHands.ts`](apps/host/src/ui/PointerHands.ts)) — never animate `left`/`top` or trigger Preact re-renders on pointer movement.
-- **No OS emojis in TV menus (Amazon Silk safe):** Party Hub and Lobby channel previews, food character avatars, mini sport win chips, crown, trophy, and pointer icons use custom flat inline SVGs from [`HubArtwork.tsx`](apps/host/src/ui/HubArtwork.tsx) (no `<filter>`, no CSS animations).
+- **No OS emojis in the TV UI (Amazon Silk safe):** Every screen and HUD: channel previews, food character avatars, mini sport win chips, crown, trophy, and pointer icons use custom flat inline SVGs from [`HubArtwork.tsx`](apps/host/src/ui/HubArtwork.tsx) (no `<filter>`, no CSS animations).
 - **Standard party flow:**
   1. **Party Lobby:** Connect phones first via QR code / 4-char room code.
   2. **Party Hub:** Paginated `4×2` game channel grid with left/right arrows, live gloved pointer hands for voting, bottom Top-4 leaderboard dock showing per-minigame wins and the golden crown on `#1`.
@@ -88,7 +95,7 @@ For system topology and wire protocols, see [`docs/ARCHITECTURE.md`](docs/ARCHIT
 Every architectural choice below is measured and enforced so AirSports runs smoothly on low-end TV hardware (Fire Stick, Android TV) while staying crisp on desktop and 4K displays:
 
 1. **Draw-call budget:** Every 3D scene must stay strictly **`< 35` draw calls** (verified by Playwright E2E across all 21 sports).
-2. **Zero `backdrop-blur-*` anywhere in `apps/host/src/ui/`:** Real-time `backdrop-filter: blur()` over a 60 FPS WebGL canvas kills TV GPUs. Use crisp semi-opaque backgrounds (`bg-slate-950/90`–`/92`, `bg-white/95`) instead. Avoid giant `blur-3xl` blobs and full-screen alpha-blend stripes.
+2. **Zero `backdrop-blur-*` anywhere in `apps/host/src/ui/`:** Real-time `backdrop-filter: blur()` over a 60 FPS WebGL canvas kills TV GPUs. Use the solid or nearly opaque classes of §4 (`board`, `ticket`, `tag`) instead. Avoid giant `blur-3xl` blobs and full-screen alpha-blend stripes.
 3. **Mandatory lazy-loading & code-splitting:**
    - **Never statically import** any `*Scene.ts` file outside `apps/host/src/scene/` (types only). Always load via [`sceneRegistry.ts`](apps/host/src/scene/sceneRegistry.ts); [`SportStage`](apps/host/src/scene/SportStage.ts) disposes the scene on `enterHub()` or sport switch.
    - **Never statically import** `@dimforge/rapier3d-compat` in game modules. Always use `ensureRapierInitialized()` / `getRapierModule()` from `packages/game-core/src/bowling-physics.ts` so `rapier-vendor` (`~2 MB` raw WASM) stays out of the Lobby/Hub initial download.
@@ -114,7 +121,7 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
   2. Implement a headless `SportModule` in `packages/game-core/src/` (lazy-load Rapier3D if used) + unit tests.
   3. Add motion engine in `packages/motion/src/` + unit tests.
   4. Build 3D scene + rich living environment in `apps/host/src/scene/` (`< 35` DC, behind-the-back translucent POV if close 3D action, safe `dispose()` that unsubscribes from `charCache`).
-  5. Register the dynamic loader in `apps/host/src/scene/sceneRegistry.ts`, then write the sport's adapter in `apps/host/src/game/sports/<sport>.ts` and add it to `index.ts` (phone messages → inputs, turn state, events → sound/haptics, winners, `hudKey`). `HostApp.tsx` must not need changes.
+  5. Register the dynamic loader in `apps/host/src/scene/sceneRegistry.ts`, then write the sport's adapter in `apps/host/src/game/sports/<sport>.ts` and add it to `index.ts` (phone messages → inputs, turn state, events → sound/haptics, winners, `record`, `hudKey`), and pick its music in `audio/tracks.ts`. `HostApp.tsx` must not need changes.
   6. Build HUD in `apps/host/src/ui/` (zero `backdrop-blur-*`, borderless `ArcadeCallout`, minimal clutter) from the parts in `hudKit.tsx`, and make sure the adapter's `hudKey` covers every visible value.
   7. Add a custom 3-step animated inline SVG infographic entry for the new sport in `GameBriefing.tsx` (`BRIEFING_SPECS`, no Bowling/fallback art) and compact mobile controls in `apps/controller/src/` (verify `< 45 KB` gz budget).
   8. Validate `.glb` budgets (`npm run assets:validate`) and add a Playwright E2E test in `tests/e2e/bowling.spec.ts`.
@@ -129,16 +136,21 @@ Every architectural choice below is measured and enforced so AirSports runs smoo
 |---|---|
 | Colored/merged geometry (`box`, `cyl`, `mergeParts`, …) | `apps/host/src/scene/geometryKit.ts` |
 | Characters, crowds, crown, ghost POV, particles, camera resize | `apps/host/src/scene/sceneKit.ts` |
+| Contact shadows under characters, balls and props | `ContactShadows` in `apps/host/src/scene/sceneKit.ts` |
+| Venue shading, surface texture, sky, water ripples | `apps/host/src/scene/sceneryKit.ts` |
 | Loading any `.glb` (cache, late load after dispose, fallback mesh) | `apps/host/src/scene/characterAssets.ts` |
 | HUD buttons, score tables, docks, winner/duel/standings screens | `apps/host/src/ui/hudKit.tsx` |
+| UI look: colors, font, panels, buttons | `apps/host/src/index.css` |
+| Icons, logo, food avatars | `apps/host/src/ui/HubArtwork.tsx` |
 | Pointer hands | `apps/host/src/ui/PointerHands.ts` + `PointerHandLayer.tsx` |
 | Adapter helpers (turn state, bracket state, signatures) | `apps/host/src/game/sports/shared.ts` |
 | Roster, bots, player metadata | `packages/game-core/src/roster.ts` |
 | Bracket phases, duel sides, countdown | `packages/game-core/src/tournament.ts` |
-| Seeded random numbers | `packages/game-core/src/random.ts` |
+| Seeded random numbers, a new seed per match, drawing items from a list | `packages/game-core/src/random.ts` |
 | Angles, filters, held aim | `packages/motion/src/filters.ts`, `held-aim.ts` |
 
 **Structure**
+- **Courses change every match.** When nobody passes a seed, a module takes one from `freshSeed()`. Tests pass a fixed seed. New golf holes and frisbee targets go in the catalogue and must be beatable within par (try each one with `loadGolfHole` of the debug hook).
 - **One place per sport, no sport names in shared code.** Everything the host must know about a sport is in its adapter (`SportAdapter` in `game/sports/types.ts`). Do not write `if (sport === 'darts')` in `HostApp`, `SportMatch`, `SportStage` or `main.tsx`: add an optional field to the adapter contract instead.
 - **Keep the layers apart.** Rules and scoring go in `game-core` (no DOM, no Three.js); scenes only draw a snapshot; HUDs only read a snapshot and call actions; adapters connect them. Never compute a score or a winner in a scene or a HUD.
 - **One owner per piece of state.** Votes, wins and leaderboard are in `PartyState`, match lifecycle in `SportMatch`, loaded scene in `SportStage`. Do not keep a second copy to synchronise.

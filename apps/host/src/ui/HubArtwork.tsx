@@ -739,6 +739,10 @@ export function SportMiniIcon({ id, className = 'w-3 h-3' }: { id: MinigameId; c
   }
 }
 
+export const Logo = () => (
+  <span class="sticker px-3 py-1 bg-ketchup text-paper font-display text-xl leading-none">AirSports</span>
+);
+
 export function CrownIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 20 20" class={className}>

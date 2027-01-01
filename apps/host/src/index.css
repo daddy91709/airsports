@@ -1,4 +1,94 @@
 @import "tailwindcss";
+@import "@fontsource/lilita-one/latin.css";
+
+/* Food-market look: checkered tablecloth, paper tickets and chalk-dark boards with hard, unblurred
+   shadows. No filters, masks or glows, which TV GPUs pay for on every frame. */
+@theme {
+  --font-display: "Lilita One", "Arial Black", sans-serif;
+  --color-ink: #1d1620;
+  --color-paper: #fff6e3;
+  --color-crust: #ead7b0;
+  --color-ketchup: #e5383b;
+  --color-mustard: #ffc53d;
+  --color-basil: #2f9e57;
+  --color-soda: #2b8fe0;
+}
+
+@layer base {
+  body {
+    font-synthesis: none;
+  }
+}
+
+@layer components {
+  .tablecloth {
+    background:
+      linear-gradient(90deg, rgb(229 56 59 / 0.2) 50%, transparent 50%) 0 0 / 88px 88px,
+      linear-gradient(rgb(229 56 59 / 0.2) 50%, transparent 50%) 0 0 / 88px 88px,
+      var(--color-paper);
+  }
+
+  /* Order ticket, torn along the bottom edge. */
+  .ticket {
+    position: relative;
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+  .ticket::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 9px;
+    background: conic-gradient(from -45deg at bottom, var(--color-paper) 90deg, transparent 0) 50% 0 / 18px 9px repeat-x;
+  }
+
+  /* Scoreboard over the 3D scene. The border colour utilities set the accent of its base line. */
+  .board {
+    background: rgb(29 22 32 / 0.93);
+    border: 0 solid var(--color-mustard);
+    border-bottom-width: 4px;
+  }
+
+  /* Small label over the 3D scene, underlined in its text colour. */
+  .tag {
+    background: rgb(29 22 32 / 0.93);
+    border-bottom: 3px solid currentColor;
+  }
+
+  /* Tilted label glued on something else. */
+  .sticker {
+    border: 2px solid var(--color-ink);
+    border-radius: 3px 8px 4px 7px;
+    transform: rotate(-2deg);
+  }
+
+  .btn {
+    border: 2px solid var(--color-ink);
+    border-radius: 5px 11px 6px 9px;
+    box-shadow: 0 4px 0 var(--color-ink);
+    font-family: var(--font-display);
+    cursor: pointer;
+  }
+  .btn:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--color-ink);
+  }
+
+  .gauge {
+    background: #000;
+    outline: 2px solid rgb(255 246 227 / 0.35);
+    overflow: hidden;
+  }
+
+  .callout-ink {
+    text-shadow:
+      -2px -2px 0 var(--color-ink),
+      2px -2px 0 var(--color-ink),
+      -2px 2px 0 var(--color-ink),
+      2px 2px 0 var(--color-ink),
+      0 6px 0 var(--color-ink);
+  }
+}
 
 @keyframes popIn {
   0% {

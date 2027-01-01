@@ -15,7 +15,7 @@ export function ChefFlipHud(props: SportHudProps<'chefflip'>) {
         <HudControls hud={props} accent="amber" />
 
         <div class="flex justify-center">
-          <div class="px-6 py-1.5 rounded-full bg-slate-950/90 border-2 border-amber-400 font-mono text-2xl font-black text-white shadow-xl">
+          <div class="tag px-6 py-1.5 text-2xl font-display text-white">
             {Math.ceil(snapshot.timeLeft)}s
           </div>
         </div>
@@ -35,14 +35,14 @@ export function ChefFlipHud(props: SportHudProps<'chefflip'>) {
           return (
             <div
               key={c.playerId}
-              class="rounded-2xl bg-slate-950/90 border-2 px-3 py-2 flex items-center justify-between gap-2 shadow-xl"
+              class="board px-3 py-2 flex items-center justify-between gap-2"
               style={{ borderColor: t.hex }}
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-1">
                   <PlayerTag player={c} leaderPlayerId={leaderPlayerId} />
                 </div>
-                <div class="text-lg font-black font-mono text-white leading-tight">{c.score}</div>
+                <div class="text-lg font-display text-white leading-tight">{c.score}</div>
                 <div class="text-[10px] font-bold text-amber-300">
                   x{c.combo} • {c.dishesServed} dishes
                 </div>

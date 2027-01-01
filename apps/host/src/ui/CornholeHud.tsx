@@ -15,8 +15,8 @@ export function CornholeHud(props: SportHudProps<'cornhole'>) {
       <div class="flex flex-col gap-2">
         <HudControls hud={props} accent="amber" />
 
-        <div class="w-full max-w-2xl mx-auto flex items-center justify-between bg-slate-950/90 border border-amber-400/40 rounded-2xl px-4 py-2 shadow-2xl gap-3">
-          <span class="text-xs font-black uppercase tracking-wider text-amber-300">
+        <div class="board w-full max-w-2xl mx-auto flex items-center justify-between border-amber-400/40 px-4 py-2 gap-3">
+          <span class="text-xs font-display uppercase tracking-wider text-amber-300">
             RD {snapshot.round}/{snapshot.maxRounds}
           </span>
           <div class="flex items-center gap-2">
@@ -25,12 +25,12 @@ export function CornholeHud(props: SportHudProps<'cornhole'>) {
               return (
                 <div
                   key={p.playerId}
-                  class={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl border ${
+                  class={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm border ${
                     isTurn ? 'bg-white/15 border-amber-300' : 'bg-slate-900/60 border-white/10 opacity-75'
                   }`}
                 >
                   <PlayerTag player={p} leaderPlayerId={leaderPlayerId} />
-                  <span class="text-sm font-black font-mono text-white">{p.totalScore}</span>
+                  <span class="text-sm font-display text-white">{p.totalScore}</span>
                 </div>
               );
             })}

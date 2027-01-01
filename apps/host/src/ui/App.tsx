@@ -1,5 +1,6 @@
 import type { MinigameId } from '@airsports/protocol';
 import type { ComponentType } from 'preact';
+import { formatRecord } from '../game/records.js';
 import { AirHockeyHud } from './AirHockeyHud.js';
 import { ArcheryHud } from './ArcheryHud.js';
 import { BaseballHud } from './BaseballHud.js';
@@ -22,6 +23,7 @@ import { ShuffleboardHud } from './ShuffleboardHud.js';
 import { SumoHud } from './SumoHud.js';
 import { TennisHud } from './TennisHud.js';
 import { GameBriefing } from './GameBriefing.js';
+import { CrownIcon, TrophyIcon } from './HubArtwork.js';
 import { PartyHub } from './PartyHub.js';
 import { PartyLobby } from './PartyLobby.js';
 import { HudControls, QrModal } from './hudKit.js';
@@ -56,13 +58,13 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
 
   if (state.replacedByOtherWindow) {
     return (
-      <div class="pointer-events-auto fixed inset-0 flex flex-col items-center justify-center gap-6 bg-slate-950 text-center text-white">
-        <h1 class="text-5xl font-black">Party open in another window</h1>
-        <p class="text-xl text-slate-300">Your room {state.roomCode} and the scores moved there.</p>
+      <div class="pointer-events-auto fixed inset-0 flex flex-col items-center justify-center gap-6 tablecloth text-center text-ink">
+        <h1 class="text-5xl font-display">Party open in another window</h1>
+        <p class="text-xl">Your room {state.roomCode} and the scores moved there.</p>
         <button
           type="button"
           onClick={() => window.location.reload()}
-          class="rounded-2xl bg-sky-500 px-8 py-4 text-xl font-black"
+          class="btn bg-ketchup px-8 py-4 text-xl text-white"
         >
           Play here instead
         </button>
@@ -78,7 +80,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         signalingStatus={state.signalingStatus}
         connectedPlayers={state.connectedPlayers}
         partyHostId={state.partyHostId}
-        muted={state.muted}
+        audioLevel={state.audioLevel}
         onEnterHub={actions.onEnterHub}
         onToggleMute={actions.onToggleMute}
       />
@@ -104,7 +106,8 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
           pointers={state.pointers}
           leaderboard={state.leaderboard}
           leaderPlayerId={state.leaderPlayerId}
-          muted={state.muted}
+          records={state.records}
+          audioLevel={state.audioLevel}
           showTelemetry={state.showTelemetry}
           fps={state.telemetry.fps}
           onPrevPage={actions.onHubPrevPage}
@@ -125,10 +128,11 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
         roomCode={state.roomCode}
         connectedPlayers={state.connectedPlayers}
         partyHostId={state.partyHostId}
+        record={state.records[state.briefingGameId]}
         readyMap={state.briefingReadyMap}
         readyCount={state.briefingReadyCount}
         totalPlayers={state.briefingTotalPlayers}
-        muted={state.muted}
+        audioLevel={state.audioLevel}
         onStartMatch={actions.onStartFromBriefing}
         onReturnToHub={actions.onReturnToHub}
         onToggleMute={actions.onToggleMute}
@@ -139,6 +143,7 @@ export function App(props: { state: HostHudState; actions: HostHudActions }) {
   return (
     <>
       <SportHud state={state} actions={actions} />
+      <NewRecordBanner state={state} />
       <PostGameVoteBanner state={state} />
     </>
   );
@@ -161,6 +166,19 @@ function SportHud<K extends MinigameId>(props: { state: HostHudState; actions: H
   return <Hud {...hud} snapshot={snapshot} />;
 }
 
+function NewRecordBanner({ state }: { state: HostHudState }) {
+  const record = state.records[state.activeGameId];
+  if (!state.recordBroken || !record) return null;
+  return (
+    <div class="fixed bottom-16 inset-x-0 z-40 flex justify-center pointer-events-none">
+      <div class="sticker px-5 py-2 bg-ketchup text-white font-display text-xl flex items-center gap-2.5">
+        <TrophyIcon className="w-6 h-6" />
+        NEW RECORD! {formatRecord(state.activeGameId, record)} by {record.holder}
+      </div>
+    </div>
+  );
+}
+
 function PostGameVoteBanner({ state }: { state: HostHudState }) {
   const total = state.postGameTotalPlayers;
   const playAgain = state.postGamePlayAgainCount;
@@ -170,18 +188,19 @@ function PostGameVoteBanner({ state }: { state: HostHudState }) {
   if (voted === 0 && total <= 1) return null;
 
   return (
-    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-3 px-4 py-2 rounded-full bg-slate-950/90 border border-amber-300/60 shadow-2xl text-xs font-black tracking-wide">
-      <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200">
-        🔄 Play Again: {playAgain}
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-4 px-4 py-2 bg-ink text-paper text-sm font-display">
+      <span class="text-emerald-300">
+        Play Again: {playAgain}
       </span>
-      <span class="px-2.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/60 text-sky-200">
-        🏠 Main Menu: {mainMenu}
+      <span class="text-sky-300">
+        Main Menu: {mainMenu}
       </span>
       <span class="text-slate-300">
         {voted}/{total} voted
       </span>
-      <span class={state.postGameIsTie ? 'text-amber-300 animate-pulse' : 'text-amber-200/80'}>
-        {state.postGameIsTie ? '⚖️ Tie — Host decides!' : '👑 Host can override'}
+      <span class="flex items-center gap-1.5 text-mustard">
+        <CrownIcon className="w-4 h-4" />
+        {state.postGameIsTie ? 'Tie — Host decides!' : 'Host can override'}
       </span>
     </div>
   );

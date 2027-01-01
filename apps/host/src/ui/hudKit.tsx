@@ -1,11 +1,11 @@
 import {
   type CharacterId,
   type ThemeColorId,
-  getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
 import type { ComponentChildren } from 'preact';
-import { CrownIcon, FoodIcon } from './HubArtwork.js';
+import { AudioButton } from './AudioButton.js';
+import { CrownIcon, FoodIcon, TrophyIcon } from './HubArtwork.js';
 import { PartyLobby } from './PartyLobby.js';
 import type { HudProps } from './hudState.js';
 
@@ -99,8 +99,15 @@ export interface HudPlayer {
 const themeHex = (player: Pick<HudPlayer, 'themeColor'>): string =>
   getThemeColorById(player.themeColor).hex;
 
-const emojiOf = (player: Pick<HudPlayer, 'characterId'>): string =>
-  getCharacterById(player.characterId).emoji;
+/** Crown of the party leader, to be placed before a name. */
+export function LeaderCrown(props: { player: Pick<HudPlayer, 'playerId'>; leaderPlayerId: string | null }) {
+  if (props.player.playerId !== props.leaderPlayerId) return null;
+  return (
+    <span data-leader-crown={props.leaderPlayerId}>
+      <CrownIcon className="inline-block align-[-0.1em] mr-1 w-[1.1em] h-[1.1em]" />
+    </span>
+  );
+}
 
 // ---------------------------------------------------------------- top bars
 
@@ -108,28 +115,26 @@ function telemetryText({ telemetry }: HudProps): string {
   return `${telemetry.fps} FPS | ${telemetry.drawCalls} DC | ${telemetry.triangles} TRIS`;
 }
 
-/** Menu, audio and reset pills shown in the top right corner by most sports. */
+/** Menu, audio and reset buttons shown in the top right corner by most sports. */
 export function HudControls({ hud, accent = 'sky' }: { hud: HudProps; accent?: Accent }) {
   const secondary =
-    'px-3 py-1 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer';
+    'btn px-3 py-1 bg-slate-950/90 hover:bg-slate-900 text-slate-100 text-xs';
   return (
     <div class="ml-auto flex items-center justify-end gap-2 pointer-events-auto">
       {hud.showTelemetry && (
         <span
-          class={`px-2.5 py-1 rounded-full bg-slate-950/90 border border-slate-700 font-mono text-[11px] ${ACCENTS[accent].text}`}
+          class={`tag px-2.5 py-1 font-mono text-[11px] ${ACCENTS[accent].text}`}
         >
           {telemetryText(hud)}
         </span>
       )}
       <button
         onClick={hud.onReturnToHub}
-        class="px-3 py-1 rounded-full bg-white/95 hover:bg-white text-slate-900 font-black text-xs shadow cursor-pointer"
+        class="btn px-3 py-1 bg-white/95 hover:bg-white text-ink text-xs"
       >
         Menu{hud.exitVoteCount > 0 ? ` (${hud.exitVoteCount}/${hud.exitVoteTotal})` : ''}
       </button>
-      <button onClick={hud.onToggleMute} class={secondary}>
-        {hud.muted ? 'Audio: OFF' : 'Audio: ON'}
-      </button>
+      <AudioButton level={hud.audioLevel} onClick={hud.onToggleMute} class={secondary} />
       <button onClick={hud.onResetGame} class={secondary}>
         Reset
       </button>
@@ -140,47 +145,44 @@ export function HudControls({ hud, accent = 'sky' }: { hud: HudProps; accent?: A
 /** Rectangular variant of `HudControls`, which also shows who is voting to leave. */
 export function ScorecardControls({ hud, addPlayer = false }: { hud: HudProps; addPlayer?: boolean }) {
   const secondary =
-    'px-3 py-1.5 rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs cursor-pointer';
+    'btn px-3 py-1.5 bg-slate-900/85 hover:bg-slate-800 text-slate-200 text-xs';
   return (
     <div class="ml-auto flex items-center gap-2">
       {hud.exitVoteCount > 0 && (
         <div
           data-exit-vote-banner="true"
-          class="px-3 py-1 rounded-full bg-rose-500/90 border border-rose-300 text-white font-black text-xs shadow-lg flex items-center gap-1.5 animate-pulse"
+          class="sticker px-3 py-1 bg-ketchup text-white font-display text-xs flex items-center gap-1.5"
         >
           <span>
-            🚪 Exit Vote: {hud.exitVoteCount}/{hud.exitVoteTotal}
+            Exit Vote: {hud.exitVoteCount}/{hud.exitVoteTotal}
           </span>
-          <span>
-            {hud.connectedPlayers
-              .filter((p) => p.connected && hud.exitVotes[p.playerId])
-              .map(emojiOf)
-              .join('')}
-          </span>
+          {hud.connectedPlayers
+            .filter((p) => p.connected && hud.exitVotes[p.playerId])
+            .map((p) => (
+              <FoodIcon key={p.playerId} id={p.characterId} className="w-4 h-4" />
+            ))}
         </div>
       )}
       {hud.showTelemetry && (
-        <div class="px-3 py-1 rounded-lg bg-slate-950/85 border border-emerald-500/40 text-emerald-300 font-mono text-xs">
+        <div class="tag px-3 py-1 text-emerald-300 font-mono text-xs">
           {telemetryText(hud)}
         </div>
       )}
       <button
         onClick={hud.onReturnToHub}
-        class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-white text-slate-900 font-extrabold text-xs cursor-pointer"
+        class="btn px-3 py-1.5 bg-slate-100 hover:bg-white text-ink text-xs"
       >
         Menu
       </button>
       {addPlayer && (
         <button
           onClick={hud.onOpenQrModal}
-          class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer"
+          class="btn px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs"
         >
           + Add Player (QR)
         </button>
       )}
-      <button onClick={hud.onToggleMute} class={secondary}>
-        {hud.muted ? 'Audio: OFF' : 'Audio: ON'}
-      </button>
+      <AudioButton level={hud.audioLevel} onClick={hud.onToggleMute} class={secondary} />
       <button onClick={hud.onResetGame} class={secondary}>
         Reset
       </button>
@@ -198,7 +200,7 @@ export function QrModal({ hud }: { hud: HudProps }) {
       signalingStatus={hud.signalingStatus}
       connectedPlayers={hud.connectedPlayers}
       partyHostId={hud.partyHostId}
-      muted={hud.muted}
+      audioLevel={hud.audioLevel}
       isModalOverlay
       onEnterHub={hud.onCloseQrModal}
       onCloseModal={hud.onCloseQrModal}
@@ -215,10 +217,10 @@ export function PlayerTag({ player, leaderPlayerId }: { player: HudPlayer; leade
     <>
       <FoodIcon id={player.characterId} className="w-4 h-4 shrink-0" />
       <span
-        class="text-xs font-black truncate inline-flex items-center gap-0.5"
+        class="text-xs font-display truncate"
         style={{ color: themeHex(player) }}
       >
-        {leaderPlayerId === player.playerId && <CrownIcon className="w-3 h-3" />}
+        <LeaderCrown player={player} leaderPlayerId={leaderPlayerId} />
         {player.name}
       </span>
     </>
@@ -250,10 +252,10 @@ export function ScoreTable<P extends HudPlayer & { totalScore: number }>(props: 
   const { accent, grid, columns, total = (p: P) => p.totalScore } = props;
   return (
     <div
-      class={`bg-slate-950/90 border rounded-2xl overflow-hidden shadow-xl ${ACCENTS[accent].borderSoft} ${props.className ?? ''}`}
+      class={`board overflow-hidden ${ACCENTS[accent].borderSoft} ${props.className ?? ''}`}
     >
       <div
-        class={`grid ${grid} text-[11px] font-black text-slate-300 bg-slate-900/80 px-3 py-1 border-b border-white/10`}
+        class={`grid ${grid} text-[11px] font-display text-slate-300 bg-slate-900/80 px-3 py-1 border-b border-white/10`}
       >
         <div>{props.playerLabel}</div>
         {columns.map((c) => (
@@ -271,8 +273,8 @@ export function ScoreTable<P extends HudPlayer & { totalScore: number }>(props: 
           }`}
         >
           <div class="flex items-center gap-1.5 truncate">
-            {props.leaderPlayerId === p.playerId && <span title="Party Champion">👑</span>}
-            <span>{emojiOf(p)}</span>
+            <LeaderCrown player={p} leaderPlayerId={props.leaderPlayerId} />
+            <FoodIcon id={p.characterId} className="w-4 h-4 shrink-0" />
             <span class="truncate">{p.name}</span>
           </div>
           {columns.map((c) => (
@@ -280,7 +282,7 @@ export function ScoreTable<P extends HudPlayer & { totalScore: number }>(props: 
               {c.value(p) ?? '·'}
             </div>
           ))}
-          <div class="text-right font-mono font-black text-amber-300">{total(p)}</div>
+          <div class="text-right font-display text-amber-300">{total(p)}</div>
         </div>
       ))}
     </div>
@@ -300,21 +302,21 @@ export function ActivePlayerDock(props: {
   const pct = gauge ? Math.round(gauge.value * 100) : 0;
   return (
     <div class="flex items-end justify-between gap-3">
-      <div class="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-950/92 border border-white/15">
-        <span class="text-2xl">{emojiOf(player)}</span>
+      <div class="board pointer-events-auto flex items-center gap-3 px-4 py-2.5">
+        <FoodIcon id={player.characterId} className="w-8 h-8 shrink-0" />
         <div>
-          <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">{props.role}</div>
-          <div class="text-sm font-black" style={{ color: themeHex(player) }}>
-            {props.leaderPlayerId === player.playerId ? '👑 ' : ''}
+          <div class="text-[10px] font-display uppercase tracking-widest text-slate-400">{props.role}</div>
+          <div class="text-sm font-display" style={{ color: themeHex(player) }}>
+            <LeaderCrown player={player} leaderPlayerId={props.leaderPlayerId} />
             {player.name}
           </div>
         </div>
         {gauge && (
           <div class="w-28">
-            <div class="text-[10px] font-black text-slate-400 mb-0.5">
+            <div class="text-[10px] font-display text-slate-400 mb-0.5">
               {gauge.label} {pct}%
             </div>
-            <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+            <div class="gauge h-2.5">
               <div
                 class={`h-full bg-gradient-to-r transition-all ${gauge.gradient}`}
                 style={{ width: `${pct}%` }}
@@ -338,12 +340,12 @@ export function CourseProgress(props: {
   const leadM = Math.max(...racers.map((r) => r.z));
   return (
     <div
-      class={`w-full max-w-2xl mx-auto bg-slate-950/90 border rounded-2xl px-4 py-2 shadow-xl flex items-center gap-3 ${ACCENTS[accent].borderSoft}`}
+      class={`board w-full max-w-2xl mx-auto px-4 py-2 flex items-center gap-3 ${ACCENTS[accent].borderSoft}`}
     >
-      <span class={`font-mono text-sm font-black shrink-0 ${ACCENTS[accent].text}`}>
+      <span class={`text-sm font-display shrink-0 ${ACCENTS[accent].text}`}>
         {props.elapsedSec.toFixed(1)}s
       </span>
-      <div class="relative flex-1 h-2.5 rounded-full bg-slate-800 overflow-visible">
+      <div class="gauge relative flex-1 h-2.5 overflow-visible">
         <div class="absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-4 rounded bg-amber-300" />
         {racers.map((r) => (
           <span
@@ -356,7 +358,7 @@ export function CourseProgress(props: {
           />
         ))}
       </div>
-      <span class="text-[11px] font-black text-slate-200 shrink-0">
+      <span class="text-[11px] font-display text-slate-200 shrink-0">
         {Math.round(Math.min(courseLengthM, leadM))}/{courseLengthM}m
       </span>
     </div>
@@ -375,6 +377,8 @@ interface ResultRow {
   rank?: number;
 }
 
+const ResultTrophy = () => <TrophyIcon className="inline-block align-[-0.1em] mr-2 w-[1em] h-[1em]" />;
+
 /** Card without a backdrop, so the celebration behind it stays visible. */
 function ResultCard(props: {
   hud: HudProps;
@@ -387,20 +391,20 @@ function ResultCard(props: {
   const { hud, accent, buttonAccent = accent } = props;
   return (
     <div
-      class={`relative z-20 self-center pointer-events-auto bg-slate-950/92 border-2 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl ${ACCENTS[accent].border}`}
+      class={`board relative z-20 self-center pointer-events-auto p-6 w-full max-w-md text-center ${ACCENTS[accent].border}`}
     >
-      <div class={`text-xs font-black tracking-[0.2em] uppercase ${ACCENTS[accent].text}`}>{props.title}</div>
+      <div class={`text-xs font-display tracking-[0.2em] uppercase ${ACCENTS[accent].text}`}>{props.title}</div>
       {props.children}
       <div class="mt-5 flex gap-3 justify-center">
         <button
           onClick={hud.onResetGame}
-          class={`px-5 py-2.5 rounded-full font-black text-sm cursor-pointer ${ACCENTS[buttonAccent].button}`}
+          class={`btn px-5 py-2.5 text-sm ${ACCENTS[buttonAccent].button}`}
         >
           {props.replayLabel}
         </button>
         <button
           onClick={hud.onReturnToHub}
-          class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer"
+          class="btn px-5 py-2.5 bg-white/90 hover:bg-white text-ink text-sm"
         >
           Main Menu
         </button>
@@ -419,15 +423,18 @@ export function ChampionCard(props: {
 }) {
   return (
     <ResultCard {...props} replayLabel="Play Again">
-      <h2 class="text-3xl font-black text-white mt-1">🏆 {props.ranking[0]?.player.name}</h2>
+      <h2 class="text-3xl font-display text-white mt-1">
+        <ResultTrophy />
+        {props.ranking[0]?.player.name}
+      </h2>
       <div class="mt-4 flex flex-col gap-2">
         {props.ranking.map(({ player, score }, i) => (
           <div
             key={player.playerId}
-            class="flex items-center justify-between px-4 py-2 rounded-xl bg-white/10 text-white font-bold text-sm"
+            class="flex items-center justify-between px-4 py-2 rounded-sm bg-white/10 text-white font-bold text-sm"
           >
-            <span>
-              #{i + 1} {emojiOf(player)} {player.name}
+            <span class="flex items-center gap-2">
+              #{i + 1} <FoodIcon id={player.characterId} className="w-5 h-5" /> {player.name}
             </span>
             <span class="font-mono text-amber-300">{score}</span>
           </div>
@@ -451,12 +458,15 @@ export function DuelResult(props: {
   const { winners } = props;
   return (
     <ResultCard {...props} replayLabel="Rematch">
-      <div class="text-5xl mt-2 flex justify-center gap-3">
+      <div class="mt-2 flex justify-center gap-3">
         {winners.map((w) => (
-          <span key={w.playerId}>{emojiOf(w)}</span>
+          <FoodIcon key={w.playerId} id={w.characterId} className="w-14 h-14" />
         ))}
       </div>
-      <h2 class="text-3xl font-black text-white mt-1">🏆 {props.headline ?? winners[0]!.name}</h2>
+      <h2 class="text-3xl font-display text-white mt-1">
+        <ResultTrophy />
+        {props.headline ?? winners[0]!.name}
+      </h2>
       <p class="text-xs font-bold text-slate-300 mt-1">{props.detail}</p>
     </ResultCard>
   );
@@ -476,22 +486,22 @@ export function WinnerOverlay(props: {
   return (
     <div class="fixed inset-0 flex items-center justify-center bg-slate-950/78 z-30 pointer-events-auto">
       <div
-        class={`bg-slate-950/95 border-2 rounded-3xl p-6 w-full max-w-md text-center shadow-2xl ${accent.borderStrong}`}
+        class={`board p-6 w-full max-w-md text-center ${accent.borderStrong}`}
       >
-        <div class={`text-xs font-black uppercase tracking-[0.2em] ${accent.text}`}>{props.title}</div>
+        <div class={`text-xs font-display uppercase tracking-[0.2em] ${accent.text}`}>{props.title}</div>
         <div class="mt-2 flex items-center justify-center gap-2">
           <FoodIcon id={winner.characterId} className="w-10 h-10" />
-          <div class="text-3xl font-black text-white">{winner.name} Wins!</div>
+          <div class="text-3xl font-display text-white">{winner.name} Wins!</div>
         </div>
         {props.detail && (
-          <div class="text-lg font-mono font-black text-amber-300 mt-1">{props.detail}</div>
+          <div class="text-lg font-display text-amber-300 mt-1">{props.detail}</div>
         )}
         {ranking.length > 0 && (
           <div class="mt-4 space-y-1.5">
             {ranking.map(({ player, score, rank }, i) => (
               <div
                 key={player.playerId}
-                class="flex items-center justify-between px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-sm font-bold text-white"
+                class="flex items-center justify-between px-4 py-2 rounded-sm bg-slate-900 border border-slate-800 text-sm font-bold text-white"
               >
                 <span class="flex items-center gap-2">
                   <span class={accent.text}>#{rank ?? i + 1}</span>
@@ -506,13 +516,13 @@ export function WinnerOverlay(props: {
         <div class="mt-5 flex gap-2 justify-center">
           <button
             onClick={hud.onResetGame}
-            class={`px-5 py-2.5 rounded-xl font-black text-sm cursor-pointer ${accent.button}`}
+            class={`btn px-5 py-2.5 text-sm ${accent.button}`}
           >
             Play Again
           </button>
           <button
             onClick={hud.onReturnToHub}
-            class="px-5 py-2.5 rounded-xl bg-white/95 hover:bg-white text-slate-900 font-black text-sm cursor-pointer"
+            class="btn px-5 py-2.5 bg-white/95 hover:bg-white text-ink text-sm"
           >
             Main Menu
           </button>
@@ -522,15 +532,10 @@ export function WinnerOverlay(props: {
   );
 }
 
-const FINAL_GRADIENTS = {
-  amber: 'from-amber-400 to-orange-500',
-  emerald: 'from-emerald-400 to-cyan-400',
-} as const;
-
 /** Final standings of the scorecard sports, where a tie is possible. Sorted, best first. */
 export function FinalStandings(props: {
   hud: HudProps;
-  accent: keyof typeof FINAL_GRADIENTS;
+  accent: Accent;
   title: string;
   ranking: ResultRow[];
   isTie: boolean;
@@ -542,48 +547,54 @@ export function FinalStandings(props: {
   return (
     <div class="fixed inset-0 bg-slate-950/86 flex items-center justify-center p-4 pointer-events-auto z-30">
       <div
-        class={`w-full max-w-md bg-slate-900 border rounded-3xl p-8 text-center shadow-2xl ${accent.borderSoft}`}
+        class={`board w-full max-w-md p-8 text-center ${accent.borderSoft}`}
       >
         <div class={`text-xs font-extrabold uppercase tracking-widest ${accent.text}`}>{props.title}</div>
-        <div class="text-5xl mt-3">{isTie ? '🏆' : emojiOf(best.player)}</div>
+        <div class="mt-3 flex justify-center">
+          {isTie ? (
+            <TrophyIcon className="w-14 h-14" />
+          ) : (
+            <FoodIcon id={best.player.characterId} className="w-14 h-14" />
+          )}
+        </div>
         {ranking.length > 1 ? (
           <>
-            <h2 class="text-3xl font-black text-white mt-2">
-              {isTie ? 'TIE GAME!' : `🏆 ${best.player.name} WINS!`}
+            <h2 class="text-3xl font-display text-white mt-2">
+              {isTie ? 'TIE GAME!' : `${best.player.name} WINS!`}
             </h2>
             <div class="flex flex-col gap-2 my-5 text-left">
               {ranking.map(({ player, score }, rank) => (
                 <div
                   key={player.playerId}
-                  class="flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-950/80 border border-slate-700 border-l-4"
+                  class="flex items-center justify-between px-4 py-2.5 rounded-sm bg-slate-950/80 border border-slate-700 border-l-4"
                   style={{ borderLeftColor: themeHex(player) }}
                 >
-                  <span class="flex items-center gap-2.5 font-black text-white">
+                  <span class="flex items-center gap-2.5 font-display text-white">
                     <span class="text-slate-400 font-mono text-sm">#{rank + 1}</span>
-                    <span class="text-xl leading-none">{emojiOf(player)}</span>
+                    <FoodIcon id={player.characterId} className="w-6 h-6" />
                     <span>{player.name}</span>
                   </span>
-                  <span class={`text-xl font-black ${accent.text}`}>{score}</span>
+                  <span class={`text-xl font-display ${accent.text}`}>{score}</span>
                 </div>
               ))}
             </div>
           </>
         ) : (
           <>
-            <h2 class="text-4xl font-black text-white mt-2">Final Score</h2>
-            <div class={`text-7xl font-black my-4 ${accent.text}`}>{best.score}</div>
+            <h2 class="text-4xl font-display text-white mt-2">Final Score</h2>
+            <div class={`text-7xl font-display my-4 ${accent.text}`}>{best.score}</div>
           </>
         )}
         <div class="flex flex-col gap-2">
           <button
             onClick={hud.onResetGame}
-            class={`w-full py-3.5 rounded-2xl bg-gradient-to-r text-slate-950 font-black text-base cursor-pointer ${FINAL_GRADIENTS[props.accent]}`}
+            class={`btn w-full py-3.5 text-base ${accent.button}`}
           >
             Play Again
           </button>
           <button
             onClick={hud.onReturnToHub}
-            class="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-sm cursor-pointer"
+            class="btn w-full py-3 bg-slate-800 hover:bg-slate-700 text-white text-sm"
           >
             Back to Main Menu
           </button>

@@ -59,7 +59,7 @@ Before joining, players spin their real **Blender `.glb` food character** in 3D 
 | **Air Hockey** | 1–4P | 240Hz neon top-down rink, **3D side-rail arcade scoreboard**, anti-stall corner-escape AI, first to 7 & bracket |
 | **Clay Shooting** | 1–4P | Behind-player translucent POV, 3 animated trap arms, steady zero-spread aim |
 | **Archery** | 1–4P | Randomized per-arrow 2D diagonal gusts, curved drift, SVG wind compass, tilted flags & 12–24m rounds |
-| **Mini-Golf** | 1–4P | 5 tropical island holes with banks, water hazards, windmill & cup-oriented camera |
+| **Mini-Golf** | 1–4P | 5 holes drawn from 12 every match, with banks, water hazards, windmill & cup-oriented camera |
 | **Boxing** | 1–4P | Behind-the-back translucent POV, 2P split-screen, 92/106 BPM Groove & guard-breaking RUSH TIME!, tilt-to-slip, rhythmic knockdown get-up & 3–4P bracket |
 | **Frisbee** | 1–4P | Beach cove aerodynamic hyzer/anhyzer bank glide & floating sandbar targets |
 | **Baseball** | 1–4P | **Batter step-up ready confirmation**, tightened HR timing window, **surprise turbo heaters & late-breaking sliders/splitters/knuckleballs**, Golden Ball 2x |

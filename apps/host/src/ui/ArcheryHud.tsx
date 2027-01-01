@@ -22,10 +22,10 @@ export function ArcheryHud(props: SportHudProps<'archery'>) {
               const calm = spd < 0.35;
               return (
                 <div
-                  class={`flex items-center gap-2 pl-2 pr-3 py-1 rounded-full border text-xs font-black tracking-wide ${
+                  class={`flex items-center gap-2 tag pl-2 pr-3 py-1 text-xs font-display tracking-wide ${
                     calm
-                      ? 'bg-slate-950/88 border-slate-500/40 text-slate-200'
-                      : 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                      ? 'text-slate-200'
+                      : 'text-amber-200'
                   }`}
                 >
                   <svg viewBox="0 0 32 32" class="w-7 h-7 shrink-0">
@@ -44,8 +44,8 @@ export function ArcheryHud(props: SportHudProps<'archery'>) {
                     )}
                   </svg>
                   <div class="leading-tight">
-                    <div class="text-[11px] font-black font-mono text-white">{spd.toFixed(1)} m/s</div>
-                    <div class="text-[9px] font-black uppercase tracking-wider opacity-90">{snapshot.windLabel.replace(/\s*[→↗↑↖←↙↓↘]/g, '')}</div>
+                    <div class="text-[11px] font-display text-white">{spd.toFixed(1)} m/s</div>
+                    <div class="text-[9px] font-display uppercase tracking-wider opacity-90">{snapshot.windLabel.replace(/\s*[→↗↑↖←↙↓↘]/g, '')}</div>
                   </div>
                 </div>
               );

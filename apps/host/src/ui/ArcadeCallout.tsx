@@ -9,62 +9,17 @@ export interface ArcadeCalloutProps {
   className?: string;
 }
 
-interface ThemePalette {
-  gradient: string;
-  accent: string;
-  dropShadow: string;
-  streak: string;
-}
-
-const CALLOUT_THEMES: Record<CalloutTheme, ThemePalette> = {
-  gold: {
-    gradient: 'bg-gradient-to-b from-white via-yellow-200 to-amber-400',
-    accent: 'text-yellow-300',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(120,53,15,0.92)) drop-shadow(0 0 26px rgba(250,204,21,0.75))',
-    streak: 'bg-gradient-to-r from-transparent via-yellow-300 to-transparent shadow-[0_0_14px_rgba(250,204,21,0.9)]',
-  },
-  sunset: {
-    gradient: 'bg-gradient-to-b from-white via-amber-100 to-orange-400',
-    accent: 'text-amber-200',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(15,23,42,0.88)) drop-shadow(0 0 22px rgba(251,146,60,0.68))',
-    streak: 'bg-gradient-to-r from-transparent via-orange-300 to-transparent shadow-[0_0_12px_rgba(251,146,60,0.8)]',
-  },
-  emerald: {
-    gradient: 'bg-gradient-to-b from-white via-emerald-200 to-teal-400',
-    accent: 'text-emerald-200',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(6,78,59,0.92)) drop-shadow(0 0 24px rgba(52,211,153,0.72))',
-    streak: 'bg-gradient-to-r from-transparent via-emerald-300 to-transparent shadow-[0_0_14px_rgba(52,211,153,0.85)]',
-  },
-  sky: {
-    gradient: 'bg-gradient-to-b from-white via-sky-200 to-cyan-400',
-    accent: 'text-sky-200',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(12,74,110,0.92)) drop-shadow(0 0 24px rgba(56,189,248,0.72))',
-    streak: 'bg-gradient-to-r from-transparent via-sky-300 to-transparent shadow-[0_0_14px_rgba(56,189,248,0.85)]',
-  },
-  rose: {
-    gradient: 'bg-gradient-to-b from-white via-rose-200 to-pink-500',
-    accent: 'text-rose-200',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(76,5,25,0.92)) drop-shadow(0 0 24px rgba(244,63,94,0.75))',
-    streak: 'bg-gradient-to-r from-transparent via-rose-400 to-transparent shadow-[0_0_14px_rgba(244,63,94,0.85)]',
-  },
-  violet: {
-    gradient: 'bg-gradient-to-b from-white via-fuchsia-200 to-purple-400',
-    accent: 'text-fuchsia-200',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(59,7,100,0.92)) drop-shadow(0 0 24px rgba(192,132,252,0.75))',
-    streak: 'bg-gradient-to-r from-transparent via-fuchsia-300 to-transparent shadow-[0_0_14px_rgba(192,132,252,0.85)]',
-  },
-  slate: {
-    gradient: 'bg-gradient-to-b from-white via-slate-200 to-slate-400',
-    accent: 'text-slate-200',
-    dropShadow: 'drop-shadow(0 4px 0 rgba(15,23,42,0.92)) drop-shadow(0 0 18px rgba(148,163,184,0.55))',
-    streak: 'bg-gradient-to-r from-transparent via-slate-300 to-transparent shadow-[0_0_10px_rgba(148,163,184,0.7)]',
-  },
+const CALLOUT_THEMES: Record<CalloutTheme, { text: string; streak: string }> = {
+  gold: { text: 'text-mustard', streak: 'bg-mustard' },
+  sunset: { text: 'text-orange-300', streak: 'bg-orange-400' },
+  emerald: { text: 'text-emerald-300', streak: 'bg-emerald-400' },
+  sky: { text: 'text-sky-300', streak: 'bg-sky-400' },
+  rose: { text: 'text-rose-400', streak: 'bg-rose-500' },
+  violet: { text: 'text-fuchsia-300', streak: 'bg-fuchsia-400' },
+  slate: { text: 'text-slate-200', streak: 'bg-slate-300' },
 };
 
-/**
- * Shared boxless arcade-sports floating typography used across all 12 sport HUDs.
- * No rounded box, border, or backdrop fill — pure glowing gradient text with sharp shadow & streak.
- */
+/** Boxless floating lettering shared by every sport HUD: solid colour, inked outline and a streak. */
 export function ArcadeCallout(props: ArcadeCalloutProps) {
   const {
     text,
@@ -85,27 +40,12 @@ export function ArcadeCallout(props: ArcadeCalloutProps) {
       class={`pointer-events-none select-none animate-swish-callout flex flex-col items-center text-center ${className}`}
     >
       <div class="flex flex-wrap items-baseline justify-center gap-2.5 max-w-3xl leading-none">
-        <span
-          class={`${textSize} font-black uppercase tracking-tight bg-clip-text text-transparent ${pal.gradient}`}
-          style={{ filter: pal.dropShadow }}
-        >
-          {text}
-        </span>
-        {accent && (
-          <span
-            class={`${accentSize} font-black ${pal.accent}`}
-            style={{ filter: 'drop-shadow(0 3px 0 rgba(15,23,42,0.88))' }}
-          >
-            {accent}
-          </span>
-        )}
+        <span class={`callout-ink font-display uppercase ${textSize} ${pal.text}`}>{text}</span>
+        {accent && <span class={`callout-ink font-display text-white ${accentSize}`}>{accent}</span>}
       </div>
-      <div class={`mt-1.5 h-[3px] ${streakWidth} rounded-full ${pal.streak}`} />
+      <div class={`mt-2.5 h-1.5 border-2 border-ink box-content ${streakWidth} ${pal.streak}`} />
       {subtitle && (
-        <div
-          class="mt-1 text-xs sm:text-sm font-black uppercase tracking-[0.22em] text-white"
-          style={{ textShadow: '0 2px 6px rgba(15,23,42,0.95), 0 1px 0 rgba(15,23,42,0.95)' }}
-        >
+        <div class="callout-ink mt-2 font-display text-sm sm:text-base uppercase tracking-wider text-white">
           {subtitle}
         </div>
       )}

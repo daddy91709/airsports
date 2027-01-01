@@ -38,7 +38,7 @@ function ReticleRing({ plane }: { plane: DogfightPlaneSnapshot }) {
         <circle cx="32" cy="32" r="2.2" fill={plane.shieldTimer > 0 ? '#7dd3fc' : '#ffffff'} />
       </svg>
       {plane.overheated && (
-        <span class="text-[10px] font-black tracking-widest text-amber-300 -mt-1">RELOAD</span>
+        <span class="text-[10px] font-display tracking-widest text-amber-300 -mt-1">RELOAD</span>
       )}
     </div>
   );
@@ -78,25 +78,25 @@ export function DogfightHud(props: SportHudProps<'dogfight'>) {
       <div class="flex flex-col gap-2">
         <HudControls hud={props} accent="sky" />
 
-        <div class="w-full max-w-2xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-slate-950/90 border border-sky-400/40 rounded-2xl px-4 py-2 shadow-2xl">
+        <div class="board w-full max-w-2xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-sky-400/40 px-4 py-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <FoodIcon id={f0.characterId} className="w-5 h-5 shrink-0" />
-              <span class="text-xs font-black truncate" style={{ color: getThemeColorById(f0.themeColor).hex }}>
+              <span class="text-xs font-display truncate" style={{ color: getThemeColorById(f0.themeColor).hex }}>
                 {f0.name}
               </span>
             </div>
             <BalloonPips count={f0.balloons} shieldActive={f0.shieldTimer > 0} />
           </div>
 
-          <div class="text-center px-3 py-0.5 rounded-xl bg-slate-900 border border-slate-700 font-mono text-lg font-black text-white">
+          <div class="text-center px-3 py-0.5 rounded-sm bg-slate-900 border border-slate-700 text-lg font-display text-white">
             {Math.ceil(snapshot.timeLeft)}s
           </div>
 
           <div class="flex items-center justify-between gap-2">
             <BalloonPips count={f1.balloons} shieldActive={f1.shieldTimer > 0} />
             <div class="flex items-center gap-2 min-w-0">
-              <span class="text-xs font-black truncate" style={{ color: getThemeColorById(f1.themeColor).hex }}>
+              <span class="text-xs font-display truncate" style={{ color: getThemeColorById(f1.themeColor).hex }}>
                 {f1.name}
               </span>
               <FoodIcon id={f1.characterId} className="w-5 h-5 shrink-0" />

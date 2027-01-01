@@ -12,6 +12,7 @@
   "dependencies": {
     "@airsports/game-core": "0.1.0",
     "@airsports/protocol": "0.1.0",
+    "@fontsource/lilita-one": "^6.0.0",
     "preact": "^10.26.4",
     "qrcode": "^1.5.4",
     "three": "^0.174.0"

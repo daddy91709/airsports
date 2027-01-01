@@ -5,7 +5,9 @@ import {
   getCharacterById,
   getThemeColorById,
 } from '@airsports/protocol';
-import { CrownIcon, FoodIcon } from './HubArtwork.js';
+import type { AudioLevel } from '../audio/AudioEngine.js';
+import { AudioButton } from './AudioButton.js';
+import { CrownIcon, FoodIcon, Logo } from './HubArtwork.js';
 
 export interface PartyLobbyProps {
   roomCode: string;
@@ -13,7 +15,7 @@ export interface PartyLobbyProps {
   signalingStatus: 'connecting' | 'online' | 'offline';
   connectedPlayers: PlayerSummary[];
   partyHostId: string | null;
-  muted: boolean;
+  audioLevel: AudioLevel;
   isModalOverlay?: boolean;
   onEnterHub: () => void;
   onCloseModal?: () => void;
@@ -27,7 +29,7 @@ export function PartyLobby(props: PartyLobbyProps) {
     signalingStatus,
     connectedPlayers,
     partyHostId,
-    muted,
+    audioLevel,
     isModalOverlay = false,
     onEnterHub,
     onCloseModal,
@@ -56,34 +58,27 @@ export function PartyLobby(props: PartyLobbyProps) {
     <div
       class={`fixed inset-0 flex items-center justify-center p-4 sm:p-8 pointer-events-auto ${
         isModalOverlay
-          ? 'bg-slate-950/78 z-50'
-          : 'bg-gradient-to-br from-sky-100 via-slate-100 to-cyan-100 z-30'
+          ? 'bg-ink/80 z-50'
+          : 'tablecloth z-30'
       }`}
     >
-      <div class="relative w-full max-w-4xl rounded-[2rem] bg-white/95 border-2 border-white shadow-[0_18px_50px_rgba(14,116,144,0.18)] p-6 sm:p-9">
+      <div class="ticket w-full max-w-4xl p-6 sm:p-9">
         {!isModalOverlay && (
-          <div class="flex items-center justify-between mb-6 pb-4 border-b border-slate-200/80">
+          <div class="flex items-center justify-between mb-6 pb-4 border-b-2 border-dashed border-ink/30">
             <div class="flex items-center gap-3">
-              <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-white font-black tracking-wider text-sm shadow-sm">
-                AIRSPORTS PARTY
-              </span>
-              <span class="text-xs font-extrabold text-slate-500 tracking-wide">
+              <Logo />
+              <span class="text-sm font-bold text-ink/70">
                 Connect phones first, then pick your minigame!
               </span>
             </div>
-            <button
-              onClick={onToggleMute}
-              class="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
-            >
-              {muted ? 'Audio: OFF' : 'Audio: ON'}
-            </button>
+            <AudioButton level={audioLevel} onClick={onToggleMute} class="btn px-3 py-1.5 bg-white text-xs" />
           </div>
         )}
 
         <div class="grid sm:grid-cols-2 gap-7 items-center">
           {/* QR Card */}
-          <div class="flex flex-col items-center bg-gradient-to-b from-white to-slate-50 rounded-3xl p-5 border-2 border-sky-200 shadow-inner">
-            <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
+          <div class="flex flex-col items-center">
+            <div class="bg-white p-3 border-4 border-ink -rotate-1">
               {qrDataUrl ? (
                 <img src={qrDataUrl} alt="Controller QR Code" class="w-48 h-48 sm:w-52 sm:h-52" />
               ) : (
@@ -92,10 +87,10 @@ export function PartyLobby(props: PartyLobbyProps) {
                 </div>
               )}
             </div>
-            <div class="mt-3 text-slate-900 font-black tracking-[0.28em] text-3xl">
+            <div class="mt-4 font-display tracking-[0.2em] text-5xl text-ketchup">
               {roomCode || '----'}
             </div>
-            <div class="text-[11px] text-slate-500 mt-1 break-all text-center max-w-xs">
+            <div class="text-xs text-ink/60 mt-1 break-all text-center max-w-xs">
               {controllerUrl}
             </div>
           </div>
@@ -103,26 +98,26 @@ export function PartyLobby(props: PartyLobbyProps) {
           {/* Connected Players & CTA */}
           <div class="flex flex-col gap-4">
             <div>
-              <div class="text-xs font-black uppercase tracking-[0.18em] text-sky-600">
+              <div class="text-sm font-display uppercase tracking-wider text-basil">
                 {isModalOverlay ? 'Add More Players' : 'Step 1 • Party Lobby'}
               </div>
-              <h1 class="text-3xl font-black text-slate-900 mt-1 leading-tight">
+              <h1 class="text-4xl font-display mt-1 leading-tight">
                 {isModalOverlay ? 'Scan QR to Join' : 'Connect Your Phones'}
               </h1>
-              <p class="text-sm text-slate-600 mt-1.5 leading-relaxed">
+              <p class="text-sm text-ink/75 mt-1.5 leading-relaxed">
                 Up to 4 players pick a cute food character &amp; color on their smartphone.
                 Then everyone points their phone at the TV to vote for the next game!
               </p>
             </div>
 
-            <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3.5">
-              <div class="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-slate-500 mb-2.5">
+            <div class="border-y-2 border-dashed border-ink/30 py-3.5">
+              <div class="flex items-center justify-between text-xs font-display uppercase tracking-wider text-ink/70 mb-2.5">
                 <span>
                   Players ({onlineCount}/{connectedPlayers.length} online)
                 </span>
                 <span
                   class={
-                    signalingStatus === 'online' ? 'text-emerald-600' : 'text-amber-600'
+                    signalingStatus === 'online' ? 'text-basil' : 'text-ketchup'
                   }
                 >
                   {signalingStatus.toUpperCase()}
@@ -131,7 +126,7 @@ export function PartyLobby(props: PartyLobbyProps) {
 
               <div class="grid grid-cols-1 gap-2">
                 {connectedPlayers.length === 0 ? (
-                  <div class="text-xs font-semibold text-slate-500 py-3 text-center">
+                  <div class="text-sm font-semibold text-ink/60 py-3 text-center">
                     Waiting for phones to scan the QR code...
                   </div>
                 ) : (
@@ -142,7 +137,7 @@ export function PartyLobby(props: PartyLobbyProps) {
                     return (
                       <div
                         key={p.playerId}
-                        class="flex items-center justify-between bg-white rounded-xl px-3 py-2 border border-slate-200 border-l-4 shadow-sm"
+                        class="flex items-center justify-between bg-white px-3 py-2 border-l-[6px]"
                         style={{ borderLeftColor: themeSpec.hex }}
                       >
                         <div class="flex items-center gap-2.5 min-w-0">
@@ -150,28 +145,28 @@ export function PartyLobby(props: PartyLobbyProps) {
                           <div class="min-w-0">
                             <div class="flex items-center gap-1.5">
                               <span
-                                class="text-[10px] font-black uppercase"
+                                class="text-xs font-display uppercase"
                                 style={{ color: themeSpec.hex }}
                               >
                                 P{p.slot}
                               </span>
-                              <span class="text-sm font-black text-slate-900 truncate">
+                              <span class="text-base font-display truncate">
                                 {p.name}
                               </span>
                               {isHost && (
-                                <span class="px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-700 text-[9px] font-black inline-flex items-center gap-0.5">
+                                <span class="px-1.5 py-0.5 bg-mustard text-[9px] font-display inline-flex items-center gap-0.5">
                                   <CrownIcon className="w-3 h-3" />
                                   HOST
                                 </span>
                               )}
                             </div>
-                            <div class="text-[10px] font-bold text-slate-400">
+                            <div class="text-[11px] font-bold text-ink/50">
                               {charSpec.name} • {themeSpec.name}
                             </div>
                           </div>
                         </div>
                         <span
-                          class={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          class={`font-mono text-[10px] font-bold px-2 py-0.5 ${
                             !p.connected
                               ? 'bg-amber-100 text-amber-700'
                               : p.transport === 'webrtc'
@@ -195,14 +190,14 @@ export function PartyLobby(props: PartyLobbyProps) {
             {isModalOverlay ? (
               <button
                 onClick={onCloseModal}
-                class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:brightness-105 text-white font-black text-sm shadow-lg cursor-pointer"
+                class="btn w-full py-3.5 bg-basil text-white text-base"
               >
                 Done • Return to Game Menu
               </button>
             ) : (
               <button
                 onClick={onEnterHub}
-                class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600 hover:brightness-105 text-white font-black text-base shadow-[0_8px_24px_rgba(14,165,233,0.4)] cursor-pointer transition-transform active:scale-[0.98]"
+                class="btn w-full py-3.5 bg-ketchup text-white text-xl"
               >
                 Open Game Menu →
               </button>

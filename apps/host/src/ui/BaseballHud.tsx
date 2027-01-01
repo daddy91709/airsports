@@ -15,15 +15,15 @@ export function BaseballHud(props: SportHudProps<'baseball'>) {
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
             {snapshot.isGoldenPitch ? (
-              <span class="px-3 py-1 rounded-full border text-xs font-black bg-amber-400 text-slate-950 border-yellow-200 animate-pulse">
+              <span class="sticker px-3 py-1 text-xs font-display bg-mustard text-ink">
                 GOLDEN PITCH (2x)
               </span>
             ) : snapshot.phase === 'pitching' ? (
               <span
-                class={`px-3 py-1 rounded-full border text-xs font-black ${
+                class={`tag px-3 py-1 text-xs font-display ${
                   snapshot.pitchKind === 'turbo_heater'
-                    ? 'bg-rose-500 text-white border-rose-200'
-                    : 'bg-slate-950/90 text-sky-200 border-sky-400/50'
+                    ? 'text-rose-300'
+                    : 'text-sky-200'
                 }`}
               >
                 {snapshot.pitchLabel}
@@ -41,7 +41,7 @@ export function BaseballHud(props: SportHudProps<'baseball'>) {
           grid="grid-cols-[1.4fr_repeat(5,1fr)_0.7fr_0.8fr]"
           playerLabel="BATTER"
           columns={[
-            ...['P1', 'P2', 'P3', 'P4', '🔥P5'].map((label, i) => ({
+            ...['P1', 'P2', 'P3', 'P4', 'P5 x2'].map((label, i) => ({
               label,
               current: i === snapshot.pitchIndex,
               value: (p: BaseballPlayerSnapshot) => p.pitchPoints[i],

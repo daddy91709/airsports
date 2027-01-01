@@ -10,7 +10,7 @@ export function FrisbeeHud(props: SportHudProps<'frisbee'>) {
   const sorted = [...snapshot.players].sort((a, b) => b.totalScore - a.totalScore || b.bullseyes - a.bullseyes);
   const windLabel =
     Math.abs(snapshot.hole.windX) < 0.1
-      ? 'Calm Breeze'
+      ? 'calm'
       : `${snapshot.hole.windX > 0 ? '→' : '←'} ${Math.abs(snapshot.hole.windX * 4).toFixed(1)} kt`;
 
   return (
@@ -18,8 +18,8 @@ export function FrisbeeHud(props: SportHudProps<'frisbee'>) {
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-2 pointer-events-auto">
-            <span class="px-3 py-1 rounded-full bg-slate-950/75 border border-amber-300/40 text-amber-200 text-xs font-bold">
-              🌬️ {windLabel}
+            <span class="tag px-3 py-1 text-amber-200 text-xs font-bold">
+              Wind: {windLabel}
             </span>
           </div>
 

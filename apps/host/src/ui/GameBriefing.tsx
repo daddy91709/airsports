@@ -1,7 +1,10 @@
+import type { AudioLevel } from '../audio/AudioEngine.js';
+import { type SportRecord, formatRecord } from '../game/records.js';
+import { AudioButton } from './AudioButton.js';
+import { CrownIcon, FoodIcon, SportMiniIcon, TrophyIcon } from './HubArtwork.js';
 import {
   type MinigameId,
   type PlayerSummary,
-  getCharacterById,
   getMinigameById,
   getThemeColorById,
 } from '@airsports/protocol';
@@ -12,10 +15,11 @@ export interface GameBriefingProps {
   roomCode: string;
   connectedPlayers: PlayerSummary[];
   partyHostId: string | null;
+  record: SportRecord | undefined;
   readyMap: Readonly<Record<string, boolean>>;
   readyCount: number;
   totalPlayers: number;
-  muted: boolean;
+  audioLevel: AudioLevel;
   onStartMatch: () => void;
   onReturnToHub: () => void;
   onToggleMute: () => void;
@@ -1072,11 +1076,11 @@ function JetSkiTurboSvg() {
 const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
   bowling: {
     steps: [
-      { badge: 'Step 1 • Aim', title: 'Point & Adjust Lane', desc: 'Point your phone at the pins to aim left/right. Use ◀ Left / Right ▶ to slide on the lane.', illustration: BowlingAimSvg },
+      { badge: 'Step 1 • Aim', title: 'Point & Adjust Lane', desc: 'Point your phone at the pins to aim left/right. Use the Left / Right buttons to slide on the lane.', illustration: BowlingAimSvg },
       { badge: 'Step 2 • Lock', title: 'Press & Hold Thumb', desc: 'Hold your thumb on the big pad before throwing. Your aim locks automatically so every throw stays dead-on!', illustration: BowlingLockSvg },
       { badge: 'Step 3 • Swing', title: 'Swing & Release', desc: 'Swing your arm back, then forward toward the TV and lift your thumb to release! Twist wrist slightly for hook spin.', illustration: BowlingSwingSvg },
     ],
-    touchHint: '👆 Touch Mode: Swipe UP fast for power • Curve left/right for spin',
+    touchHint: 'Touch Mode: Swipe UP fast for power • Curve left/right for spin',
   },
   chambara: {
     steps: [
@@ -1084,7 +1088,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Lock', title: 'Hold to Guard & Parry', desc: "Press & hold the pad to GUARD along your phone's angle. Parry a strike to leave your rival off-balance for 1 second!", illustration: ChambaraGuardSvg },
       { badge: 'Step 3 • Ring Out', title: 'Splash for Victory!', desc: 'Watch out — the concentric arena rings shrink over time! Local 2P uses split-screen; 3–4P runs a Best-of-3 elimination tournament!', illustration: ChambaraRingOutSvg },
     ],
-    touchHint: '👆 Touch Mode: Swipe any angle (incl. diagonal) to Slash • Hold Guard to Parry!',
+    touchHint: 'Touch Mode: Swipe any angle (incl. diagonal) to Slash • Hold Guard to Parry!',
   },
   darts: {
     steps: [
@@ -1092,7 +1096,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Lock', title: 'Press & Hold Thumb', desc: 'Hold your thumb on the big pad before throwing to lock your line steady against the dartboard wobble!', illustration: DartSteadySvg },
       { badge: 'Step 3 • Flick', title: 'Wrist Flick & Release', desc: 'Give a crisp forward flick toward the board and lift your thumb! 3 darts per turn across 5 high-score rounds.', illustration: DartFlickSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag crosshair • Tap or Swipe UP to throw',
+    touchHint: 'Touch Mode: Drag crosshair • Tap or Swipe UP to throw',
   },
   pingpong: {
     steps: [
@@ -1100,7 +1104,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Timing', title: 'Watch the Green Halo!', desc: "Wait for the orange ball to bounce on your side and light up with a GREEN HALO — that's your sweet spot to strike!", illustration: PingPongHaloSvg },
       { badge: 'Step 3 • Rally', title: 'Spin Shots & Smashes!', desc: 'First to 11! HOLD + SWING on the green halo for Spin & Smashes (watch out for long or net shots!). 2P uses split-screen; 3–4P = Tournament!', illustration: PingPongSmashSvg },
     ],
-    touchHint: '👆 Touch Mode: Tap or Swipe Left/Right to place forehand & smash winners!',
+    touchHint: 'Touch Mode: Tap or Swipe Left/Right to place forehand & smash winners!',
   },
   tennis: {
     steps: [
@@ -1108,7 +1112,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Shot', title: 'Drive, Lob & Smash!', desc: 'Swipe Left/Right for crisp volleys, UP for high Lobs over net players, or DOWN for blistering Smashes!', illustration: TennisSwingSvg },
       { badge: 'Step 3 • Rally', title: '2v2 Doubles • First to 2!', desc: 'Classic 0-15-30-40-DEUCE-AD-GAME scoring on a shared full-court camera! Max 4 human players.', illustration: TennisRallySvg },
     ],
-    touchHint: '👆 Touch Mode: Point & tap a grey box • Swipe L/R = Shot, UP = Lob, DOWN = Smash!',
+    touchHint: 'Touch Mode: Point & tap a grey box • Swipe L/R = Shot, UP = Lob, DOWN = Smash!',
   },
   airhockey: {
     steps: [
@@ -1116,7 +1120,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Bank', title: 'Fast Bank Shots!', desc: 'Angle deflections off the neon side rails to surprise your opponent and defend your crease!', illustration: AirHockeyBankSvg },
       { badge: 'Step 3 • Score', title: 'First to 7 Wins!', desc: 'Track live scores on the 3D side rail arcade board! First to 7 goals wins (3–4P runs an elimination tournament!).', illustration: AirHockeyGoalSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag directly across the neon pad to block & strike the puck!',
+    touchHint: 'Touch Mode: Drag directly across the neon pad to block & strike the puck!',
   },
   clayshooting: {
     steps: [
@@ -1124,7 +1128,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Aim', title: 'Pinpoint Zero Spread!', desc: 'Track each clay with a smooth, steady reticle — zero artificial tremor and crisp pinpoint accuracy!', illustration: ClayAimSvg },
       { badge: 'Step 3 • Fire', title: '2 Shells • Shatter Clays!', desc: 'Tap to fire up to 2 shotgun shells per clay! Shatter gold bonus clays cleanly for high-score combos.', illustration: ClayShatterSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag reticle smoothly onto the clay • Tap to fire!',
+    touchHint: 'Touch Mode: Drag reticle smoothly onto the clay • Tap to fire!',
   },
   archery: {
     steps: [
@@ -1132,15 +1136,15 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Draw', title: 'Hold to Draw Bow', desc: 'Press & hold to pull back the bowstring to full power (~1s). You can still fine-tune aim while drawing!', illustration: ArcheryTensionSvg },
       { badge: 'Step 3 • Loose', title: 'Release for Gold 10!', desc: 'Lift your thumb near full draw to loose your arrow across 4 rounds from 12m to 24m!', illustration: ArcheryReleaseSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag to aim • Hold pad to draw & lift to loose',
+    touchHint: 'Touch Mode: Drag to aim • Hold pad to draw & lift to loose',
   },
   golf: {
     steps: [
-      { badge: 'Step 1 • Aim', title: 'Line Up Your Putt', desc: 'Point your phone or tap ◀ Aim / Aim ▶ to line up the dotted trajectory — bank shots off wooden rails work great!', illustration: GolfAimSvg },
+      { badge: 'Step 1 • Aim', title: 'Line Up Your Putt', desc: 'Point your phone or tap the Aim buttons to line up the dotted trajectory — bank shots off wooden rails work great!', illustration: GolfAimSvg },
       { badge: 'Step 2 • Lock', title: 'Press & Hold Thumb', desc: 'Hold your thumb on the big pad before putting. Your aim locks automatically so every putt stays dead-on!', illustration: GolfLockSvg },
       { badge: 'Step 3 • Putt', title: 'Gentle Pendulum Putt', desc: 'Pendulum swing gently for soft taps or faster for long drives across 5 tropical island holes. Lowest strokes wins!', illustration: GolfPuttSvg },
     ],
-    touchHint: '👆 Touch Mode: Swipe UP for putt power • ◀/▶ to aim',
+    touchHint: 'Touch Mode: Swipe UP for putt power • Aim buttons to line up',
   },
   boxing: {
     steps: [
@@ -1148,7 +1152,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Defend', title: 'Guard & Weave!', desc: 'Tilt your phone left/right to slip incoming telegraphed punches for a Counter Window + huge Groove, or hold Guard to block!', illustration: BoxingGuardSvg },
       { badge: 'Step 3 • KO!', title: 'Fill Groove → RUSH TIME!', desc: 'Hit 100% Groove for 4s of RUSH TIME: glowing gloves smash straight through Guard! Knocked down? Punch on the beat (3x) to get up!', illustration: BoxingRushKoSvg },
     ],
-    touchHint: '👆 Touch Mode: Tap/Swipe pad to punch on-beat • Slip button to dodge • Hold Guard to block!',
+    touchHint: 'Touch Mode: Tap/Swipe pad to punch on-beat • Slip button to dodge • Hold Guard to block!',
   },
   frisbee: {
     steps: [
@@ -1156,7 +1160,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Bank', title: 'Tilt Wrist to Curve', desc: 'Tilt your wrist slightly left or right to bank your frisbee smoothly against the sea breeze!', illustration: FrisbeeBankSvg },
       { badge: 'Step 3 • Glide', title: 'Backhand Flick to Bullseye!', desc: 'Flick your wrist smoothly like a real backhand frisbee throw and release to land inside the 100pt Red Bullseye!', illustration: FrisbeeGlideSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag left/right to aim & set distance, lift to glide!',
+    touchHint: 'Touch Mode: Drag left/right to aim & set distance, lift to glide!',
   },
   baseball: {
     steps: [
@@ -1164,7 +1168,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Timing', title: 'Green Ring = Timing!', desc: 'Hold your phone like a bat! The instant the strike-zone ring turns BRIGHT GREEN, unleash your swing!', illustration: BaseballGreenRingSvg },
       { badge: 'Step 3 • Smash', title: 'Crush Outta the Park!', desc: 'Swing across your body for towering 120m+ Home Runs! Pitch #5 is a Golden Fireball worth DOUBLE points!', illustration: BaseballSwingSvg },
     ],
-    touchHint: '👆 Touch Mode: Tap or Swipe the Bat Pad right when the pitch crosses home plate!',
+    touchHint: 'Touch Mode: Tap or Swipe the Bat Pad right when the pitch crosses home plate!',
   },
   basketball: {
     steps: [
@@ -1172,7 +1176,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Grab', title: 'Hold to Grab Ball', desc: 'Press & hold the pad to pick up a ball from the cart beside you. No locked arc — your motion steers the shot!', illustration: BasketballGrabSvg },
       { badge: 'Step 3 • Shoot', title: 'Jump-Shot & Money Ball', desc: 'Swing upward smoothly toward the hoop and release! Your live swing drives both direction and power. Golden Money Balls count +2!', illustration: BasketballShootSvg },
     ],
-    touchHint: '👆 Touch Mode: Point & tap a cart • Hold & swipe UP toward hoop to shoot (Golden = +2!)',
+    touchHint: 'Touch Mode: Point & tap a cart • Hold & swipe UP toward hoop to shoot (Golden = +2!)',
   },
   curling: {
     steps: [
@@ -1180,7 +1184,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Slide', title: 'Slide the Stone', desc: 'Push forward smoothly to glide the granite stone down the icy sheet toward the painted rings!', illustration: CurlingSlideSvg },
       { badge: 'Step 3 • Sweep!', title: 'Shake / Tap to Sweep!', desc: 'Furiously shake your phone (or tap SWEEP!) to melt the ice and glide dead onto the center Button!', illustration: CurlingSweepSvg },
     ],
-    touchHint: '👆 Touch Mode: Pull & lift to slide stone • Rapidly tap SWEEP! while sliding!',
+    touchHint: 'Touch Mode: Pull & lift to slide stone • Rapidly tap SWEEP! while sliding!',
   },
   shuffleboard: {
     steps: [
@@ -1188,7 +1192,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Weight', title: 'Lock Line & Weight', desc: 'Hold your thumb on the slide pad to lock your line down the waxed maple cruise deck before pushing forward!', illustration: ShuffleWeightSvg },
       { badge: 'Step 3 • Slide', title: 'Score 10 or 15pt Hanger!', desc: 'Stop right on the far gold lip for a 15pt Hanger, or bump rival pucks cleanly off the edge!', illustration: ShuffleSlideSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag left/right to aim & set slide weight, lift to glide!',
+    touchHint: 'Touch Mode: Drag left/right to aim & set slide weight, lift to glide!',
   },
   cornhole: {
     steps: [
@@ -1196,7 +1200,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Toss', title: 'Hold & Underhand Toss', desc: 'Hold your thumb on the pad, swing underhand smoothly toward the hole and release!', illustration: CornholeTossSvg },
       { badge: 'Step 3 • Score', title: 'Sink for +3 or Slide +1!', desc: 'Sink a bag straight in for +3 or slide onto the deck for +1 — knock piled bags right into the hole!', illustration: CornholeScoreSvg },
     ],
-    touchHint: '👆 Touch Mode: Hold & swipe UP for tossing power and loft!',
+    touchHint: 'Touch Mode: Hold & swipe UP for tossing power and loft!',
   },
   dogfight: {
     steps: [
@@ -1204,7 +1208,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Fire', title: 'Hold Fire • Watch Reload', desc: 'Press & hold to fire manually (never auto-fire!). Release briefly when the reload ring empties!', illustration: DogfightFireSvg },
       { badge: 'Step 3 • Pop', title: 'Pop All 3 Balloons!', desc: 'Shoot rival tail balloons to pop them — popping gives a brief protective shield bubble!', illustration: DogfightBalloonSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag to steer & bank • Hold pad to fire!',
+    touchHint: 'Touch Mode: Drag to steer & bank • Hold pad to fire!',
   },
   chefflip: {
     steps: [
@@ -1212,7 +1216,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Flip', title: 'Flick Up to Spin!', desc: 'Drive real upward pan motion to flip your dish for 1x, 2x, or 3x air spins — control force & direction!', illustration: ChefFlickSvg },
       { badge: 'Step 3 • Catch', title: 'Keep Pan Level to Catch!', desc: 'Catch cleanly with a flat pan to stack combos and serve as many hot plates as possible in 60s!', illustration: ChefCatchSvg },
     ],
-    touchHint: '👆 Touch Mode: Swipe UP to flip with power • Drag gently to level & catch!',
+    touchHint: 'Touch Mode: Swipe UP to flip with power • Drag gently to level & catch!',
   },
   rafting: {
     steps: [
@@ -1220,7 +1224,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Dodge', title: 'Dodge Rocks & Eddies!', desc: 'Paddle on one side to steer away from canyon boulders & swirling vortices — if bumped, you glide cleanly past!', illustration: RaftingDodgeSvg },
       { badge: 'Step 3 • Boost', title: 'Race to the Finish Arch!', desc: 'Ride foaming whitewater chutes and clear green-gold gates for huge speed bursts! First kayak across the 360m canyon arch wins!', illustration: RaftingGateSvg },
     ],
-    touchHint: '👆 Touch Mode: Tap Left & Right Paddle pads alternately to sprint • Tap one side to steer!',
+    touchHint: 'Touch Mode: Tap Left & Right Paddle pads alternately to sprint • Tap one side to steer!',
   },
   sumo: {
     steps: [
@@ -1228,7 +1232,7 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Shove', title: 'Thrust Forward to Shove!', desc: 'Flick your phone forward (or tap SHOVE) to charge into rivals! Grab the Golden Orb for massive knockback!', illustration: SumoShoveSvg },
       { badge: 'Step 3 • Ring Out', title: 'Last Food Standing Wins!', desc: "The floating Smash Plate tilts under everyone's weight and shrinks over time! Win 2 of 3 rounds to become Yokozuna Champion!", illustration: SumoRingOutSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag stick pad to move across the tilting plate • Tap SHOVE to knock rivals off!',
+    touchHint: 'Touch Mode: Drag stick pad to move across the tilting plate • Tap SHOVE to knock rivals off!',
   },
   jetski: {
     steps: [
@@ -1236,15 +1240,11 @@ const BRIEFING_SPECS: Record<MinigameId, BriefingGameSpec> = {
       { badge: 'Step 2 • Jump', title: 'Flick Up on Wave Crests!', desc: 'Hit floating yellow wave ramps or flick your phone upward on wave crests to pull off aerial Tricks!', illustration: JetSkiJumpSvg },
       { badge: 'Step 3 • Turbo', title: 'Land Tricks for Wave Boost!', desc: 'Stick your wave-crest landings for an instant Wave Boost and fire Turbo Jet when charged to cross the 840m island bay finish arch first!', illustration: JetSkiTurboSvg },
     ],
-    touchHint: '👆 Touch Mode: Drag Left/Right to carve buoys • Tap JUMP on waves & BOOST for Turbo Jet!',
+    touchHint: 'Touch Mode: Drag Left/Right to carve buoys • Tap JUMP on waves & BOOST for Turbo Jet!',
   },
 };
 
-const STEP_STYLES = [
-  { card: 'border-sky-300 shadow-[0_16px_45px_rgba(14,165,233,0.22)]', badge: 'bg-sky-100 text-sky-700', box: 'from-sky-50 to-slate-100' },
-  { card: 'border-amber-300 shadow-[0_16px_45px_rgba(245,158,11,0.22)]', badge: 'bg-amber-100 text-amber-800', box: 'from-amber-50 to-slate-100' },
-  { card: 'border-emerald-300 shadow-[0_16px_45px_rgba(16,185,129,0.22)]', badge: 'bg-emerald-100 text-emerald-800', box: 'from-emerald-50 to-slate-100' },
-] as const;
+const STEP_COLORS = ['bg-ketchup text-white', 'bg-mustard text-ink', 'bg-basil text-white'] as const;
 
 export function GameBriefing(props: GameBriefingProps) {
   const {
@@ -1252,10 +1252,11 @@ export function GameBriefing(props: GameBriefingProps) {
     roomCode,
     connectedPlayers,
     partyHostId,
+    record,
     readyMap,
     readyCount,
     totalPlayers,
-    muted,
+    audioLevel,
     onStartMatch,
     onReturnToHub,
     onToggleMute,
@@ -1266,19 +1267,26 @@ export function GameBriefing(props: GameBriefingProps) {
   const onlinePlayers = connectedPlayers.filter((p) => p.connected);
 
   return (
-    <div class="fixed inset-0 flex flex-col justify-between bg-slate-950/84 p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
+    <div class="fixed inset-0 flex flex-col justify-between bg-ink/85 p-5 sm:p-8 pointer-events-auto z-30 select-none overflow-hidden">
       {/* Top Bar */}
       <div class="w-full max-w-6xl mx-auto flex items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-          <span class="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-sky-400 to-cyan-400 text-slate-950 font-black tracking-wider text-sm shadow-lg">
-            {spec.emoji} {spec.name.toUpperCase()}
+          <span class="sticker flex items-center gap-2 px-4 py-1.5 bg-mustard text-ink font-display text-2xl leading-none">
+            <SportMiniIcon id={gameId} className="w-6 h-6" />
+            {spec.name.toUpperCase()}
           </span>
-          <span class="text-xs sm:text-sm font-black uppercase tracking-[0.18em] text-sky-200">
+          <span class="text-base font-display text-paper">
             How to Play &amp; Controls
           </span>
           {roomCode && (
-            <span class="px-3 py-1 rounded-full bg-white/10 border border-white/20 text-white text-xs font-bold tracking-widest">
+            <span class="text-paper/70 text-sm font-display">
               ROOM {roomCode}
+            </span>
+          )}
+          {record && (
+            <span class="flex items-center gap-1.5 text-mustard text-base font-display">
+              <TrophyIcon className="w-5 h-5" />
+              Record: {formatRecord(gameId, record)} by {record.holder}
             </span>
           )}
         </div>
@@ -1286,16 +1294,11 @@ export function GameBriefing(props: GameBriefingProps) {
         <div class="flex items-center gap-2">
           <button
             onClick={onReturnToHub}
-            class="px-3.5 py-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-extrabold text-xs shadow-sm cursor-pointer"
+            class="btn px-3.5 py-1.5 bg-paper text-ink text-xs"
           >
             ← Back to Menu
           </button>
-          <button
-            onClick={onToggleMute}
-            class="px-3.5 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-600 text-slate-100 font-bold text-xs cursor-pointer"
-          >
-            {muted ? 'Audio: OFF' : 'Audio: ON'}
-          </button>
+          <AudioButton level={audioLevel} onClick={onToggleMute} class="btn px-3.5 py-1.5 bg-paper text-ink text-xs" />
         </div>
       </div>
 
@@ -1303,70 +1306,68 @@ export function GameBriefing(props: GameBriefingProps) {
       <div class="w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col justify-center gap-4 my-2">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           {briefing.steps.map((step, idx) => {
-            const st = STEP_STYLES[idx]!;
             const Illustration = step.illustration;
             return (
               <div
                 key={step.badge}
-                class={`rounded-3xl bg-white/95 border-2 p-5 flex flex-col items-center text-center ${st.card}`}
+                class="ticket p-5 flex flex-col items-center text-center"
               >
-                <span class={`px-3 py-0.5 rounded-full font-black text-[11px] uppercase tracking-widest mb-2 ${st.badge}`}>
+                <span class={`sticker px-3 py-0.5 font-display text-sm mb-3 ${STEP_COLORS[idx]}`}>
                   {step.badge}
                 </span>
-                <div class={`w-full rounded-2xl bg-gradient-to-b border border-slate-200 p-2 ${st.box}`}>
+                <div class="w-full bg-white border-2 border-ink p-2">
                   <Illustration />
                 </div>
-                <h3 class="text-lg font-black text-slate-900 mt-3">{step.title}</h3>
-                <p class="text-xs text-slate-600 font-semibold mt-1 leading-relaxed">{step.desc}</p>
+                <h3 class="text-xl font-display mt-3">{step.title}</h3>
+                <p class="text-sm text-ink/80 font-semibold mt-1 leading-relaxed">{step.desc}</p>
               </div>
             );
           })}
         </div>
 
         {/* Touch Fallback & Exit Tip Strip */}
-        <div class="flex flex-wrap items-center justify-center gap-3 text-xs font-extrabold">
-          <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-sky-200">
+        <div class="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 mt-2 text-sm font-bold">
+          <span class="text-paper">
             {briefing.touchHint}
           </span>
-          <span class="px-4 py-1.5 rounded-full bg-slate-900/85 border border-slate-700 text-amber-200">
-            🚪 Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)
+          <span class="text-mustard">
+            Need to leave? Host has Menu • Guests can Vote Exit (uncounted match)
           </span>
         </div>
       </div>
 
       {/* Bottom Readiness Bar */}
-      <div class="w-full max-w-6xl mx-auto rounded-3xl bg-white/95 border-2 border-white shadow-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div class="flex items-center flex-wrap gap-2.5">
-          <div class="text-xs font-black uppercase tracking-wider text-slate-500 mr-1">
+      <div class="w-full max-w-6xl mx-auto bg-paper text-ink px-5 py-3.5 flex items-center justify-between gap-4">
+        <div class="flex items-center flex-wrap gap-2 min-w-0">
+          <div class="text-base font-display mr-1">
             Ready {readyCount}/{totalPlayers}
           </div>
           {onlinePlayers.length === 0 ? (
-            <span class="text-xs font-bold text-slate-500">Connect a smartphone to play!</span>
+            <span class="text-sm font-bold text-ink/60">Connect a smartphone to play!</span>
           ) : (
             onlinePlayers.map((p) => {
-              const c = getCharacterById(p.characterId);
               const t = getThemeColorById(p.themeColor);
               const isReady = Boolean(readyMap[p.playerId]);
               const isHost = p.playerId === partyHostId;
               return (
                 <div
                   key={p.playerId}
-                  class={`flex items-center gap-2 px-3 py-1.5 rounded-full border-2 text-xs font-black transition-all ${
+                  class={`flex items-center gap-2 px-3 py-1.5 border-2 text-sm font-display ${
                     isReady
-                      ? 'bg-emerald-50 border-emerald-400 text-emerald-900 shadow-sm'
-                      : 'bg-slate-100 border-slate-300 text-slate-600'
+                      ? 'bg-white border-basil'
+                      : 'border-ink/25 text-ink/60'
                   }`}
                 >
-                  <span class="text-base leading-none">{c.emoji}</span>
+                  <FoodIcon id={p.characterId} className="w-5 h-5" />
                   <span style={{ color: t.hex }}>P{p.slot}</span>
                   <span>{p.name}</span>
-                  {isHost && <span class="text-[10px]">👑</span>}
+                  {isHost && <CrownIcon className="w-4 h-4" />}
                   <span
-                    class={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
-                      isReady ? 'bg-emerald-500 text-white' : 'bg-slate-300 text-slate-700'
+                    class={`px-1.5 py-0.5 text-[10px] ${
+                      isReady ? 'bg-basil text-white' : 'bg-ink/15'
                     }`}
                   >
-                    {isReady ? '✓ READY' : 'READING...'}
+                    {isReady ? 'READY' : 'READING...'}
                   </span>
                 </div>
               );
@@ -1377,7 +1378,7 @@ export function GameBriefing(props: GameBriefingProps) {
         <button
           data-briefing-start="true"
           onClick={onStartMatch}
-          class="px-7 py-3 rounded-2xl bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600 hover:brightness-105 text-white font-black text-sm sm:text-base shadow-[0_8px_24px_rgba(14,165,233,0.4)] cursor-pointer transition-transform active:scale-[0.98]"
+          class="btn shrink-0 px-7 py-3 bg-ketchup text-white text-lg"
         >
           Start {spec.name} Now →
         </button>

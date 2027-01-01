@@ -14,10 +14,14 @@ import {
   ChevronRightIcon,
   CrownIcon,
   FoodIcon,
+  Logo,
   PointerIcon,
   SportMiniIcon,
   TrophyIcon,
 } from './HubArtwork.js';
+import type { AudioLevel } from '../audio/AudioEngine.js';
+import { type SportRecords, formatRecord } from '../game/records.js';
+import { AudioButton } from './AudioButton.js';
 import { PointerHandLayer } from './PointerHandLayer.js';
 import { HUB_HAND_ATTR } from './PointerHands.js';
 import type { HubPointerView } from './hudState.js';
@@ -38,7 +42,8 @@ export interface PartyHubProps {
   pointers: readonly HubPointerView[];
   leaderboard: readonly PlayerWinRecord[];
   leaderPlayerId: string | null;
-  muted: boolean;
+  records: SportRecords;
+  audioLevel: AudioLevel;
   showTelemetry: boolean;
   fps: number;
   onPrevPage: () => void;
@@ -65,7 +70,8 @@ export function PartyHub(props: PartyHubProps) {
     pointers,
     leaderboard,
     leaderPlayerId,
-    muted,
+    records,
+    audioLevel,
     showTelemetry,
     fps,
     onPrevPage,
@@ -94,20 +100,15 @@ export function PartyHub(props: PartyHubProps) {
   }
 
   return (
-    <div class="fixed inset-0 flex flex-col justify-between bg-gradient-to-b from-[#e8f4fc] via-[#f1f5f9] to-[#dbeafe] text-slate-900 pointer-events-auto overflow-hidden select-none z-20">
+    <div class="fixed inset-0 flex flex-col justify-between tablecloth text-ink pointer-events-auto overflow-hidden select-none z-20">
       {/* Top Bar */}
       <div class="relative z-10 flex items-center justify-between px-5 sm:px-8 pt-3.5 pb-1.5">
         <div class="flex items-center gap-3">
-          <span class="px-3.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-white font-black tracking-wider text-sm shadow-sm">
-            AIRSPORTS
-          </span>
-          <span class="text-xs font-black uppercase tracking-[0.16em] text-sky-700">
-            Party Game Hub
-          </span>
+          <Logo />
           {roomCode && (
             <button
               onClick={onOpenQrModal}
-              class="px-3 py-1 rounded-full bg-white/85 hover:bg-white border border-sky-200 text-slate-700 text-xs font-extrabold tracking-widest shadow-sm cursor-pointer"
+              class="btn px-3 py-1 bg-paper text-sm tracking-wide"
             >
               ROOM {roomCode} • {onlineCount}/{connectedPlayers.length}
             </button>
@@ -116,53 +117,48 @@ export function PartyHub(props: PartyHubProps) {
 
         <div class="flex items-center gap-2">
           {showTelemetry && (
-            <span class="px-2.5 py-1 rounded-lg bg-white/80 border border-slate-200 text-slate-500 font-mono text-[11px] font-bold">
+            <span class="px-2.5 py-1 bg-paper font-mono text-[11px] font-bold">
               {fps} FPS
             </span>
           )}
           <button
             onClick={onOpenQrModal}
-            class="px-3.5 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-xs shadow-sm cursor-pointer"
+            class="btn px-3.5 py-1.5 bg-basil text-white text-xs"
           >
             + Add Player (QR)
           </button>
-          <button
-            onClick={onToggleMute}
-            class="px-3 py-1.5 rounded-full bg-white/85 hover:bg-white border border-slate-300 text-slate-700 font-bold text-xs shadow-sm cursor-pointer"
-          >
-            {muted ? 'Audio: OFF' : 'Audio: ON'}
-          </button>
+          <AudioButton level={audioLevel} onClick={onToggleMute} class="btn px-3 py-1.5 bg-paper text-xs" />
         </div>
       </div>
 
       {/* Voting / Countdown Status Pill */}
       <div class="relative z-10 flex justify-center px-4 min-h-[44px] items-center">
         {countdownSec !== null && countdownGameId ? (
-          <div class="px-6 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 border-2 border-white shadow-[0_6px_28px_rgba(245,158,11,0.5)] text-slate-950 font-black text-base sm:text-lg tracking-wide flex items-center gap-2.5 animate-pulse">
+          <div class="sticker px-6 py-1.5 bg-mustard font-display text-xl">
             <span>
               Launching {getMinigameById(countdownGameId).name} in {Math.max(1, Math.ceil(countdownSec))}...
             </span>
           </div>
         ) : toast ? (
-          <div class="px-5 py-1.5 rounded-full bg-slate-900/90 text-white font-extrabold text-xs sm:text-sm shadow-lg">
+          <div class="sticker px-5 py-1.5 bg-ink text-paper font-display text-sm">
             {toast}
           </div>
         ) : isTie ? (
-          <div class="px-5 py-1.5 rounded-full bg-rose-100 border-2 border-rose-300 text-rose-800 font-extrabold text-xs sm:text-sm shadow-sm">
+          <div class="sticker px-5 py-1.5 bg-ketchup text-white font-display text-sm">
             Tie vote! Switch votes or Party Host can override on phone
           </div>
         ) : (
-          <div class="px-5 py-1.5 rounded-full bg-white/95 border border-sky-200 text-slate-700 font-extrabold text-xs sm:text-sm shadow-sm flex items-center gap-2">
-            <span class="text-sky-600 inline-flex items-center gap-1">
+          <div class="px-5 py-1.5 bg-ink text-paper font-display text-sm sm:text-base flex items-center gap-2.5">
+            <span class="inline-flex items-center gap-1">
               <PointerIcon className="w-3.5 h-3.5" />
               Point &amp; vote!
             </span>
-            <span class="text-slate-400">•</span>
+            <span class="text-paper/40">•</span>
             <span>
-              Votes: <strong class="text-slate-900">{votedCount}/{totalVoters}</strong>
+              Votes: <strong class="font-normal text-mustard">{votedCount}/{totalVoters}</strong>
             </span>
-            <span class="text-slate-400">•</span>
-            <span class="text-amber-700 inline-flex items-center gap-1">
+            <span class="text-paper/40">•</span>
+            <span class="text-mustard inline-flex items-center gap-1">
               <CrownIcon className="w-3.5 h-3.5" />
               Host can launch anytime
             </span>
@@ -178,12 +174,8 @@ export function PartyHub(props: PartyHubProps) {
           onClick={onPrevPage}
           disabled={page <= 0}
           aria-label="Previous page"
-          class={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 text-2xl font-black transition-transform shrink-0 cursor-pointer ${
-            page <= 0
-              ? 'opacity-30 bg-white/50 border-slate-300 text-slate-400 cursor-not-allowed'
-              : hoveredPrev
-                ? 'scale-110 bg-sky-400 border-white text-white shadow-[0_0_24px_rgba(56,189,248,0.8)]'
-                : 'bg-white/90 hover:bg-sky-50 border-sky-300 text-sky-600 shadow-lg'
+          class={`btn w-12 h-14 sm:w-14 sm:h-16 flex items-center justify-center shrink-0 ${
+            page <= 0 ? 'opacity-30' : hoveredPrev ? 'scale-110 bg-mustard' : 'bg-paper'
           }`}
         >
           <ChevronLeftIcon className="w-6 h-6" />
@@ -194,20 +186,19 @@ export function PartyHub(props: PartyHubProps) {
           {pageGames.map((spec) => {
             const hoverers = pointers.filter((p) => p.visible && p.hoveredGameId === spec.id);
             const voters = votesByGame.get(spec.id) ?? [];
+            const record = records[spec.id];
             const isLaunching = countdownGameId === spec.id && countdownSec !== null;
             return (
               <button
                 key={spec.id}
                 data-hub-game={spec.id}
                 onClick={() => onSelectChannel(spec)}
-                class={`group relative rounded-[1.5rem] overflow-hidden border-[3px] flex flex-col justify-between text-left transition-[transform,border-color] duration-150 cursor-pointer ${
+                class={`relative overflow-hidden rounded-[4px_12px_6px_10px] border-[3px] border-ink flex flex-col justify-between text-left transition-transform duration-150 cursor-pointer ${
                   isLaunching
-                    ? 'scale-[1.04] border-amber-400 shadow-[0_0_32px_rgba(251,191,36,0.75)]'
+                    ? 'scale-[1.05] -rotate-1 shadow-[0_0_0_5px_var(--color-mustard)]'
                     : hoverers.length > 0
-                      ? 'scale-[1.03] border-sky-400 shadow-[0_0_26px_rgba(56,189,248,0.6)]'
-                      : spec.playable
-                        ? 'border-white shadow-[0_8px_22px_rgba(14,116,144,0.2)] hover:scale-[1.02]'
-                        : 'border-white/80 opacity-88 shadow-[0_6px_16px_rgba(15,23,42,0.12)] hover:opacity-100'
+                      ? 'scale-[1.04] -rotate-1 shadow-[0_0_0_5px_var(--color-ketchup)]'
+                      : 'shadow-[5px_6px_0_var(--color-ink)]'
                 }`}
                 style={{
                   background: `linear-gradient(155deg, ${spec.bgFrom} 0%, ${spec.bgTo} 100%)`,
@@ -216,17 +207,9 @@ export function PartyHub(props: PartyHubProps) {
                 {/* Live Animated Preview Area */}
                 <div class="relative flex-1 min-h-0 overflow-hidden">
                   <ChannelPreviewArt id={spec.id} />
-
-                  {/* Playable / Coming Soon Badge */}
-                  <span
-                    class={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shadow-sm ${
-                      spec.playable
-                        ? 'bg-emerald-400 text-slate-950'
-                        : 'bg-slate-900/65 text-slate-100 border border-white/25'
-                    }`}
-                  >
-                    {spec.playable ? 'PLAY NOW' : 'SOON'}
-                  </span>
+                  {!spec.playable && (
+                    <span class="absolute top-2 left-2 px-2 py-0.5 bg-ink text-paper text-[10px] font-display">SOON</span>
+                  )}
 
                   {/* Voter Food Avatar Chips */}
                   {voters.length > 0 && (
@@ -234,7 +217,7 @@ export function PartyHub(props: PartyHubProps) {
                       {voters.map((v) => (
                           <span
                             key={v.playerId}
-                            class="w-7 h-7 rounded-full flex items-center justify-center bg-white border-2 shadow-sm"
+                            class="w-7 h-7 rounded-full flex items-center justify-center bg-white border-2"
                             style={{ borderColor: getThemeColorById(v.themeColor).hex }}
                             title={`${v.name} voted ${spec.name}`}
                           >
@@ -242,40 +225,39 @@ export function PartyHub(props: PartyHubProps) {
                           </span>
                       ))}
                     </div>
-                  )}
-
-                  {/* Subtle glass highlight across top half */}
-                  <div class="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent" />
-                </div>
+                  )}                </div>
 
                 {/* Channel Footer Plate */}
-                <div class="bg-white/95 px-3 py-1.5 flex items-center justify-between border-t border-white">
-                  <div class="min-w-0">
-                    <div class="text-sm font-black text-slate-900 leading-tight truncate">
-                      {spec.name}
-                    </div>
-                    <div class="text-[10px] font-bold text-slate-500 truncate">
-                      {spec.tagline}
-                    </div>
+                <div class="w-full bg-paper px-3 py-1.5 border-t-[3px] border-ink">
+                  <div class="flex items-baseline justify-between gap-2">
+                    <span class="text-lg font-display leading-tight truncate">{spec.name}</span>
+                    <span class="text-xs font-display text-ink/50 shrink-0">
+                      {spec.playersLabel.replace(' Players', 'P')}
+                    </span>
                   </div>
-                  <span class="text-[9px] font-extrabold text-slate-400 shrink-0 ml-1">
-                    {spec.playersLabel.replace(' Players', 'P')}
-                  </span>
+                  <div class="flex items-center gap-1 text-[11px] font-bold leading-tight">
+                    {record ? (
+                      <>
+                        <TrophyIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span class="truncate text-ketchup">
+                          {formatRecord(spec.id, record)} • {record.holder}
+                        </span>
+                      </>
+                    ) : (
+                      <span class="truncate text-ink/60">{spec.tagline}</span>
+                    )}
+                  </div>
                 </div>
               </button>
             );
           })}
 
-          {/* Frosted Empty Static Channel Slots to fill out 4x2 grid */}
+          {/* Empty places of the last page */}
           {Array.from({ length: emptySlotCount }).map((_, idx) => (
             <div
               key={`empty-${idx}`}
-              class="rounded-[1.5rem] border-2 border-slate-300/70 bg-gradient-to-br from-slate-200/80 to-slate-300/60 flex items-center justify-center shadow-inner"
-            >
-              <span class="text-xs font-black tracking-[0.2em] text-slate-400 uppercase">
-                AirSports
-              </span>
-            </div>
+              class="rounded-[4px_12px_6px_10px] border-[3px] border-dashed border-ink/25"
+            />
           ))}
         </div>
 
@@ -285,12 +267,8 @@ export function PartyHub(props: PartyHubProps) {
           onClick={onNextPage}
           disabled={page >= totalPages - 1}
           aria-label="Next page"
-          class={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 text-2xl font-black transition-transform shrink-0 cursor-pointer ${
-            page >= totalPages - 1
-              ? 'opacity-30 bg-white/50 border-slate-300 text-slate-400 cursor-not-allowed'
-              : hoveredNext
-                ? 'scale-110 bg-sky-400 border-white text-white shadow-[0_0_24px_rgba(56,189,248,0.8)]'
-                : 'bg-white/90 hover:bg-sky-50 border-sky-300 text-sky-600 shadow-lg'
+          class={`btn w-12 h-14 sm:w-14 sm:h-16 flex items-center justify-center shrink-0 ${
+            page >= totalPages - 1 ? 'opacity-30' : hoveredNext ? 'scale-110 bg-mustard' : 'bg-paper'
           }`}
         >
           <ChevronRightIcon className="w-6 h-6" />
@@ -302,19 +280,19 @@ export function PartyHub(props: PartyHubProps) {
         {Array.from({ length: totalPages }).map((_, idx) => (
           <div
             key={`dot-${idx}-${page === idx ? 'on' : 'off'}`}
-            class={`h-2 rounded-full ${
-              idx === page ? 'w-7 bg-sky-500 shadow-sm' : 'w-2 bg-slate-300'
+            class={`h-2.5 border-2 border-ink ${
+              idx === page ? 'w-8 bg-ketchup' : 'w-2.5 bg-paper'
             }`}
           />
         ))}
-        <span class="text-[11px] font-extrabold text-slate-500 ml-1">
+        <span class="px-2 bg-paper text-xs font-display ml-1">
           Page {page + 1} / {totalPages}
         </span>
       </div>
 
-      {/* Bottom Curved Party Leaderboard Dock (Top 4 Players + Per-Minigame Wins + Crown) */}
+      {/* Party Leaderboard Dock (Top 4 Players + Per-Minigame Wins + Crown) */}
       <div class="relative z-10 mx-auto w-full max-w-6xl px-4 pb-3">
-        <div class="rounded-t-[2rem] rounded-b-2xl bg-white/95 border-2 border-white shadow-[0_-6px_24px_rgba(14,116,144,0.12)] px-4 sm:px-6 py-2.5">
+        <div>
           <div class="grid grid-cols-4 gap-2.5 sm:gap-3.5">
             {[0, 1, 2, 3].map((slotIdx) => {
               const rec = leaderboard[slotIdx];
@@ -322,7 +300,7 @@ export function PartyHub(props: PartyHubProps) {
                 return (
                   <div
                     key={`empty-seat-${slotIdx}`}
-                    class="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-3 py-2 flex items-center justify-center gap-2 text-slate-400 text-xs font-bold min-h-[70px]"
+                    class="border-2 border-dashed border-ink/35 px-3 py-2 flex items-center justify-center gap-2 text-ink/60 text-sm font-display min-h-[78px]"
                   >
                     <span>Seat {slotIdx + 1}</span>
                     <span class="text-[10px]">• Scan QR</span>
@@ -339,12 +317,8 @@ export function PartyHub(props: PartyHubProps) {
               return (
                 <div
                   key={rec.playerId}
-                  class={`relative rounded-2xl px-3 py-2 border-2 flex items-center gap-2.5 transition-[transform,border-color] min-h-[70px] ${
-                    isCrownLeader
-                      ? 'bg-gradient-to-r from-amber-50 via-yellow-50 to-white border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.35)]'
-                      : 'bg-slate-50/90 border-slate-200'
-                  }`}
-                  style={{ borderLeftWidth: '5px', borderLeftColor: themeSpec.hex }}
+                  class="relative bg-paper border-t-[6px] shadow-[4px_5px_0_var(--color-ink)] px-3 py-2 flex items-center gap-2.5 min-h-[78px]"
+                  style={{ borderTopColor: themeSpec.hex }}
                 >
                   {/* Rank & Avatar + Golden Crown for #1 Leader */}
                   <div class="relative shrink-0">
@@ -357,12 +331,11 @@ export function PartyHub(props: PartyHubProps) {
                       </span>
                     )}
                     <div
-                      class="w-11 h-11 rounded-full bg-white border-2 flex items-center justify-center shadow-sm"
-                      style={{ borderColor: themeSpec.hex }}
+                      class="w-11 h-11 flex items-center justify-center"
                     >
-                      <FoodIcon id={rec.characterId} className="w-7 h-7" />
+                      <FoodIcon id={rec.characterId} className="w-10 h-10" />
                     </div>
-                    <span class="absolute -bottom-1 -right-1 px-1 rounded-full bg-slate-900 text-white text-[9px] font-black">
+                    <span class="absolute -bottom-1 -right-1 px-1 bg-ink text-paper text-[10px] font-display">
                       #{slotIdx + 1}
                     </span>
                   </div>
@@ -370,23 +343,23 @@ export function PartyHub(props: PartyHubProps) {
                   {/* Player Info, Total Wins & Per-Minigame Win Breakdown */}
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-1">
-                      <span class="text-xs font-black text-slate-900 truncate">{rec.name}</span>
+                      <span class="text-base leading-tight font-display truncate">{rec.name}</span>
                       {isHost && (
-                        <span class="px-1 py-0 rounded bg-amber-100 text-amber-700 text-[8px] font-black">
+                        <span class="px-1 bg-mustard text-[9px] font-display">
                           HOST
                         </span>
                       )}
                     </div>
 
                     <div class="flex items-center flex-wrap gap-1 mt-0.5">
-                      <span class="px-1.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-amber-900 text-[10px] font-black leading-none inline-flex items-center gap-0.5">
+                      <span class="px-1.5 py-0.5 bg-mustard text-xs font-display leading-none inline-flex items-center gap-0.5">
                         <TrophyIcon className="w-3 h-3" />
                         <span>{rec.totalWins}</span>
                       </span>
                       {gameWinEntries.map(([gid, count]) => (
                         <span
                           key={gid}
-                          class="px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[10px] font-extrabold leading-none inline-flex items-center gap-0.5"
+                          class="px-1 py-0.5 bg-white text-xs font-display leading-none inline-flex items-center gap-0.5"
                           title={`${getMinigameById(gid).name}: ${count} win${count === 1 ? '' : 's'}`}
                         >
                           <SportMiniIcon id={gid} className="w-3 h-3" />
@@ -395,7 +368,7 @@ export function PartyHub(props: PartyHubProps) {
                       ))}
                     </div>
 
-                    <div class="text-[9px] font-bold text-slate-500 mt-0.5 truncate">
+                    <div class="text-[11px] font-bold text-ink/60 mt-0.5 truncate">
                       {!rec.connected
                         ? 'Reconnecting...'
                         : voteSpec

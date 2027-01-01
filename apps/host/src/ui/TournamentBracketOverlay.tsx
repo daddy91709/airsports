@@ -1,6 +1,7 @@
 import { type TournamentBracketMatch, type TournamentBracketSlot, type TournamentBracketState, isBracketPhase } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
-import { type Accent, accentButton } from './hudKit.js';
+import { getThemeColorById } from '@airsports/protocol';
+import { type Accent, accentButton, LeaderCrown } from './hudKit.js';
+import { FoodIcon, TrophyIcon } from './HubArtwork.js';
 import type { HudProps } from './hudState.js';
 
 function BracketMatchCard({
@@ -19,26 +20,25 @@ function BracketMatchCard({
   ) => {
     if (!slot) {
       return (
-        <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-900/60 border border-dashed border-slate-700 text-xs text-slate-400 italic">
+        <div class="flex items-center justify-between px-3 py-1.5 border border-dashed border-paper/30 text-xs text-slate-400 italic">
           <span>{match.isBye ? 'BYE (Advances)' : 'TBD'}</span>
           <span>–</span>
         </div>
       );
     }
-    const ch = getCharacterById(slot.characterId);
     const tc = getThemeColorById(slot.themeColor);
     return (
       <div
-        class={`flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs font-extrabold ${
+        class={`flex items-center justify-between px-3 py-1.5 rounded-sm border text-xs font-extrabold ${
           isWinner
             ? 'bg-emerald-500/20 border-emerald-400/70 text-white'
             : 'bg-slate-900/85 border-slate-700/80 text-slate-200'
         }`}
       >
         <div class="flex items-center gap-1.5 min-w-0">
-          <span>{ch.emoji}</span>
+          <FoodIcon id={slot.characterId} className="w-5 h-5 shrink-0" />
           <span class="truncate" style={{ color: tc.hex }}>
-            {leaderPlayerId === slot.playerId ? '👑 ' : ''}
+            <LeaderCrown player={slot} leaderPlayerId={leaderPlayerId} />
             {slot.name}
           </span>
         </div>
@@ -51,18 +51,18 @@ function BracketMatchCard({
 
   return (
     <div
-      class={`rounded-2xl p-3 border transition-all ${
+      class={`p-3 border-2 ${
         isCurrent
-          ? 'bg-slate-900/95 border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.35)] scale-[1.02]'
-          : 'bg-slate-950/82 border-white/15'
+          ? 'bg-black/50 border-mustard'
+          : 'bg-black/30 border-paper/20'
       }`}
     >
       <div class="flex items-center justify-between mb-2">
-        <span class="text-[10px] font-black uppercase tracking-widest text-amber-300">
+        <span class="text-[10px] font-display uppercase tracking-widest text-amber-300">
           {match.label}
         </span>
         <span
-          class={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
+          class={`text-[9px] font-display uppercase px-2 py-0.5 ${
             match.status === 'done'
               ? 'bg-emerald-500/25 text-emerald-300'
               : isCurrent
@@ -105,18 +105,18 @@ export function TournamentBracketOverlay(props: {
     : null;
 
   return (
-    <div class="relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl bg-slate-950/90 border-2 border-amber-300/80 rounded-3xl p-6 shadow-2xl">
+    <div class="board relative z-20 self-center my-auto pointer-events-auto w-full max-w-3xl border-amber-300/80 p-6">
       <div class="text-center mb-4">
-        <div class="text-[11px] font-black tracking-[0.22em] text-amber-300 uppercase">
+        <div class="text-[11px] font-display tracking-[0.22em] text-amber-300 uppercase">
           {isGameFinished
-            ? '🏆 TOURNAMENT COMPLETE'
+            ? 'TOURNAMENT COMPLETE'
             : phase === 'bracket_intro'
               ? subtitle
               : 'UPDATED TOURNAMENT BRACKET'}
         </div>
-        <h2 class="text-2xl sm:text-3xl font-black text-white mt-0.5">
+        <h2 class="text-2xl sm:text-3xl font-display text-white mt-0.5">
           {isGameFinished && championSlot
-            ? `${getCharacterById(championSlot.characterId).emoji} ${championSlot.name} is Champion!`
+            ? `${championSlot.name} is Champion!`
             : `Next: ${nextMatchLabel}`}
         </h2>
       </div>
@@ -135,7 +135,7 @@ export function TournamentBracketOverlay(props: {
           />
         </div>
 
-        <div class="w-8 h-32 border-y-2 border-r-2 border-amber-300/60 rounded-r-xl" />
+        <div class="w-8 h-32 border-y-2 border-r-2 border-mustard" />
 
         <div class="flex flex-col gap-3">
           <BracketMatchCard
@@ -144,12 +144,14 @@ export function TournamentBracketOverlay(props: {
             leaderPlayerId={leaderPlayerId}
           />
           {isGameFinished && championSlot && (
-            <div class="rounded-2xl p-3 bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-amber-500/25 border border-amber-300 text-center">
-              <div class="text-[10px] font-black uppercase tracking-widest text-amber-200">
+            <div class="p-3 bg-ketchup border-2 border-mustard text-center">
+              <div class="text-[10px] font-display uppercase tracking-widest text-amber-200">
                 {championLabel}
               </div>
-              <div class="text-lg font-black text-white">
-                👑 {getCharacterById(championSlot.characterId).emoji} {championSlot.name}
+              <div class="text-lg font-display text-white flex items-center justify-center gap-2">
+                <TrophyIcon className="w-5 h-5" />
+                <FoodIcon id={championSlot.characterId} className="w-6 h-6" />
+                {championSlot.name}
               </div>
             </div>
           )}
@@ -159,10 +161,10 @@ export function TournamentBracketOverlay(props: {
       <div class="mt-5 flex items-center justify-center gap-3">
         {isGameFinished ? (
           <>
-            <button onClick={hud.onResetGame} class={`px-5 py-2.5 rounded-full font-black text-sm cursor-pointer ${accentButton(accent)}`}>
+            <button onClick={hud.onResetGame} class={`btn px-5 py-2.5 text-sm ${accentButton(accent)}`}>
               New Tournament
             </button>
-            <button onClick={hud.onReturnToHub} class="px-5 py-2.5 rounded-full bg-white/90 hover:bg-white text-slate-900 font-black text-sm cursor-pointer">
+            <button onClick={hud.onReturnToHub} class="btn px-5 py-2.5 bg-white/90 hover:bg-white text-slate-900 text-sm">
               Main Menu
             </button>
           </>
@@ -173,7 +175,7 @@ export function TournamentBracketOverlay(props: {
             </span>
             <button
               onClick={hud.onAdvanceBracket}
-              class="px-5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow cursor-pointer"
+              class="btn px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm"
             >
               Start Match Now →
             </button>

@@ -1,7 +1,8 @@
 import type { BowlingCallout } from '@airsports/game-core';
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout, type CalloutTheme } from './ArcadeCallout.js';
-import { FinalStandings, QrModal, ScorecardControls } from './hudKit.js';
+import { FinalStandings, LeaderCrown, QrModal, ScorecardControls } from './hudKit.js';
+import { FoodIcon } from './HubArtwork.js';
 import type { SportHudProps } from './hudState.js';
 
 function getCalloutStyle(callout: BowlingCallout): { theme: CalloutTheme; sub?: string } {
@@ -40,14 +41,12 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
 
         {/* 10-Frame Classic Bowling Scoreboard (1..4 Players) */}
         {snap.players.length > 0 && (
-          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl overflow-hidden shadow-2xl divide-y divide-slate-800">
+          <div class="board overflow-hidden divide-y divide-slate-800">
             {snap.players.map((pl, pIdx) => {
-              const charSpec = getCharacterById(pl.characterId);
               const themeSpec = getThemeColorById(pl.themeColor);
               const peer = peerById.get(pl.playerId);
               const isDisconnected = Boolean(peer && !peer.connected);
               const isActiveRow = !snap.isGameFinished && pIdx === snap.activePlayerIndex;
-              const isCrownLeader = leaderPlayerId === pl.playerId;
               const compact = isMultiplayer;
               return (
                 <div
@@ -64,14 +63,8 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
                     style={{ borderLeftColor: themeSpec.hex }}
                   >
                     <div class="flex items-center justify-center gap-1">
-                      {isCrownLeader && (
-                        <span class="text-xs leading-none" title="Party Champion">
-                          👑
-                        </span>
-                      )}
-                      <span class={compact ? 'text-sm leading-none' : 'text-base leading-none'}>
-                        {charSpec.emoji}
-                      </span>
+                      <LeaderCrown player={pl} leaderPlayerId={leaderPlayerId} />
+                      <FoodIcon id={pl.characterId} className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
                       <span
                         class="text-[10px] uppercase tracking-wider font-extrabold"
                         style={{ color: themeSpec.hex }}
@@ -80,7 +73,7 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
                       </span>
                     </div>
                     <div
-                      class={`${compact ? 'text-[11px]' : 'text-xs'} font-black text-white truncate`}
+                      class={`${compact ? 'text-[11px]' : 'text-xs'} font-display text-white truncate`}
                     >
                       {pl.name}
                     </div>
@@ -144,7 +137,7 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
                         <div
                           class={`${
                             compact ? 'text-sm pb-0.5 min-h-[20px]' : 'text-base pb-1 min-h-[24px]'
-                          } font-black text-white`}
+                          } font-display text-white`}
                         >
                           {frame.cumulativeScore !== null ? frame.cumulativeScore : ''}
                         </div>
@@ -152,11 +145,11 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
                     );
                   })}
 
-                  <div class="col-span-1 flex flex-col justify-center bg-gradient-to-b from-slate-800/70 to-slate-900/95 px-2">
+                  <div class="col-span-1 flex flex-col justify-center bg-black/35 px-2">
                     <div class="text-[9px] uppercase tracking-wider text-sky-300 font-bold">
                       Total
                     </div>
-                    <div class={`${compact ? 'text-lg' : 'text-2xl'} font-black text-amber-300`}>
+                    <div class={`${compact ? 'text-lg' : 'text-2xl'} font-display text-amber-300`}>
                       {pl.totalScore}
                     </div>
                   </div>
@@ -183,20 +176,18 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
       {/* Bottom Aim / Power / Keyboard Debug Bar */}
       <div class="w-full max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3 pointer-events-auto">
         {activePlayer && (
-          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl px-4 py-3 flex items-center gap-5">
+          <div class="board px-4 py-3 flex items-center gap-5">
             <div class="flex items-center gap-2 pr-2 border-r border-slate-800">
-              <span class="text-2xl leading-none">
-                {getCharacterById(activePlayer.characterId).emoji}
-              </span>
+              <FoodIcon id={activePlayer.characterId} className="w-7 h-7 shrink-0" />
               <div>
                 <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   Bowler
                 </div>
                 <div
-                  class="text-xs font-black flex items-center gap-1"
+                  class="text-xs font-display flex items-center gap-1"
                   style={{ color: getThemeColorById(activePlayer.themeColor).hex }}
                 >
-                  {leaderPlayerId === activePlayer.playerId && <span>👑</span>}
+                  <LeaderCrown player={activePlayer} leaderPlayerId={leaderPlayerId} />
                   <span>{activePlayer.name}</span>
                 </div>
               </div>
@@ -204,7 +195,7 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
 
             <div>
               <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Power</div>
-              <div class="w-28 h-2.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+              <div class="gauge w-28 h-2.5 mt-1">
                 <div
                   class="h-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500 transition-all duration-75"
                   style={{
@@ -218,7 +209,7 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
               <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                 Position
               </div>
-              <div class="text-sm font-black text-slate-100">
+              <div class="text-sm font-display text-slate-100">
                 {snap.aim.lateralOffsetM >= 0 ? '+' : ''}
                 {Math.round(snap.aim.lateralOffsetM * 100)} cm
               </div>
@@ -226,7 +217,7 @@ export function BowlingHud(props: SportHudProps<'bowling'>) {
 
             <div>
               <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Hook</div>
-              <div class="text-sm font-black text-orange-300">
+              <div class="text-sm font-display text-orange-300">
                 {Math.round(snap.aim.spinRpm)} RPM
               </div>
             </div>

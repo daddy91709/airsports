@@ -1,7 +1,8 @@
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import { FoodIcon } from './HubArtwork.js';
 import type { SportHudProps } from './hudState.js';
-import { HudControls, WinnerOverlay } from './hudKit.js';
+import { HudControls, LeaderCrown, WinnerOverlay } from './hudKit.js';
 
 export function ClayShootingHud(props: SportHudProps<'clayshooting'>) {
   const { snapshot, leaderPlayerId } = props;
@@ -16,9 +17,9 @@ export function ClayShootingHud(props: SportHudProps<'clayshooting'>) {
         <HudControls hud={props} accent="orange" />
 
         {/* Clean Top Scoreboard Bar */}
-        <div class="w-full max-w-2xl mx-auto flex items-center justify-between bg-slate-950/90 border border-orange-400/40 rounded-2xl px-4 py-2 shadow-2xl gap-3">
+        <div class="board w-full max-w-2xl mx-auto flex items-center justify-between border-orange-400/40 px-4 py-2 gap-3">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-black uppercase tracking-wider text-orange-300">
+            <span class="text-xs font-display uppercase tracking-wider text-orange-300">
               RD {snapshot.round}/{snapshot.maxRounds}
             </span>
             <span class="text-xs font-bold text-slate-300">
@@ -27,21 +28,20 @@ export function ClayShootingHud(props: SportHudProps<'clayshooting'>) {
           </div>
           <div class="flex items-center gap-2">
             {snapshot.players.map((p) => {
-              const c = getCharacterById(p.characterId);
               const t = getThemeColorById(p.themeColor);
               const isTurn = p.playerId === active.playerId;
               return (
                 <div
                   key={p.playerId}
-                  class={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl border ${
+                  class={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm border ${
                     isTurn ? 'bg-white/15 border-orange-300' : 'bg-slate-900/50 border-white/10 opacity-75'
                   }`}
                 >
-                  <span class="text-base">{c.emoji}</span>
-                  <span class="text-xs font-black" style={{ color: t.hex }}>
-                    {leaderPlayerId === p.playerId ? '👑 ' : ''}{p.name}
+                  <FoodIcon id={p.characterId} className="w-4 h-4 shrink-0" />
+                  <span class="text-xs font-display" style={{ color: t.hex }}>
+                    <LeaderCrown player={p} leaderPlayerId={leaderPlayerId} />{p.name}
                   </span>
-                  <span class="text-sm font-black font-mono text-white">{p.totalScore}</span>
+                  <span class="text-sm font-display text-white">{p.totalScore}</span>
                 </div>
               );
             })}

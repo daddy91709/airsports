@@ -46,9 +46,11 @@ The host runtime does not know any sport by name. Each sport is described by one
 | `HostApp.tsx` | Screens (lobby → hub → briefing → game), phone messages, permissions, frame loop |
 | `game/PartyState.ts` | Players, votes, wins, leaderboard, hub messages |
 | `game/SportMatch.ts` | One match: roster, inputs, absent players, bracket, winners |
+| `game/records.ts` | Best result per sport and who made it (`localStorage`, on this TV) |
 | `game/sports/<sport>.ts` | `SportAdapter`: phone messages → inputs, turn state, events → sound/haptics, `hudKey`, winners |
 | `scene/SportStage.ts` | Loads, retries, resizes and disposes the current 3D scene |
-| `scene/{geometryKit,sceneKit,characterAssets}.ts` | Shared building blocks of the 21 scenes |
+| `scene/{geometryKit,sceneKit,sceneryKit,characterAssets}.ts` | Shared building blocks of the 21 scenes |
+| `audio/{AudioEngine,MusicPlayer,tracks}.ts` | Synthesized effects; music and crowd rendered once to loops |
 | `ui/{hudKit,PointerHandLayer,TournamentBracketOverlay}.tsx` | Shared building blocks of the HUDs |
 
 Data flows one way: phone message → adapter → `SportModule.applyInput` → `step` → snapshot → scene, HUD and `TURN_STATE`. The coding rules are in [AGENTS.md §8](../AGENTS.md).
@@ -88,7 +90,7 @@ AirSports is specifically engineered to run smoothly on low-end TV browsers (Ama
    - Static & emissive venue geometries are merged via `mergeGeometries` into 2–3 meshes per arena (e.g., **Jet Ski**'s full 840m coastal island + village + castle + lighthouse + volcano renders in 3 DC; **Air Hockey**'s neon table + integrated 3D side-rail arcade scoreboard bezel merges into the arena with 0 extra DC, using a single dirty-checked `CanvasTexture` plane for crisp live scores).
    - Characters' cylindrical limbs, spherical extremities, and eyeballs share `THREE.InstancedMesh` buffers across heroes and crowds; props (buoys, detailed multi-part floating Jet Ski ramps, beanbags, boulders, slalom gates, pucks) are instanced into 1 DC each.
 2. **Zero `backdrop-blur-*` in TV UI (`apps/host/src/ui/`)**:
-   - Real-time CSS `backdrop-filter: blur()` over a 60 FPS WebGL canvas severely throttles Fire Stick GPUs. All HUD overlays use crisp semi-opaque solid fills (`bg-slate-950/90`–`/92`, `bg-white/95`) and borderless `ArcadeCallout` typography.
+   - Real-time CSS `backdrop-filter: blur()` over a 60 FPS WebGL canvas severely throttles Fire Stick GPUs. All HUD overlays use the solid or nearly opaque classes of `index.css` (`board`, `ticket`, `tag`, …) and borderless `ArcadeCallout` typography.
 3. **Amazon Silk-Safe Flat Inline SVGs & Exhaustive Briefings**:
    - Fire Stick's Silk browser lacks glyphs for several modern OS emojis. Party Hub channel cards, food avatars (`FoodIcon`), mini win chips, crown, trophy, and navigation arrows use flat inline SVGs in `HubArtwork.tsx` with **zero `<filter>`** primitives.
    - `GameBriefing.tsx` enforces a **compile-time exhaustive `Record<MinigameId, BriefingGameSpec>`**, guaranteeing every single one of the **21 sports** has its own custom 3-step animated flat inline SVG infographic (zero Bowling/generic fallback).
@@ -97,6 +99,7 @@ AirSports is specifically engineered to run smoothly on low-end TV browsers (Ama
    - `@dimforge/rapier3d-compat` (`~2 MB` raw WASM) is never statically imported; `ensureRapierInitialized()` keeps it completely out of the initial Lobby/Hub download.
    - Shared resources (`sharedRenderer`, `charCache` geometries) are never disposed by individual scenes; scenes unsubscribe from `charCache` in `dispose()`. `disposeSceneGraph.ts` frees everything else.
    - A failed scene load is retried after 0.5/1/2/4 s, then the party returns to the Hub. The Hub is also the fallback after 60 consecutive frame errors.
+   - Contact shadows are instanced decals (`ContactShadows`, 1 DC per scene) and venue shading is baked into vertex colors with one shared tiling texture (`sceneryKit.ts`): no shadow maps, no extra passes.
 5. **Paused WebGL in Opaque UI Modes**:
    - `scene.update()` is completely skipped behind opaque Lobby and Party Hub UIs (`0` draw calls, `0` loaded scenes).
 6. **Cached Hit-Testing & Direct DOM Pointer Hands**:

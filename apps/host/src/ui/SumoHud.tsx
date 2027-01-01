@@ -17,15 +17,15 @@ export function SumoHud(props: SportHudProps<'sumo'>) {
         <HudControls hud={props} accent="orange" />
 
         <div class="flex justify-center">
-          <div class="px-5 py-1.5 rounded-full bg-slate-950/90 border-2 border-orange-400 flex items-center gap-3 shadow-xl">
-            <span class="text-xs font-black uppercase tracking-widest text-orange-300">
+          <div class="tag px-5 py-1.5 flex items-center gap-3">
+            <span class="text-xs font-display uppercase tracking-widest text-orange-300">
               Round {snapshot.round}/{snapshot.maxRounds}
             </span>
-            <span class="font-mono text-xl font-black text-white">
+            <span class="text-xl font-display text-white">
               {Math.ceil(snapshot.roundTimeLeft)}s
             </span>
             {snapshot.shrinking && (
-              <span class="px-2 py-0.5 rounded-full bg-rose-500/30 border border-rose-400 text-[10px] font-black text-rose-200">
+              <span class="px-2 py-0.5 bg-ketchup text-[10px] font-display text-white">
                 SHRINKING!
               </span>
             )}
@@ -50,7 +50,7 @@ export function SumoHud(props: SportHudProps<'sumo'>) {
           return (
             <div
               key={f.playerId}
-              class={`rounded-2xl bg-slate-950/90 border-2 px-3 py-1.5 flex items-center justify-between gap-2 shadow-xl ${
+              class={`board px-3 py-1.5 flex items-center justify-between gap-2 ${
                 !f.alive ? 'opacity-45' : ''
               }`}
               style={{ borderColor: f.turboTimer > 0 ? '#facc15' : t.hex }}

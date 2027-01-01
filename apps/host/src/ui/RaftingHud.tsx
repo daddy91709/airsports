@@ -40,19 +40,19 @@ export function RaftingHud(props: SportHudProps<'rafting'>) {
           return (
             <div
               key={b.playerId}
-              class="rounded-2xl bg-slate-950/90 border-2 px-3 py-1.5 flex items-center justify-between gap-2 shadow-xl"
+              class="board px-3 py-1.5 flex items-center justify-between gap-2"
               style={{ borderColor: t.hex }}
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-1">
-                  <span class="text-xs font-black text-amber-300">#{b.rank}</span>
+                  <span class="text-xs font-display text-amber-300">#{b.rank}</span>
                   <PlayerTag player={b} leaderPlayerId={leaderPlayerId} />
                 </div>
                 <div class="text-[11px] font-bold text-slate-300">
                   {b.gatesCleared} gates • {b.boostTimer > 0 ? 'BOOST!' : `${pct}%`}
                 </div>
               </div>
-              <div class="text-right font-mono text-sm font-black text-white shrink-0">
+              <div class="text-right text-sm font-display text-white shrink-0">
                 {Math.round(b.vz * 3.6)}<span class="text-[9px] text-slate-400">km/h</span>
               </div>
             </div>

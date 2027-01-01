@@ -1,7 +1,8 @@
-import { getCharacterById, getThemeColorById } from '@airsports/protocol';
+import { getThemeColorById } from '@airsports/protocol';
 import { ArcadeCallout } from './ArcadeCallout.js';
+import { FoodIcon } from './HubArtwork.js';
 import type { SportHudProps } from './hudState.js';
-import { FinalStandings, QrModal, ScorecardControls } from './hudKit.js';
+import { FinalStandings, LeaderCrown, QrModal, ScorecardControls } from './hudKit.js';
 
 export function DartsHud(props: SportHudProps<'darts'>) {
   const { snapshot: snap, leaderPlayerId } = props;
@@ -19,14 +20,12 @@ export function DartsHud(props: SportHudProps<'darts'>) {
         {/* Compact Pub Chalkboard Score Strip (1..4 players) */}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {snap.players.map((pl, idx) => {
-            const c = getCharacterById(pl.characterId);
             const t = getThemeColorById(pl.themeColor);
             const isActive = !snap.isGameFinished && idx === snap.activePlayerIndex;
-            const isCrown = leaderPlayerId === pl.playerId;
             return (
               <div
                 key={pl.playerId}
-                class={`rounded-2xl bg-slate-950/92 border-2 px-3 py-2 flex items-center justify-between transition-all ${
+                class={`board px-3 py-2 flex items-center justify-between transition-all ${
                   isActive ? 'scale-[1.02] shadow-lg' : 'border-slate-700/70 opacity-90'
                 }`}
                 style={{
@@ -36,18 +35,20 @@ export function DartsHud(props: SportHudProps<'darts'>) {
                 }}
               >
                 <div class="flex items-center gap-2 min-w-0">
-                  <span class="text-xl leading-none">{c.emoji}</span>
+                  <FoodIcon id={pl.characterId} className="w-6 h-6 shrink-0" />
                   <div class="min-w-0">
                     <div class="flex items-center gap-1">
-                      {isCrown && <span class="text-xs">👑</span>}
-                      <span class="text-xs font-black text-white truncate">{pl.name}</span>
+                      <span class="text-xs font-display text-white truncate">
+                        <LeaderCrown player={pl} leaderPlayerId={leaderPlayerId} />
+                        {pl.name}
+                      </span>
                     </div>
                     <div class="text-[10px] font-bold text-slate-400">
                       {isActive ? `Dart ${snap.dartInTurn}/3 • +${pl.currentTurnScore}` : `Rounds: ${pl.rounds.length}/${snap.maxRounds}`}
                     </div>
                   </div>
                 </div>
-                <div class="text-2xl font-black text-amber-300 pl-2">{pl.totalScore}</div>
+                <div class="text-2xl font-display text-amber-300 pl-2">{pl.totalScore}</div>
               </div>
             );
           })}
@@ -70,15 +71,15 @@ export function DartsHud(props: SportHudProps<'darts'>) {
       {/* Bottom Aim / Throw Controls */}
       <div class="w-full max-w-6xl mx-auto flex flex-wrap items-end justify-between gap-3 pointer-events-auto">
         {active && (
-          <div class="bg-slate-950/92 border border-slate-700/70 rounded-2xl px-4 py-2.5 flex items-center gap-4">
+          <div class="board px-4 py-2.5 flex items-center gap-4">
             <div class="flex items-center gap-2 pr-3 border-r border-slate-800">
-              <span class="text-2xl leading-none">{getCharacterById(active.characterId).emoji}</span>
+              <FoodIcon id={active.characterId} className="w-7 h-7 shrink-0" />
               <div>
                 <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   Thrower • Dart {snap.dartInTurn}/3
                 </div>
                 <div
-                  class="text-xs font-black"
+                  class="text-xs font-display"
                   style={{ color: getThemeColorById(active.themeColor).hex }}
                 >
                   {active.name}
@@ -91,13 +92,13 @@ export function DartsHud(props: SportHudProps<'darts'>) {
                 return (
                   <span
                     key={di}
-                    class={`px-2 py-1 rounded-lg text-xs font-black ${
+                    class={`px-2 py-1 rounded-sm text-xs font-display ${
                       thrown
                         ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
                         : 'bg-slate-800 border border-slate-700 text-slate-400'
                     }`}
                   >
-                    {thrown ? snap.stuckDarts[di]?.hit.label : `🎯`}
+                    {thrown ? snap.stuckDarts[di]?.hit.label : '–'}
                   </span>
                 );
               })}
