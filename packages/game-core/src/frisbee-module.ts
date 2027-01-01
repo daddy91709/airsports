@@ -10,23 +10,36 @@ import {
   applyPlayerMetadata,
   buildRoster,
 } from './roster.js';
+import { draw, freshSeed, mulberry32 } from './random.js';
 import type { SportModule } from './sport-module.js';
 
 export interface FrisbeeHoleDef {
-  index: number;
   name: string;
   targetX: number;
   targetZ: number;
   windX: number;
 }
 
-export const FRISBEE_HOLES: readonly FrisbeeHoleDef[] = [
-  { index: 0, name: 'Lagoon Sandbar', targetX: 0.0, targetZ: -14.5, windX: 0.0 },
-  { index: 1, name: 'Palm Bend', targetX: -3.4, targetZ: -17.5, windX: 0.65 },
-  { index: 2, name: 'Tiki Cove', targetX: 3.6, targetZ: -19.5, windX: -0.75 },
-  { index: 3, name: 'Sunset Reef', targetX: -1.5, targetZ: -22.5, windX: 0.9 },
-] as const;
+/** Holes in one match. */
+const COURSE_LENGTH = 4;
 
+/** Every target of the cove; each match plays `COURSE_LENGTH` of them. */
+export const FRISBEE_HOLES: readonly FrisbeeHoleDef[] = [
+  { name: 'Lagoon Sandbar', targetX: 0, targetZ: -14.5, windX: 0 },
+  { name: 'Coconut Corner', targetX: 4.2, targetZ: -15, windX: 0.4 },
+  { name: 'Mango Shoal', targetX: -4.6, targetZ: -16, windX: -0.5 },
+  { name: 'Palm Bend', targetX: -3.4, targetZ: -17.5, windX: 0.65 },
+  { name: 'Smoothie Strait', targetX: 1.2, targetZ: -18.5, windX: -1.1 },
+  { name: 'Tiki Cove', targetX: 3.6, targetZ: -19.5, windX: -0.75 },
+  { name: 'Volcano View', targetX: -5, targetZ: -20.5, windX: 0.3 },
+  { name: 'Pineapple Point', targetX: 5.2, targetZ: -21, windX: 0.8 },
+  { name: 'Sunset Reef', targetX: -1.5, targetZ: -22.5, windX: 0.9 },
+];
+
+/** The targets of a match: different ones every time, nearest first. */
+export function drawFrisbeeCourse(rand = mulberry32(freshSeed())): FrisbeeHoleDef[] {
+  return draw(FRISBEE_HOLES, COURSE_LENGTH, rand).sort((a, b) => b.targetZ - a.targetZ);
+}
 export const FRISBEE_CONSTANTS = {
   TEE_Y: 1.28,
   TEE_Z: 0.0,
@@ -67,6 +80,8 @@ export type FrisbeePlayerConfig = SportPlayerConfig;
 
 export interface FrisbeeConfig {
   players: FrisbeePlayerConfig[];
+  /** Targets to play instead of random ones. */
+  holes?: readonly FrisbeeHoleDef[];
 }
 
 export interface FrisbeePlayerSnapshot {
@@ -117,6 +132,7 @@ export class FrisbeeSportModule
 
   private players: FrisbeePlayerSnapshot[] = [];
   private activePlayerIndex = 0;
+  private course: readonly FrisbeeHoleDef[] = [];
   private holeIndex = 0;
   private phase: FrisbeePhase = 'aiming';
   private phaseTimer = 0;
@@ -143,9 +159,10 @@ export class FrisbeeSportModule
 
   public reset(config?: FrisbeeConfig): void {
     const roster = buildRoster(config?.players, { max: 4 });
+    this.course = config?.holes ?? drawFrisbeeCourse();
     this.players = roster.map((p) => ({
       ...p,
-      holeScores: [null, null, null, null],
+      holeScores: this.course.map(() => null),
       totalScore: 0,
       bullseyes: 0,
     }));
@@ -159,7 +176,7 @@ export class FrisbeeSportModule
     this.discPos = { x: 0, y: FRISBEE_CONSTANTS.TEE_Y, z: FRISBEE_CONSTANTS.TEE_Z };
     this.discVel = { x: 0, y: 0, z: 0 };
     this.lastOutcome = null;
-    this.lastCallout = FRISBEE_HOLES[0]!.name;
+    this.lastCallout = this.currentHole().name;
     this.events = [];
   }
 
@@ -168,7 +185,7 @@ export class FrisbeeSportModule
   }
 
   private currentHole(): FrisbeeHoleDef {
-    return FRISBEE_HOLES[this.holeIndex]!;
+    return this.course[this.holeIndex]!;
   }
 
   public applyInput(input: FrisbeeInput): void {
@@ -268,7 +285,7 @@ export class FrisbeeSportModule
     }
 
     this.activePlayerIndex = 0;
-    if (this.holeIndex + 1 < FRISBEE_HOLES.length) {
+    if (this.holeIndex + 1 < this.course.length) {
       this.holeIndex++;
       this.phase = 'aiming';
       this.aimAngleRad = 0;

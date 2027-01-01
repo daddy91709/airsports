@@ -88,6 +88,7 @@ export interface PingPongSnapshot {
   ballVel: { x: number; y: number; z: number };
   ballSpin: { side: number; top: number };
   rallyCount: number;
+  longestRally: number;
   inReturnWindow: boolean;
   inPerfectWindow: boolean;
   lastShotKind: PingPongShotKind | null;
@@ -156,6 +157,7 @@ export class PingPongSportModule
   private netGrazed = false;
 
   private rallyCount = 0;
+  private longestRally = 0;
   private pauseTimer = 0;
   private aiServeTimer = 0.7;
   private aiAimNoise = 0;
@@ -195,6 +197,7 @@ export class PingPongSportModule
     this.hitterIndex = 0;
     this.lastHitterIndex = 0;
     this.rallyCount = 0;
+    this.longestRally = 0;
     this.pauseTimer = 0;
     this.aiServeTimer = 0.75;
     this.physicsAccum = 0;
@@ -359,6 +362,7 @@ export class PingPongSportModule
         this.bouncedOnReceiverHalf = false;
         this.netGrazed = false;
         this.rallyCount++;
+        this.longestRally = Math.max(this.longestRally, this.rallyCount);
         this.phase = 'rally';
         this.lastCallout = null;
         this.events.push({ type: 'PADDLE_HIT', playerIndex: fromIdx, isSmash: true, strokeSide: side, shotKind: 'smash' });
@@ -396,6 +400,7 @@ export class PingPongSportModule
     this.netGrazed = false;
     this.physicsAccum = 0;
     this.rallyCount++;
+    this.longestRally = Math.max(this.longestRally, this.rallyCount);
     this.phase = 'rally';
     this.aiAimNoise = ((this.rallyCount * 7 + this.players[0].score * 3) % 5 - 2) * 0.08;
 
@@ -765,6 +770,7 @@ export class PingPongSportModule
       ballVel: { ...this.ballVel },
       ballSpin: { ...this.ballSpin },
       rallyCount: this.rallyCount,
+      longestRally: this.longestRally,
       inReturnWindow: this.isInWindow(),
       inPerfectWindow: this.isInPerfectWindow(),
       lastShotKind: this.lastShotKind,

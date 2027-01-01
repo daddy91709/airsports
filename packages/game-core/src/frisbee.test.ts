@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FRISBEE_HOLES, FrisbeeSportModule, evaluateFrisbeeLanding } from './frisbee-module.js';
+import { FrisbeeSportModule, drawFrisbeeCourse, evaluateFrisbeeLanding } from './frisbee-module.js';
+import { mulberry32 } from './random.js';
 
 describe('FrisbeeSportModule', () => {
   it('scores bullseye, gold, sand, and ocean splash zones accurately', () => {
@@ -9,11 +10,18 @@ describe('FrisbeeSportModule', () => {
     expect(evaluateFrisbeeLanding(6.0, -14.5, 0, -14.5).isSplash).toBe(true);
   });
 
+  it('draws four different targets, nearest first', () => {
+    const targets = drawFrisbeeCourse(mulberry32(5));
+    expect(new Set(targets.map((h) => h.name)).size).toBe(4);
+    const distances = targets.map((h) => -h.targetZ);
+    expect(distances).toEqual([...distances].sort((a, b) => a - b));
+  });
+
   it('glides disc smoothly onto Lagoon Sandbar target and finishes all 4 holes', () => {
     const game = new FrisbeeSportModule();
     game.reset({ players: [{ playerId: 'p1', name: 'Kai' }] });
 
-    for (let h = 0; h < FRISBEE_HOLES.length; h++) {
+    for (let h = 0; h < 4; h++) {
       const hole = game.getSnapshot().hole;
       const aim = Math.atan2(hole.targetX, -hole.targetZ);
       const pwr = Math.min(0.95, Math.max(0.45, (-hole.targetZ - 8) / 15));

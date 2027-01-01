@@ -4,7 +4,7 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
-import { mulberry32 } from './random.js';
+import { freshSeed, mulberry32 } from './random.js';
 import {
   type SportPlayerConfig,
   type SportPlayerMetadata,
@@ -354,7 +354,6 @@ export class BaseballSportModule
   private phaseTimer = 0;
   private swingAnimTimer = 0;
   private swungThisPitch = false;
-  private seedCounter = 2027;
   private rand: () => number = mulberry32(2027);
   private pitchSequence: PitchSpec[] = [];
 
@@ -374,7 +373,7 @@ export class BaseballSportModule
   }
 
   public reset(config?: BaseballConfig): void {
-    const seed = config?.seed ?? this.seedCounter++;
+    const seed = config?.seed ?? freshSeed();
     this.rand = mulberry32(seed);
     this.pitchSequence = generateBatterPitchSequence(this.rand);
 

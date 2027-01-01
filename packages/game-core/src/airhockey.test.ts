@@ -37,6 +37,20 @@ describe('AirHockeySportModule (240Hz top-down physics & 3-4P tournament)', () =
     expect(AIRHOCKEY_CONSTANTS.POINTS_TO_WIN).toBe(7);
   });
 
+  it('hands a forfeited bracket match to the opponent and moves on', () => {
+    const game = new AirHockeySportModule();
+    game.reset({ players: ['p1', 'p2', 'p3'].map((playerId) => ({ playerId, name: playerId })) });
+    game.applyInput({ type: 'FORFEIT', playerId: 'p2' });
+    expect(game.getSnapshot().phase).toBe('bracket_intro');
+
+    game.applyInput({ type: 'ADVANCE_BRACKET' });
+    game.applyInput({ type: 'FORFEIT', playerId: 'p2' });
+    expect(game.getSnapshot().phase).toBe('bracket_between');
+    game.applyInput({ type: 'ADVANCE_BRACKET' });
+    game.applyInput({ type: 'FORFEIT', playerId: 'p3' });
+    expect(game.getSnapshot().winnerPlayerId).toBe('p1');
+  });
+
   it('escapes corner pins and clears stalled pucks in both AI corners instead of stalemating', () => {
     for (const cornerSign of [-1, 1] as const) {
       const game = new AirHockeySportModule();

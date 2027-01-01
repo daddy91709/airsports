@@ -69,6 +69,7 @@ export interface TennisSnapshot {
   ballPos: { x: number; y: number; z: number };
   ballVel: { x: number; y: number; z: number };
   rallyCount: number;
+  longestRally: number;
   lastShotType: TennisShotType | null;
   lastCallout: string | null;
   winnerTeam: 0 | 1 | null;
@@ -139,6 +140,7 @@ export class TennisSportModule
   private activeTeam: 0 | 1 = 0;
   private bouncedOnReceiverSide = false;
   private rallyCount = 0;
+  private longestRally = 0;
   private physicsAccum = 0;
   private pauseTimer = 0;
   private aiActionTimer = 0.75;
@@ -239,6 +241,7 @@ export class TennisSportModule
     this.activeTeam = 0;
     this.bouncedOnReceiverSide = false;
     this.rallyCount = 0;
+    this.longestRally = 0;
     this.physicsAccum = 0;
     this.pauseTimer = 0;
     this.aiActionTimer = 0.75;
@@ -319,6 +322,7 @@ export class TennisSportModule
     this.activeTeam = targetTeam;
     this.bouncedOnReceiverSide = false;
     this.rallyCount++;
+    this.longestRally = Math.max(this.longestRally, this.rallyCount);
     this.lastShotType = swing.shotType;
     this.phase = 'rally';
     this.aiActionTimer = 0.5;
@@ -624,6 +628,7 @@ export class TennisSportModule
       ballPos: { ...this.ballPos },
       ballVel: { ...this.ballVel },
       rallyCount: this.rallyCount,
+      longestRally: this.longestRally,
       lastShotType: this.lastShotType,
       lastCallout: this.lastCallout,
       winnerTeam: this.winnerTeam,

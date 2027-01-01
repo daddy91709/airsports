@@ -93,6 +93,26 @@ describe('RaftingSportModule', () => {
     expect(done.winnerPlayerId).toBeTruthy();
   });
 
+  it('never blocks a gate with a boulder, whatever the seed', async () => {
+    const mod = new RaftingSportModule();
+    for (let seed = 0; seed < 300; seed++) {
+      mod.reset({ seed });
+      const { gates, rocks } = mod.getSnapshot();
+      for (const gate of gates) {
+        const near = rocks.filter((r) => Math.abs(r.z - gate.z) < 6);
+        for (const rock of near) expect(Math.abs(rock.x - gate.x)).toBeGreaterThan(gate.halfGap);
+      }
+    }
+  });
+
+  it('draws a new river for every match', () => {
+    const mod = new RaftingSportModule();
+    const course = () => mod.getSnapshot().rocks.map((r) => r.x).join();
+    const first = course();
+    mod.reset();
+    expect(course()).not.toBe(first);
+  });
+
   it('keeps riverbank clearance around every boulder and lets boats pass through after a hit without getting stuck', async () => {
     const mod = new RaftingSportModule();
     await mod.init({

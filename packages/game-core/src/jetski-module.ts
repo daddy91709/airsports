@@ -4,7 +4,7 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
-import { mulberry32 } from './random.js';
+import { freshSeed, mulberry32 } from './random.js';
 import {
   type SportPlayerConfig,
   type SportPlayerMetadata,
@@ -134,7 +134,6 @@ export class JetSkiSportModule
   private calloutTimer = 0;
   private winnerPlayerId: string | null = null;
   private events: JetSkiEvent[] = [];
-  private seedCounter = 4242;
 
   public async init(config?: JetSkiConfig): Promise<void> {
     this.reset(config);
@@ -150,7 +149,7 @@ export class JetSkiSportModule
     this.winnerPlayerId = null;
     this.events = [];
 
-    const rand = mulberry32(config?.seed ?? this.seedCounter++);
+    const rand = mulberry32(config?.seed ?? freshSeed());
 
     const roster = buildRosterWithBots(config?.players, {
       idPrefix: 'ai_jetski_',

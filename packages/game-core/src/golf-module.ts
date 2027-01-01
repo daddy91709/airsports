@@ -8,8 +8,8 @@ import {
 import { ensureRapierInitialized, getRapierModule } from './bowling-physics.js';
 import {
   GOLF_CONSTANTS,
-  GOLF_HOLES,
   type GolfHoleDefinition,
+  drawGolfCourse,
   evalMovingObstaclePose,
 } from './golf-courses.js';
 import {
@@ -26,6 +26,8 @@ export type GolfPlayerConfig = SportPlayerConfig;
 
 export interface GolfConfig {
   players: GolfPlayerConfig[];
+  /** Holes to play instead of random ones. */
+  holes?: readonly GolfHoleDefinition[];
   startHole?: number;
 }
 
@@ -34,7 +36,7 @@ export interface GolfPlayerSnapshot {
   name: string;
   characterId: CharacterId;
   themeColor: ThemeColorId;
-  holeStrokes: Array<number | null>; // length 5
+  holeStrokes: Array<number | null>; // one per hole of the course
   currentHoleStrokes: number;
   totalStrokes: number;
   relativeToPar: number;
@@ -46,7 +48,7 @@ export interface GolfSnapshot {
   holeNumber: number; // 1..5
   holeName: string;
   par: number;
-  totalHoles: number;
+  course: ReadonlyArray<{ name: string; par: number }>;
   holeDef: GolfHoleDefinition;
   activePlayerIndex: number;
   activePlayerId: string;
@@ -87,7 +89,7 @@ export type GolfEvent =
   | { type: 'GAME_OVER'; winnerPlayerId: string; players: GolfPlayerSnapshot[] };
 
 /**
- * Deterministic Rapier3D 120Hz Mini Golf SportModule across 5 Sunny Snack Island holes.
+ * Deterministic Rapier3D 120Hz Mini Golf SportModule on random holes of Sunny Snack Island.
  */
 export class GolfSportModule
   implements SportModule<GolfConfig, GolfInput, GolfSnapshot, GolfEvent>
@@ -101,6 +103,7 @@ export class GolfSportModule
   private obstacleBodies = new Map<string, RAPIER_TYPES.RigidBody>();
 
   private players: GolfPlayerSnapshot[] = [];
+  private course: GolfHoleDefinition[] = [];
   private holeIndex = 0;
   private activePlayerIndex = 0;
   private phase: GolfPhase = 'aiming';
@@ -135,16 +138,17 @@ export class GolfSportModule
 
   public reset(config?: GolfConfig): void {
     const roster = buildRoster(config?.players);
+    this.course = config?.holes ? [...config.holes] : drawGolfCourse();
 
     this.players = roster.map((p) => ({
       ...p,
-      holeStrokes: Array(GOLF_HOLES.length).fill(null) as Array<number | null>,
+      holeStrokes: Array(this.course.length).fill(null) as Array<number | null>,
       currentHoleStrokes: 0,
       totalStrokes: 0,
       relativeToPar: 0,
     }));
 
-    this.holeIndex = clamp((config?.startHole ?? 1) - 1, 0, GOLF_HOLES.length - 1);
+    this.holeIndex = clamp((config?.startHole ?? 1) - 1, 0, this.course.length - 1);
     this.activePlayerIndex = 0;
     this.phase = 'aiming';
     this.courseTimeSec = 0;
@@ -168,13 +172,17 @@ export class GolfSportModule
     return Math.atan2(hole.cupPos.x - x, -(hole.cupPos.z - z));
   }
 
+  private currentHole(): GolfHoleDefinition {
+    return this.course[this.holeIndex]!;
+  }
+
   public getBaseAimToCupRad(): number {
     return this.baseAimToCupRad;
   }
 
   public loadHole(index: number): void {
-    this.holeIndex = clamp(index, 0, GOLF_HOLES.length - 1);
-    const hole = GOLF_HOLES[this.holeIndex]!;
+    this.holeIndex = clamp(index, 0, this.course.length - 1);
+    const hole = this.currentHole();
     this.playerBallPositions = this.players.map(() => ({
       x: hole.teePos.x,
       y: hole.teePos.y + GOLF_CONSTANTS.BALL_RADIUS,
@@ -192,7 +200,7 @@ export class GolfSportModule
 
     this.rebuildWorld(hole);
     this.placeBallAt(hole.teePos.x, hole.teePos.y + GOLF_CONSTANTS.BALL_RADIUS, hole.teePos.z);
-    this.events.push({ type: 'HOLE_CHANGED', holeNumber: hole.number });
+    this.events.push({ type: 'HOLE_CHANGED', holeNumber: this.holeIndex + 1 });
   }
 
   private rebuildWorld(hole: GolfHoleDefinition): void {
@@ -355,7 +363,7 @@ export class GolfSportModule
     this.courseTimeSec += dt;
     if (this.bounceCooldown > 0) this.bounceCooldown -= dt;
 
-    const hole = GOLF_HOLES[this.holeIndex]!;
+    const hole = this.currentHole();
     // Update kinematic moving obstacles even during aiming so windmill visibly spins!
     for (const obs of hole.movingObstacles) {
       const body = this.obstacleBodies.get(obs.id);
@@ -519,9 +527,9 @@ export class GolfSportModule
   }
 
   private advanceAfterCup(): void {
-    const hole = GOLF_HOLES[this.holeIndex]!;
+    const hole = this.currentHole();
     if (this.playerHoleDone.every(Boolean)) {
-      if (this.holeIndex + 1 < GOLF_HOLES.length) {
+      if (this.holeIndex + 1 < this.course.length) {
         this.loadHole(this.holeIndex + 1);
       } else {
         this.phase = 'game_over';
@@ -557,7 +565,7 @@ export class GolfSportModule
   }
 
   public getSnapshot(): GolfSnapshot {
-    const hole = GOLF_HOLES[this.holeIndex]!;
+    const hole = this.currentHole();
     const pos = this.ballBody ? this.ballBody.translation() : hole.teePos;
     const dist = Math.hypot(pos.x - hole.cupPos.x, pos.z - hole.cupPos.z);
     const active = this.players[this.activePlayerIndex];
@@ -565,10 +573,10 @@ export class GolfSportModule
     return {
       phase: this.phase,
       holeIndex: this.holeIndex,
-      holeNumber: hole.number,
+      holeNumber: this.holeIndex + 1,
       holeName: hole.name,
       par: hole.par,
-      totalHoles: GOLF_HOLES.length,
+      course: this.course,
       holeDef: hole,
       activePlayerIndex: this.activePlayerIndex,
       activePlayerId: active?.playerId ?? '',

@@ -65,6 +65,8 @@ export interface AirHockeySnapshot {
   lastScorerIndex: 0 | 1 | null;
   lastCallout: string | null;
   tournament: TournamentBracketState | null;
+  /** Playing time of the current match, without the pauses after a goal. */
+  playSec: number;
   winnerPlayerId: string | null;
   isGameFinished: boolean;
 }
@@ -79,6 +81,8 @@ export type AirHockeyInput =
       normY: number;
     }
   | { type: 'ADVANCE_BRACKET' }
+  /** Hands the current match to the opponent of an absent player. */
+  | { type: 'FORFEIT'; playerId: string }
   | { type: 'RESET_GAME'; players?: AirHockeyPlayerConfig[] };
 
 export type AirHockeyEvent =
@@ -114,6 +118,7 @@ export class AirHockeySportModule
   private puckPos = { x: 0, z: 0 };
   private puckVel = { x: 0, z: 0 };
   private physicsAccum = 0;
+  private playSec = 0;
   private pauseTimer = 0;
   private lastScorerIndex: 0 | 1 | null = null;
   private lastCallout: string | null = 'PLAY!';
@@ -157,6 +162,7 @@ export class AirHockeySportModule
     ];
     this.resetPuck(0);
     this.physicsAccum = 0;
+    this.playSec = 0;
     this.pauseTimer = 0;
     this.lastScorerIndex = null;
     this.aiCornerStuckTimer = 0;
@@ -215,6 +221,10 @@ export class AirHockeySportModule
 
     const idx = resolveDuelSide(this.players, this.tournament, input.playerId);
     if (idx === null) return;
+    if (input.type === 'FORFEIT') {
+      if (this.phase === 'playing') this.finishMatch(idx === 0 ? 1 : 0);
+      return;
+    }
     const hw = AIRHOCKEY_CONSTANTS.TABLE_HALF_W - AIRHOCKEY_CONSTANTS.MALLET_RADIUS - 0.02;
     const hl = AIRHOCKEY_CONSTANTS.TABLE_HALF_L - AIRHOCKEY_CONSTANTS.MALLET_RADIUS - 0.03;
     const ny = clamp(input.normY, -1, 1);
@@ -231,43 +241,46 @@ export class AirHockeySportModule
 
   private awardGoal(scorerIdx: 0 | 1): void {
     const scorer = this.players[scorerIdx];
-    const loserIdx: 0 | 1 = scorerIdx === 0 ? 1 : 0;
     scorer.score++;
     this.lastScorerIndex = scorerIdx;
     this.lastCallout = `GOAL! ${scorer.name.toUpperCase()}!`;
     this.events.push({ type: 'GOAL_SCORED', scorerIndex: scorerIdx, callout: this.lastCallout });
 
     if (scorer.score >= AIRHOCKEY_CONSTANTS.POINTS_TO_WIN) {
-      if (this.tournament) {
-        const res = recordBracketMatchWinner(
-          this.tournament,
-          scorer,
-          this.players[0].score,
-          this.players[1].score,
-          AIRHOCKEY_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
-        );
-        if (!res.finished && res.nextMatch?.p1 && res.nextMatch.p2) {
-          this.loadPair(res.nextMatch.p1, res.nextMatch.p2, false);
-          this.phase = 'bracket_between';
-          this.lastCallout = 'NEXT MATCH UP!';
-          return;
-        }
-      }
-      this.phase = 'game_over';
-      this.winnerPlayerId = scorer.playerId;
-      this.lastCallout = `🏆 ${scorer.name.toUpperCase()} WINS!`;
-      this.events.push({
-        type: 'GAME_OVER',
-        winnerPlayerId: scorer.playerId,
-        players: [{ ...this.players[0] }, { ...this.players[1] }],
-      });
+      this.finishMatch(scorerIdx);
       return;
     }
 
     this.puckVel = { x: 0, z: 0 };
     this.phase = 'goal_scored';
     this.pauseTimer = AIRHOCKEY_CONSTANTS.GOAL_PAUSE_S;
-    void loserIdx;
+  }
+
+  private finishMatch(winnerIdx: 0 | 1): void {
+    const winner = this.players[winnerIdx];
+    if (this.tournament) {
+      const res = recordBracketMatchWinner(
+        this.tournament,
+        winner,
+        this.players[0].score,
+        this.players[1].score,
+        AIRHOCKEY_CONSTANTS.BRACKET_AUTO_ADVANCE_S,
+      );
+      if (!res.finished && res.nextMatch?.p1 && res.nextMatch.p2) {
+        this.loadPair(res.nextMatch.p1, res.nextMatch.p2, false);
+        this.phase = 'bracket_between';
+        this.lastCallout = 'NEXT MATCH UP!';
+        return;
+      }
+    }
+    this.phase = 'game_over';
+    this.winnerPlayerId = winner.playerId;
+    this.lastCallout = `🏆 ${winner.name.toUpperCase()} WINS!`;
+    this.events.push({
+      type: 'GAME_OVER',
+      winnerPlayerId: winner.playerId,
+      players: [{ ...this.players[0] }, { ...this.players[1] }],
+    });
   }
 
   private stepPhysics(dt: number): void {
@@ -462,6 +475,7 @@ export class AirHockeySportModule
     }
 
     if (this.phase !== 'playing') return;
+    this.playSec += dt;
     this.stepPhysics(dt);
   }
 
@@ -474,6 +488,7 @@ export class AirHockeySportModule
       lastScorerIndex: this.lastScorerIndex,
       lastCallout: this.lastCallout,
       tournament: cloneTournamentBracket(this.tournament),
+      playSec: this.playSec,
       winnerPlayerId: this.winnerPlayerId,
       isGameFinished: this.phase === 'game_over',
     };

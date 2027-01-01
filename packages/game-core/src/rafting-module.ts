@@ -4,7 +4,7 @@ import {
   type ThemeColorId,
   clamp,
 } from '@airsports/protocol';
-import { mulberry32 } from './random.js';
+import { freshSeed, mulberry32 } from './random.js';
 import {
   type SportPlayerConfig,
   type SportPlayerMetadata,
@@ -148,7 +148,6 @@ export class RaftingSportModule
   private calloutTimer = 0;
   private winnerPlayerId: string | null = null;
   private events: RaftingEvent[] = [];
-  private seedCounter = 1337;
 
   public async init(config?: RaftingConfig): Promise<void> {
     this.reset(config);
@@ -164,7 +163,7 @@ export class RaftingSportModule
     this.winnerPlayerId = null;
     this.events = [];
 
-    const seed = config?.seed ?? this.seedCounter++;
+    const seed = config?.seed ?? freshSeed();
     const rand = mulberry32(seed);
 
     const roster = buildRosterWithBots(config?.players, {
@@ -223,15 +222,19 @@ export class RaftingSportModule
     for (let i = 0; i < 18; i++) {
       const z = 26 + i * ((this.courseLengthM - 46) / 17) + (rand() - 0.5) * 4;
       const cx = raftingRiverCenterX(z);
+      // Guarantee >= 1.7m navigable channel between every boulder and both riverbanks
+      const reach = RAFTING_HALF_WIDTH - 2.35;
       let rx = cx + (rand() - 0.5) * (RAFTING_HALF_WIDTH * 1.3);
-      // Push rock clear of nearby gate centers
+      // Push rock clear of nearby gate centers, on the side where the river has room for it
       for (const g of this.gates) {
-        if (Math.abs(g.z - z) < 7.5 && Math.abs(g.x - rx) < g.halfGap + 1.5) {
-          rx = g.x + (rx >= g.x ? 1 : -1) * (g.halfGap + 1.7);
+        const clear = g.halfGap + 1.5;
+        if (Math.abs(g.z - z) < 7.5 && Math.abs(g.x - rx) < clear) {
+          const side = rx >= g.x ? 1 : -1;
+          const fits = Math.abs(g.x + side * clear - cx) <= reach;
+          rx = g.x + (fits ? side : -side) * (clear + 0.2);
         }
       }
-      // Guarantee >= 1.7m navigable channel between every boulder and both riverbanks
-      rx = clamp(rx, cx - (RAFTING_HALF_WIDTH - 2.35), cx + (RAFTING_HALF_WIDTH - 2.35));
+      rx = clamp(rx, cx - reach, cx + reach);
       this.rocks.push({
         id: rockId++,
         x: rx,

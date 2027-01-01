@@ -10,6 +10,7 @@ import {
   applyPlayerMetadata,
   buildRoster,
 } from './roster.js';
+import { draw, freshSeed, mulberry32 } from './random.js';
 import type { SportModule } from './sport-module.js';
 
 export type ClayTrapId = 'left' | 'right' | 'center';
@@ -146,32 +147,36 @@ interface PullSpec {
   speedScale: number;
 }
 
-const ROUND_PULLS: readonly PullSpec[][] = [
-  // Round 1: 3 clean single clays
+const pull = (speedScale: number, ...traps: PullSpec['traps']): PullSpec => ({ speedScale, traps });
+const plain = (trap: ClayTrapId) => ({ trap, isGold: false });
+const gold = (trap: ClayTrapId) => ({ trap, isGold: true });
+
+/**
+ * Alternative scripts of each round. Those of one round launch the same number of clays and gold
+ * ones, so that scores of different matches can be compared.
+ */
+const ROUND_VARIANTS: ReadonlyArray<ReadonlyArray<readonly PullSpec[]>> = [
+  // Round 1: single clays
   [
-    { traps: [{ trap: 'left', isGold: false }], speedScale: 0.92 },
-    { traps: [{ trap: 'right', isGold: false }], speedScale: 0.95 },
-    { traps: [{ trap: 'center', isGold: false }], speedScale: 1.0 },
+    [pull(0.92, plain('left')), pull(0.95, plain('right')), pull(1, plain('center'))],
+    [pull(0.92, plain('right')), pull(0.95, plain('center')), pull(1, plain('left'))],
+    [pull(0.95, plain('center')), pull(0.92, plain('left')), pull(1, plain('left'))],
+    [pull(0.92, plain('right')), pull(0.98, plain('right')), pull(0.95, plain('left'))],
   ],
-  // Round 2: brisk singles with a high-value Gold Clay
+  // Round 2: faster, with one gold clay
   [
-    { traps: [{ trap: 'right', isGold: false }], speedScale: 1.08 },
-    { traps: [{ trap: 'left', isGold: true }], speedScale: 1.06 },
-    { traps: [{ trap: 'center', isGold: false }], speedScale: 1.12 },
+    [pull(1.08, plain('right')), pull(1.06, gold('left')), pull(1.12, plain('center'))],
+    [pull(1.08, plain('left')), pull(1.1, plain('center')), pull(1.06, gold('right'))],
+    [pull(1.06, gold('center')), pull(1.08, plain('right')), pull(1.12, plain('left'))],
+    [pull(1.1, plain('left')), pull(1.06, gold('left')), pull(1.08, plain('right'))],
   ],
-  // Round 3: Double Pull + Gold Finale!
+  // Round 3: a double and a gold finale
   [
-    {
-      traps: [
-        { trap: 'left', isGold: false },
-        { trap: 'right', isGold: false },
-      ],
-      speedScale: 0.98,
-    },
-    { traps: [{ trap: 'center', isGold: true }], speedScale: 1.14 },
+    [pull(0.98, plain('left'), plain('right')), pull(1.14, gold('center'))],
+    [pull(0.98, plain('left'), plain('center')), pull(1.12, gold('right'))],
+    [pull(0.98, plain('center'), plain('right')), pull(1.12, gold('left'))],
   ],
 ];
-
 /**
  * Deterministic 240Hz Clay Pigeon Shooting SportModule.
  * - Behind-the-back precision tracking with animated trap launches & Double Pulls.
@@ -186,6 +191,7 @@ export class ClayShootingSportModule
 
   private players: ClayShootingPlayerState[] = [];
   private activePlayerIndex = 0;
+  private rounds: Array<readonly PullSpec[]> = [];
   private round = 1;
   private pullInRound = 1;
   private phase: ClayShootingPhase = 'pull_ready';
@@ -229,6 +235,8 @@ export class ClayShootingSportModule
       bestStreak: 0,
     }));
 
+    const rand = mulberry32(freshSeed());
+    this.rounds = ROUND_VARIANTS.map((variants) => draw(variants, 1, rand)[0]!);
     this.activePlayerIndex = 0;
     this.round = 1;
     this.pullInRound = 1;
@@ -255,7 +263,7 @@ export class ClayShootingSportModule
   }
 
   private getCurrentPullSpec(): PullSpec {
-    const roundList = ROUND_PULLS[Math.min(ROUND_PULLS.length - 1, this.round - 1)]!;
+    const roundList = this.rounds[Math.min(this.rounds.length - 1, this.round - 1)]!;
     return roundList[Math.min(roundList.length - 1, this.pullInRound - 1)]!;
   }
 
@@ -417,7 +425,7 @@ export class ClayShootingSportModule
   }
 
   private advanceTurn(): void {
-    const pullsThisRound = ROUND_PULLS[Math.min(ROUND_PULLS.length - 1, this.round - 1)]!.length;
+    const pullsThisRound = this.rounds[Math.min(this.rounds.length - 1, this.round - 1)]!.length;
     if (this.pullInRound < pullsThisRound) {
       this.pullInRound += 1;
     } else if (this.activePlayerIndex + 1 < this.players.length) {
@@ -514,7 +522,7 @@ export class ClayShootingSportModule
 
   public getSnapshot(): ClayShootingSnapshot {
     const active = this.players[this.activePlayerIndex]!;
-    const pullsThisRound = ROUND_PULLS[Math.min(ROUND_PULLS.length - 1, this.round - 1)]!.length;
+    const pullsThisRound = this.rounds[Math.min(this.rounds.length - 1, this.round - 1)]!.length;
     return {
       phase: this.phase,
       players: this.players.map((p) => ({ ...p })),

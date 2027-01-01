@@ -52,6 +52,23 @@ describe('ClayShootingSportModule', () => {
     expect(snap.phase).toBe('result');
   });
 
+  it('offers the same clays and gold clays in every match', () => {
+    for (let match = 0; match < 12; match++) {
+      const mod = new ClayShootingSportModule();
+      let launched = 0;
+      let gold = 0;
+      for (let i = 0; i < 1200 && !mod.getSnapshot().isGameFinished; i++) {
+        mod.step(0.05);
+        for (const ev of mod.drainEvents()) {
+          if (ev.type !== 'TRAP_LAUNCH') continue;
+          launched++;
+          if (ev.hasGold) gold++;
+        }
+      }
+      expect({ launched, gold }).toEqual({ launched: 9, gold: 2 });
+    }
+  });
+
   it('keeps the reticle completely steady with zero tremor', () => {
     const mod = new ClayShootingSportModule();
     mod.applyInput({ type: 'AIM_UPDATE', aimX: 0.25, aimY: -0.15 });

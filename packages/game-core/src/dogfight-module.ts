@@ -70,6 +70,7 @@ export interface DogfightBulletSnapshot {
 export interface DogfightSnapshot {
   phase: DogfightPhase;
   timeLeft: number;
+  elapsedSec: number;
   fighters: [DogfightPlaneSnapshot, DogfightPlaneSnapshot];
   bullets: DogfightBulletSnapshot[];
   tournament: TournamentBracketState | null;
@@ -463,6 +464,7 @@ export class DogfightSportModule
     return {
       phase: this.phase,
       timeLeft: this.timeLeft,
+      elapsedSec: this.roundSeconds - this.timeLeft,
       fighters: [{ ...this.fighters[0] }, { ...this.fighters[1] }],
       bullets: this.bullets.map((b) => ({ ...b })),
       tournament: cloneTournamentBracket(this.tournament),

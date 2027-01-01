@@ -1,3 +1,5 @@
+import { draw, freshSeed, mulberry32 } from './random.js';
+
 export const GOLF_CONSTANTS = {
   BALL_RADIUS: 0.045,
   CUP_RADIUS: 0.088,
@@ -63,18 +65,15 @@ export interface MovingObstacleDef {
 }
 
 export interface GolfHoleDefinition {
-  number: number; // 1..5
   name: string;
   par: number;
   teePos: { x: number; z: number; y: number };
   cupPos: { x: number; z: number; y: number };
-  defaultAimRad: number;
   floorRects: FloorRect[];
   walls: RailWall[];
   bumpers: BumperPost[];
   waterHazards: WaterHazardRect[];
   movingObstacles: MovingObstacleDef[];
-  hasWindmill?: boolean;
   windmillPos?: { x: number; z: number };
 }
 
@@ -99,44 +98,81 @@ export function evalMovingObstaclePose(
   };
 }
 
-/**
- * 5 distinct, fun, deterministic Mini Golf holes on "Sunny Snack Island".
- */
+/** Floor and rails of a rectangular green centred on the origin. */
+function rectGreen(w: number, d: number): Pick<GolfHoleDefinition, 'floorRects'> & { rails: RailWall[] } {
+  const sideX = w / 2 + 0.05;
+  const endZ = d / 2 + 0.05;
+  return {
+    floorRects: [{ x: 0, z: 0, w, d }],
+    rails: [
+      { x: -sideX, z: 0, length: d + 0.1, rotY: Math.PI / 2 },
+      { x: sideX, z: 0, length: d + 0.1, rotY: Math.PI / 2 },
+      { x: 0, z: endZ, length: w + 0.2 },
+      { x: 0, z: -endZ, length: w + 0.2 },
+    ],
+  };
+}
+
+function hole(
+  name: string,
+  par: number,
+  [w, d]: readonly [number, number],
+  tee: readonly [number, number],
+  cup: readonly [number, number],
+  props: Partial<GolfHoleDefinition>,
+): GolfHoleDefinition {
+  const { floorRects, rails } = rectGreen(w, d);
+  return {
+    name,
+    par,
+    teePos: { x: tee[0], z: tee[1], y: 0 },
+    cupPos: { x: cup[0], z: cup[1], y: 0 },
+    floorRects,
+    bumpers: [],
+    waterHazards: [],
+    movingObstacles: [],
+    ...props,
+    walls: [...rails, ...(props.walls ?? [])],
+  };
+}
+
+const slidingGate = (
+  id: string,
+  x: number,
+  z: number,
+  w: number,
+  motion: Pick<MovingObstacleDef, 'speed' | 'amplitude' | 'phaseOffset'>,
+): MovingObstacleDef => ({ id, kind: 'sliding_gate', x, y: 0.14, z, w, h: 0.26, d: 0.12, ...motion });
+
+const windmill = (z: number, speed: number): Partial<GolfHoleDefinition> => ({
+  windmillPos: { x: 0, z },
+  movingObstacles: [
+    { id: 'windmill', kind: 'windmill_blade', x: 0, y: 0.56, z: z + 0.25, w: 0.18, h: 1.15, d: 0.1, speed, amplitude: 0 },
+  ],
+});
+
+/** Holes in one match. */
+const COURSE_LENGTH = 5;
+
+/** Every hole of "Sunny Snack Island"; each match plays `COURSE_LENGTH` of them. */
 export const GOLF_HOLES: readonly GolfHoleDefinition[] = [
-  // HOLE 1: Breezy Straight (Par 2) — clean straight fairway with angled corner stone banks
-  {
-    number: 1,
-    name: 'Breezy Straight',
-    par: 2,
-    teePos: { x: 0, z: 2.8, y: 0 },
-    cupPos: { x: 0, z: -2.8, y: 0 },
-    defaultAimRad: 0,
-    floorRects: [{ x: 0, z: 0, w: 1.9, d: 7.0, y: 0 }],
+  hole('Breezy Straight', 2, [1.9, 7], [0, 2.8], [0, -2.8], {
     walls: [
-      { x: -1.0, z: 0, length: 7.1, rotY: Math.PI / 2 },
-      { x: 1.0, z: 0, length: 7.1, rotY: Math.PI / 2 },
-      { x: 0, z: 3.55, length: 2.1 },
-      { x: 0, z: -3.55, length: 2.1 },
       // Angled corner deflectors guiding balls cleanly toward the cup
-      { x: -0.78, z: -3.32, length: 0.65, rotY: -Math.PI / 4, color: '#cbd5e1' },
-      { x: 0.78, z: -3.32, length: 0.65, rotY: Math.PI / 4, color: '#cbd5e1' },
+      { x: -0.78, z: -3.32, length: 0.65, rotY: Math.PI / 4, color: '#cbd5e1' },
+      { x: 0.78, z: -3.32, length: 0.65, rotY: -Math.PI / 4, color: '#cbd5e1' },
     ],
     bumpers: [
       { x: -0.48, z: -0.4, radius: 0.14, color: '#fb7185' },
       { x: 0.48, z: -0.4, radius: 0.14, color: '#38bdf8' },
     ],
-    waterHazards: [],
-    movingObstacles: [],
-  },
+  }),
 
-  // HOLE 2: Dogleg Ricochet (Par 3) — 90-degree bank turn!
   {
-    number: 2,
     name: 'Dogleg Ricochet',
     par: 3,
     teePos: { x: -1.2, z: 2.8, y: 0 },
     cupPos: { x: 1.85, z: -1.8, y: 0 },
-    defaultAimRad: 0,
     floorRects: [
       { x: -1.2, z: 0.4, w: 1.65, d: 5.8, y: 0 },
       { x: 0.85, z: -1.8, w: 3.6, d: 1.7, y: 0 },
@@ -148,89 +184,28 @@ export const GOLF_HOLES: readonly GolfHoleDefinition[] = [
       { x: 0.4, z: -2.7, length: 5.0 },
       { x: 1.2, z: -0.9, length: 3.1 },
       { x: 2.7, z: -1.8, length: 1.9, rotY: Math.PI / 2 },
-      // 45° glossy bank rail for epic hole-in-one ricochets!
-      { x: -1.55, z: -2.18, length: 1.4, rotY: -Math.PI / 4, color: '#fbbf24' },
+      // 45° bank for hole-in-one ricochets
+      { x: -1.55, z: -2.18, length: 1.4, rotY: Math.PI / 4, color: '#fbbf24' },
     ],
     bumpers: [{ x: 0.55, z: -1.8, radius: 0.16, color: '#f97316' }],
     waterHazards: [],
     movingObstacles: [],
   },
 
-  // HOLE 3: Windmill Bridge (Par 3) — iconic spinning red-cream windmill gate!
-  {
-    number: 3,
-    name: 'Windmill Bridge',
-    par: 3,
-    teePos: { x: 0, z: 3.1, y: 0 },
-    cupPos: { x: 0, z: -3.0, y: 0 },
-    defaultAimRad: 0,
-    floorRects: [{ x: 0, z: 0, w: 2.0, d: 7.6, y: 0 }],
-    walls: [
-      { x: -1.05, z: 0, length: 7.7, rotY: Math.PI / 2 },
-      { x: 1.05, z: 0, length: 7.7, rotY: Math.PI / 2 },
-      { x: 0, z: 3.85, length: 2.2 },
-      { x: 0, z: -3.85, length: 2.2 },
-    ],
-    bumpers: [],
-    waterHazards: [],
-    hasWindmill: true,
-    windmillPos: { x: 0, z: -0.35 },
-    movingObstacles: [
-      {
-        id: 'windmill_1',
-        kind: 'windmill_blade',
-        x: 0,
-        y: 0.56,
-        z: -0.10,
-        w: 0.18,
-        h: 1.15,
-        d: 0.10,
-        speed: 1.45,
-        amplitude: 0,
-        phaseOffset: 0,
-      },
-    ],
-  },
+  hole('Windmill Bridge', 3, [2, 7.6], [0, 3.1], [0, -3], windmill(-0.35, 1.45)),
 
-  // HOLE 4: Twin Bumpers Lagoon (Par 3) — center turquoise water hazard & bouncy posts!
-  {
-    number: 4,
-    name: 'Lagoon Bumpers',
-    par: 3,
-    teePos: { x: 0, z: 3.0, y: 0 },
-    cupPos: { x: 0, z: -3.0, y: 0 },
-    defaultAimRad: 0,
-    floorRects: [{ x: 0, z: 0, w: 2.6, d: 7.4, y: 0 }],
-    walls: [
-      { x: -1.35, z: 0, length: 7.5, rotY: Math.PI / 2 },
-      { x: 1.35, z: 0, length: 7.5, rotY: Math.PI / 2 },
-      { x: 0, z: 3.75, length: 2.8 },
-      { x: 0, z: -3.75, length: 2.8 },
-    ],
+  hole('Lagoon Bumpers', 3, [2.6, 7.4], [0, 3], [0, -3], {
     bumpers: [
       { x: -0.82, z: -1.3, radius: 0.18, color: '#f472b6' },
       { x: 0.82, z: -1.3, radius: 0.18, color: '#34d399' },
       { x: 0, z: -2.05, radius: 0.14, color: '#fbbf24' },
     ],
     waterHazards: [{ x: 0, z: 0.35, w: 0.92, d: 1.85 }],
-    movingObstacles: [],
-  },
+  }),
 
-  // HOLE 5: Snack Crown Finale (Par 4) — S-channel + sliding gate + corner bumpers!
-  {
-    number: 5,
-    name: 'Island Finale',
-    par: 4,
-    teePos: { x: -0.85, z: 3.2, y: 0 },
-    cupPos: { x: 0.75, z: -3.2, y: 0 },
-    defaultAimRad: 0.18,
-    floorRects: [{ x: 0, z: 0, w: 2.8, d: 8.0, y: 0 }],
+  hole('Island Finale', 4, [2.8, 8], [-0.85, 3.2], [0.75, -3.2], {
+    // S-shaped slalom with a gate in the middle
     walls: [
-      { x: -1.45, z: 0, length: 8.1, rotY: Math.PI / 2 },
-      { x: 1.45, z: 0, length: 8.1, rotY: Math.PI / 2 },
-      { x: 0, z: 4.05, length: 3.0 },
-      { x: 0, z: -4.05, length: 3.0 },
-      // Mid dividers forming S-slalom
       { x: -0.55, z: 1.15, length: 1.75, color: '#fb923c' },
       { x: 0.55, z: -1.15, length: 1.75, color: '#38bdf8' },
     ],
@@ -239,20 +214,73 @@ export const GOLF_HOLES: readonly GolfHoleDefinition[] = [
       { x: 0.92, z: 2.1, radius: 0.16, color: '#fb7185' },
     ],
     waterHazards: [{ x: -0.95, z: -0.05, w: 0.72, d: 1.4 }],
-    movingObstacles: [
-      {
-        id: 'finale_gate',
-        kind: 'sliding_gate',
-        x: 0.15,
-        y: 0.14,
-        z: 0.0,
-        w: 0.72,
-        h: 0.26,
-        d: 0.12,
-        speed: 1.8,
-        amplitude: 0.65,
-        phaseOffset: 0.4,
-      },
+    movingObstacles: [slidingGate('finale_gate', 0.15, 0, 0.72, { speed: 1.8, amplitude: 0.65, phaseOffset: 0.4 })],
+  }),
+
+  hole('Funnel Cake', 2, [2.6, 7], [0, 2.8], [0, -2.7], {
+    walls: [
+      { x: -0.8, z: -0.75, length: 1.45, rotY: Math.PI / 5, color: '#fbbf24' },
+      { x: 0.8, z: -0.75, length: 1.45, rotY: -Math.PI / 5, color: '#fbbf24' },
     ],
-  },
-] as const;
+    bumpers: [{ x: 0, z: 0.9, radius: 0.15, color: '#f472b6' }],
+  }),
+
+  hole('Jelly Narrows', 2, [2.6, 7.2], [0, 2.9], [0, -2.9], {
+    waterHazards: [
+      { x: -0.88, z: 0.2, w: 0.8, d: 2.6 },
+      { x: 0.88, z: 0.2, w: 0.8, d: 2.6 },
+    ],
+    bumpers: [
+      { x: -0.6, z: -2.1, radius: 0.15, color: '#a78bfa' },
+      { x: 0.6, z: -2.1, radius: 0.15, color: '#a78bfa' },
+    ],
+  }),
+
+  hole('Popcorn Pinball', 3, [2.6, 7.4], [0, 3], [0, -3], {
+    bumpers: [
+      { x: 0, z: 1.1, radius: 0.17, color: '#fbbf24' },
+      { x: -0.62, z: 0.3, radius: 0.17, color: '#fb7185' },
+      { x: 0.62, z: 0.3, radius: 0.17, color: '#38bdf8' },
+      { x: 0, z: -0.5, radius: 0.17, color: '#34d399' },
+      { x: -0.62, z: -1.4, radius: 0.17, color: '#a78bfa' },
+      { x: 0.62, z: -1.4, radius: 0.17, color: '#f97316' },
+    ],
+  }),
+
+  hole('Toaster Gates', 3, [2.2, 7.4], [0, 3], [0, -3], {
+    movingObstacles: [
+      slidingGate('front_gate', 0, 0.9, 0.9, { speed: 1.5, amplitude: 0.6 }),
+      slidingGate('back_gate', 0, -1.1, 0.9, { speed: 1.5, amplitude: 0.6, phaseOffset: Math.PI }),
+    ],
+  }),
+
+  hole('Syrup Mill', 3, [2.6, 7.6], [0, 3.1], [0, -3.1], {
+    ...windmill(0.5, 1.15),
+    waterHazards: [
+      { x: -0.9, z: -1.5, w: 0.76, d: 1.3 },
+      { x: 0.9, z: -1.5, w: 0.76, d: 1.3 },
+    ],
+  }),
+
+  hole('Pretzel Slalom', 4, [2.8, 8], [0.9, 3.3], [-0.9, -3.3], {
+    walls: [
+      { x: 0.5, z: 1.9, length: 1.8, color: '#fb923c' },
+      { x: -0.5, z: 0, length: 1.8, color: '#38bdf8' },
+      { x: 0.5, z: -1.9, length: 1.8, color: '#f472b6' },
+    ],
+  }),
+
+  hole('Hairpin Bay', 4, [2.8, 7.4], [-0.75, 3], [0.75, 2.6], {
+    walls: [
+      { x: 0, z: 0.85, length: 5.7, rotY: Math.PI / 2, color: '#fb923c' },
+      { x: -1, z: -3.3, length: 1.15, rotY: Math.PI / 4, color: '#fbbf24' },
+      { x: 1, z: -3.3, length: 1.15, rotY: -Math.PI / 4, color: '#fbbf24' },
+    ],
+    waterHazards: [{ x: 1.1, z: 0.2, w: 0.5, d: 1.2 }],
+  }),
+];
+
+/** The holes of a match: different ones every time, easiest first. */
+export function drawGolfCourse(rand = mulberry32(freshSeed())): GolfHoleDefinition[] {
+  return draw(GOLF_HOLES, COURSE_LENGTH, rand).sort((a, b) => a.par - b.par);
+}
