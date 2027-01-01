@@ -15,6 +15,7 @@ import { PLACEHOLDER_PLAYER_ID } from './sports/shared.js';
 import type {
   ActionContext,
   PickerPosition,
+  RecordEntry,
   SportAction,
   SportAdapter,
   SportEventMap,
@@ -172,6 +173,10 @@ export class SportMatch<K extends MinigameId = MinigameId> {
     const winners = ids.filter((id) => id !== null);
     if (winners.length < ids.length) return null;
     return winners.filter((id) => !contenders.some((c) => c.playerId === id && c.isAi));
+  }
+
+  public recordEntries(): readonly RecordEntry[] {
+    return this.sport.record.entries(this.getSnapshot());
   }
 
   public turnKey(): string {

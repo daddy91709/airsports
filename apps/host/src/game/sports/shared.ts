@@ -1,6 +1,6 @@
 import { isBracketPhase } from '@airsports/game-core';
 import type { HapticPattern } from '@airsports/protocol';
-import type { TurnStateBody } from './types.js';
+import type { RecordEntry, TurnStateBody } from './types.js';
 
 /** Roster id used when a match starts with no phone connected (`?autostart=1`). */
 export const PLACEHOLDER_PLAYER_ID = 'p1';
@@ -94,6 +94,20 @@ export function topScorerIds(
 export const topScorers = (snap: {
   players: readonly { playerId: string; totalScore: number }[];
 }) => ({ ids: topScorerIds(snap.players) });
+
+/** Record of the sports with points: the highest total. */
+export const highScore = {
+  entries: (snap: { players: readonly { playerId: string; totalScore: number }[] }) =>
+    snap.players.map((p) => ({ playerId: p.playerId, value: p.totalScore })),
+  format: (value: number) => `${value} pts`,
+};
+
+/** Record of the sports won against the clock: the shortest time. */
+export const formatSeconds = (value: number): string => `${value.toFixed(1)}s`;
+
+export const raceTime = (
+  racers: readonly { playerId: string; finishTimeSec: number | null }[],
+): RecordEntry[] => racers.map((r) => ({ playerId: r.playerId, value: r.finishTimeSec }));
 
 // ---------------------------------------------------------------- duels and brackets
 

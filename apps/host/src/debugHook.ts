@@ -1,3 +1,4 @@
+import { GOLF_HOLES } from '@airsports/game-core';
 import type { CharacterId, MinigameId } from '@airsports/protocol';
 import type { HostApp } from './HostApp.js';
 import type { SportMatch } from './game/SportMatch.js';
@@ -41,7 +42,12 @@ export function createDebugHook(app: HostApp) {
     /** Plays any input of the sport's rules module, bypassing phones and permissions. */
     applyInput: (sport: MinigameId, input: Parameters<SportMatch['applyInput']>[0]) =>
       (matches[sport] as SportMatch).applyInput(input),
-    loadGolfHole: (holeIndex: number) => matches.golf.module.loadHole(holeIndex),
+    /** Starts a match on one hole of the catalogue. */
+    loadGolfHole: (index: number) =>
+      matches.golf.module.reset({
+        players: matches.golf.getSnapshot().players,
+        holes: [GOLF_HOLES[index]!],
+      }),
 
     getTelemetry: () => stage.activeScene?.getTelemetry() ?? hud.telemetry,
     getLoadedCharacterGlbs: () => stage.charCache.getLoadedIds(),

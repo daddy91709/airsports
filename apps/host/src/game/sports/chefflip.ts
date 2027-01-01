@@ -46,6 +46,10 @@ export const chefflip: SportAdapter<'chefflip'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.chefs),
+  record: {
+    entries: (s) => s.chefs.map((c) => ({ playerId: c.playerId, value: c.score })),
+    format: (value) => `${value} pts`,
+  },
   hudKey: (s) =>
     sig(
       s.phase,

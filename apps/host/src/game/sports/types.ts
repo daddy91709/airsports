@@ -120,6 +120,19 @@ export interface SportPicker<K extends MinigameId> {
   select(playerId: string, index: number): SportInputMap[K];
 }
 
+/** What a player achieved in a match; `null` when it does not count. */
+export interface RecordEntry {
+  playerId: string | null;
+  value: number | null;
+}
+
+/** The feat this TV keeps the all-time best of. */
+export interface SportRecordRule<K extends MinigameId> {
+  lowerIsBetter?: boolean;
+  entries(snap: SportSnapshotMap[K]): readonly RecordEntry[];
+  format(value: number): string;
+}
+
 /** Everything the host has to know about one sport. The rest of the host is sport-agnostic. */
 export interface SportAdapter<K extends MinigameId> {
   createModule(): SportModuleMap[K];
@@ -166,6 +179,7 @@ export interface SportAdapter<K extends MinigameId> {
     ids: readonly (string | null)[];
     contenders?: readonly { playerId: string; isAi?: boolean }[];
   };
+  record: SportRecordRule<K>;
   /** Changes whenever a value visible in the HUD changes. */
   hudKey(snap: SportSnapshotMap[K]): string;
 }

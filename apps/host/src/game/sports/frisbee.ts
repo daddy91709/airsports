@@ -2,6 +2,7 @@ import { FrisbeeSportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   pct,
   sig,
@@ -60,5 +61,6 @@ export const frisbee: SportAdapter<'frisbee'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) => sig(turnSig(s), s.holeIndex, pct(s.powerPreview)),
 };

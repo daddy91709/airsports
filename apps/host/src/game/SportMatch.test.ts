@@ -68,6 +68,7 @@ describe('SportMatch.playAbsentTurn', () => {
     'cornhole',
     'pingpong',
     'tennis',
+    'airhockey',
   ] as const)(
     'finishes a %s match in which every player left',
     async (sport) => {

@@ -6,6 +6,8 @@ import type {
   PlayerSummary,
   PostGameChoice,
 } from '@airsports/protocol';
+import type { AudioLevel } from '../audio/AudioEngine.js';
+import type { SportRecords } from '../game/records.js';
 import type { PickerPosition, SportSnapshotMap } from '../game/sports/types.js';
 import type { RenderTelemetry } from '../scene/sceneKit.js';
 
@@ -38,9 +40,13 @@ export interface HostHudState {
   connectedPlayers: PlayerSummary[];
   partyHostId: string | null;
   qrModalOpen: boolean;
-  muted: boolean;
+  audioLevel: AudioLevel;
   showTelemetry: boolean;
   telemetry: RenderTelemetry;
+  /** Best results ever reached on this TV. */
+  records: SportRecords;
+  /** The match that has just finished set a new record. */
+  recordBroken: boolean;
   leaderboard: PlayerWinRecord[];
   leaderPlayerId: string | null;
   pointers: HubPointerView[];

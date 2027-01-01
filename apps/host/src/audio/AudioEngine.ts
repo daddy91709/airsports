@@ -1,4 +1,30 @@
-import { clamp } from '@airsports/protocol';
+import { clamp, type MinigameId } from '@airsports/protocol';
+import { MusicPlayer } from './MusicPlayer.js';
+import { SPORT_TRACK, type TrackId } from './tracks.js';
+
+/** `effects` silences the music and keeps the sounds of the game. */
+export type AudioLevel = 'all' | 'effects' | 'off';
+
+const NEXT_LEVEL: Record<AudioLevel, AudioLevel> = { all: 'effects', effects: 'off', off: 'all' };
+const STORAGE_KEY = 'airsports_audio';
+
+function savedLevel(): AudioLevel {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'effects' || saved === 'off') return saved;
+  } catch {
+    // Storage disabled: start with everything on
+  }
+  return 'all';
+}
+
+function saveLevel(level: AudioLevel): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, level);
+  } catch {
+    // Storage disabled: the choice lasts until the page is closed
+  }
+}
 
 /**
  * Procedural Web Audio API engine for AirSports Bowling.
@@ -7,7 +33,9 @@ import { clamp } from '@airsports/protocol';
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
-  private muted = false;
+  private level: AudioLevel = savedLevel();
+  private music: MusicPlayer | null = null;
+  private soundtrack: { track: TrackId; crowd: boolean } = { track: 'lobby', crowd: false };
   private noiseBuffer: AudioBuffer | null = null;
 
   // Continuous rolling sound nodes
@@ -16,20 +44,52 @@ export class AudioEngine {
   private rollGain: GainNode | null = null;
   private lastPinSoundTime = 0;
 
-  public isMuted(): boolean {
-    return this.muted;
+  private get muted(): boolean {
+    return this.level === 'off';
   }
 
-  public setMuted(muted: boolean): void {
-    this.muted = muted;
+  public get audioLevel(): AudioLevel {
+    return this.level;
+  }
+
+  /** Everything on, then effects only, then silence. */
+  public cycleLevel(): AudioLevel {
+    this.level = NEXT_LEVEL[this.level];
+    saveLevel(this.level);
+    this.syncMusic();
     if (this.rollGain && this.ctx) {
       this.rollGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
     }
+    return this.level;
   }
 
-  public toggleMute(): boolean {
-    this.setMuted(!this.muted);
-    return this.muted;
+  /** Music and crowd of the lobby, the hub or the end of a match. */
+  public playSoundtrack(track: TrackId, crowd = false): void {
+    this.soundtrack = { track, crowd };
+    this.syncMusic();
+  }
+
+  public playSportSoundtrack(sport: MinigameId): void {
+    this.playSoundtrack(SPORT_TRACK[sport], true);
+  }
+
+  /** Renders in advance what the match will need. */
+  public prepareSportSoundtrack(sport: MinigameId): void {
+    if (this.level !== 'all') return;
+    for (const loop of [SPORT_TRACK[sport], 'victory', 'crowd'] as const) {
+      void this.music?.prepare(loop);
+    }
+  }
+
+  public playVictory(): void {
+    this.playSoundtrack('victory', true);
+    if (this.level === 'all') this.music?.cheer();
+  }
+
+  private syncMusic(): void {
+    const on = this.level === 'all';
+    void this.music?.play(on ? this.soundtrack.track : null);
+    void this.music?.setCrowd(on && this.soundtrack.crowd);
   }
 
   public unlock(): void {
@@ -42,13 +102,20 @@ export class AudioEngine {
         this.ctx = new Ctx();
         this.buildNoiseBuffer();
         this.initRollingLoop();
+        this.music = new MusicPlayer(this.ctx);
+        this.syncMusic();
       } catch {
         this.ctx = null;
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended' && !document.hidden) {
       void this.ctx.resume();
     }
+  }
+
+  /** The TV home screen or another tab must not keep hearing the game. */
+  public setPaused(paused: boolean): void {
+    void (paused ? this.ctx?.suspend() : this.ctx?.resume());
   }
 
   private buildNoiseBuffer(): void {

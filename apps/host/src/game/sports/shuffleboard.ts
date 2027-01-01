@@ -2,6 +2,7 @@ import { ShuffleboardSportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   pct,
   sig,
@@ -56,5 +57,6 @@ export const shuffleboard: SportAdapter<'shuffleboard'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) => sig(turnSig(s), pct(s.powerPreview)),
 };

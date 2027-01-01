@@ -2,6 +2,7 @@ import { ArcherySportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   pct,
   sig,
@@ -53,6 +54,7 @@ export const archery: SportAdapter<'archery'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) =>
     sig(
       turnSig(s),

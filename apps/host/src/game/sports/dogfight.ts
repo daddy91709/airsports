@@ -3,6 +3,7 @@ import {
   bracketSig,
   duelSig,
   duelState,
+  formatSeconds,
   hasBracketProgress,
   isDuelist,
   matchWinner,
@@ -58,6 +59,11 @@ export const dogfight: SportAdapter<'dogfight'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.fighters),
+  record: {
+    lowerIsBetter: true,
+    entries: (s) => [{ playerId: s.winnerPlayerId, value: s.elapsedSec }],
+    format: formatSeconds,
+  },
   hudKey: (s) =>
     sig(
       duelSig(s, s.fighters),

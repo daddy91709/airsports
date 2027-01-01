@@ -15,6 +15,7 @@ import {
 } from '@airsports/protocol';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { PartyState } from './game/PartyState.js';
+import { loadRecords, newRecord, saveRecords } from './game/records.js';
 import {
   ACTION_OWNERS,
   createSportMatches,
@@ -62,9 +63,11 @@ function initialHudState(gameId: MinigameId, controllerUrl: string): HostHudStat
     connectedPlayers: [],
     partyHostId: null,
     qrModalOpen: false,
-    muted: false,
+    audioLevel: 'all',
     showTelemetry: false,
     telemetry: { drawCalls: 0, triangles: 0, fps: 60, cameraMode: 'aiming' },
+    records: {},
+    recordBroken: false,
     leaderboard: [],
     leaderPlayerId: null,
     pointers: [],
@@ -127,7 +130,11 @@ export class HostApp {
     private readonly hudRoot: HTMLElement,
     initialGameId: MinigameId,
   ) {
-    this.hud = initialHudState(initialGameId, resolveControllerUrl('', this.signalingUrl));
+    this.hud = {
+      ...initialHudState(initialGameId, resolveControllerUrl('', this.signalingUrl)),
+      audioLevel: this.audio.audioLevel,
+      records: loadRecords(),
+    };
     this.party = new PartyState(this.hud, this.savedParty?.wins ?? {}, (id) =>
       this.pointers.hoveredGame(id),
     );
@@ -170,6 +177,7 @@ export class HostApp {
     this.restoreParty(autostart);
     this.transport.connect(this.signalingUrl);
     this.persistParty();
+    this.watchAudioGate();
     // Nothing is downloaded for the lobby; an autostarted sport is ready on the first frame
     if (autostart) await this.loadSport(this.hud.activeGameId);
     this.renderHud();
@@ -217,6 +225,14 @@ export class HostApp {
     window.addEventListener('pageshow', (ev) => {
       if (ev.persisted) window.location.reload();
     });
+  }
+
+  /** Browsers stay silent until the first interaction with the page. */
+  private watchAudioGate(): void {
+    for (const event of ['pointerdown', 'keydown']) {
+      window.addEventListener(event, () => this.audio.unlock(), { once: true });
+    }
+    document.addEventListener('visibilitychange', () => this.audio.setPaused(document.hidden));
   }
 
   // -------------------------------------------------------------- matches
@@ -286,10 +302,12 @@ export class HostApp {
 
   private beginMatch(): void {
     this.winsAwarded = false;
+    this.hud.recordBroken = false;
     this.hudKey = '';
     this.party.clearMatchVotes();
     void this.resetMatch();
     this.match.onStart(this.audio);
+    this.audio.playSportSoundtrack(this.match.id);
     this.broadcastHubState(true);
     this.hudDirty = true;
   }
@@ -317,8 +335,21 @@ export class HostApp {
     const { match } = this;
     if (this.winsAwarded || !match.isOver) return;
     this.winsAwarded = true;
+    this.audio.playVictory();
     const winners = match.winners();
     if (winners) this.creditWins(match.id, winners);
+    this.keepRecord(match);
+  }
+
+  private keepRecord(match: SportMatch): void {
+    const { id } = match;
+    const { records } = this.hud;
+    const record = newRecord(id, match.recordEntries(), this.party.online, records[id]);
+    if (!record) return;
+    this.hud.records = { ...records, [id]: record };
+    this.hud.recordBroken = true;
+    saveRecords(this.hud.records);
+    this.hudDirty = true;
   }
 
   public creditWins(sport: MinigameId, playerIds: readonly string[]): void {
@@ -365,6 +396,8 @@ export class HostApp {
     }
     this.audio.unlock();
     this.audio.playUiVote();
+    this.audio.playSoundtrack('hub');
+    this.audio.prepareSportSoundtrack(gameId);
     this.hud.qrModalOpen = false;
     this.hud.briefingGameId = gameId;
     this.hud.mode = 'briefing';
@@ -381,6 +414,7 @@ export class HostApp {
     this.audio.unlock();
     this.audio.updateRollSound(0, false, false);
     this.audio.playUiVote();
+    this.audio.playSoundtrack('hub');
     this.stage.clear();
     this.stage.resetFailures();
     this.pointers.detach();
@@ -741,7 +775,7 @@ export class HostApp {
 
   private toggleMute(): void {
     this.audio.unlock();
-    this.hud.muted = this.audio.toggleMute();
+    this.hud.audioLevel = this.audio.cycleLevel();
     this.hudDirty = true;
   }
 

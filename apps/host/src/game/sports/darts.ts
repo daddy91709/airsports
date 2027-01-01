@@ -2,6 +2,7 @@ import { DartsSportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   sig,
   topScorers,
@@ -73,5 +74,6 @@ export const darts: SportAdapter<'darts'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) => sig(turnSig(s), s.round, s.dartInTurn, s.stuckDarts.length),
 };

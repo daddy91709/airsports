@@ -2,6 +2,7 @@ import { BowlingSportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   pct,
   sig,
@@ -100,6 +101,7 @@ export const bowling: SportAdapter<'bowling'> = {
     );
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) =>
     sig(turnSig(s), pct(s.aim.lateralOffsetM), Math.round(s.aim.spinRpm), pct(s.aim.swingProgress)),
 };

@@ -1,5 +1,5 @@
 import { ClayShootingSportModule } from '@airsports/game-core';
-import { isActivePlayer, sig, topScorers, turnBasedState, turnPhase, turnSig } from './shared.js';
+import { highScore, isActivePlayer, sig, topScorers, turnBasedState, turnPhase, turnSig } from './shared.js';
 import type { SportAdapter } from './types.js';
 
 export const clayshooting: SportAdapter<'clayshooting'> = {
@@ -36,5 +36,6 @@ export const clayshooting: SportAdapter<'clayshooting'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) => sig(turnSig(s), s.round, s.pullInRound, s.shellsLeft),
 };

@@ -2,6 +2,7 @@ import { CurlingSportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   pct,
   sig,
@@ -68,5 +69,6 @@ export const curling: SportAdapter<'curling'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) => sig(turnSig(s), pct(s.powerPreview), pct(s.sweepHeat)),
 };

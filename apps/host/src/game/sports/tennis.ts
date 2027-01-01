@@ -101,6 +101,13 @@ export const tennis: SportAdapter<'tennis'> = {
     ids: s.slots.filter((slot) => slot.team === s.winnerTeam).map((slot) => slot.playerId),
     contenders: s.slots,
   }),
+  record: {
+    entries: (s) =>
+      s.slots
+        .filter((slot) => slot.team === s.winnerTeam)
+        .map((slot) => ({ playerId: slot.playerId, value: s.longestRally })),
+    format: (value) => `${value}-shot rally`,
+  },
   hudKey: (s) =>
     sig(
       s.phase,

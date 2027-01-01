@@ -57,6 +57,10 @@ export const sumo: SportAdapter<'sumo'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.fighters),
+  record: {
+    entries: (s) => s.fighters.map((f) => ({ playerId: f.playerId, value: f.kos })),
+    format: (value) => `${value} KO`,
+  },
   hudKey: (s) =>
     sig(
       s.phase,

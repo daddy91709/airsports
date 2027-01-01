@@ -89,6 +89,10 @@ export const pingpong: SportAdapter<'pingpong'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.players),
+  record: {
+    entries: (s) => [{ playerId: s.winnerPlayerId, value: s.longestRally }],
+    format: (value) => `${value}-shot rally`,
+  },
   hudKey: (s) =>
     sig(
       duelSig(s, s.players),

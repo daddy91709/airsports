@@ -72,6 +72,10 @@ export const chambara: SportAdapter<'chambara'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.fighters),
+  record: {
+    entries: (s) => s.fighters.map((f) => ({ playerId: f.playerId, value: f.hitsLanded })),
+    format: (value) => `${value} hits`,
+  },
   hudKey: (s) =>
     sig(
       duelSig(s, s.fighters),

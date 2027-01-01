@@ -1,8 +1,9 @@
-import { AirHockeySportModule } from '@airsports/game-core';
+import { AIRHOCKEY_CONSTANTS, AirHockeySportModule } from '@airsports/game-core';
 import {
   bracketSig,
   duelSig,
   duelState,
+  formatSeconds,
   hasBracketProgress,
   isDuelist,
   matchWinner,
@@ -10,6 +11,9 @@ import {
   turnPhase,
 } from './shared.js';
 import type { SportAdapter } from './types.js';
+
+/** Slower than this the puck no longer reaches the other half by itself. */
+const PUCK_AT_REST_SPEED = 0.05;
 
 export const airhockey: SportAdapter<'airhockey'> = {
   createModule: () => new AirHockeySportModule(),
@@ -38,6 +42,13 @@ export const airhockey: SportAdapter<'airhockey'> = {
     (s.phase === 'bracket_intro' || s.tournament === null) &&
     s.players.every((p) => p.score === 0),
   replacesPlaceholderAnytime: true,
+  awaitedPlayerId: (s) => {
+    if (s.phase !== 'playing') return null;
+    if (Math.hypot(s.puckVel.x, s.puckVel.z) > PUCK_AT_REST_SPEED) return null;
+    const holder = s.players[s.puckPos.z >= 0 ? 0 : 1];
+    return holder.isAi ? null : holder.playerId;
+  },
+  autoPlay: (s) => ({ type: 'FORFEIT', playerId: s.players[s.puckPos.z >= 0 ? 0 : 1].playerId }),
 
   onEvent: (ev, { audio, scene, hapticAll }, s) => {
     if (ev.type === 'MALLET_HIT') {
@@ -54,6 +65,15 @@ export const airhockey: SportAdapter<'airhockey'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.players),
+  record: {
+    lowerIsBetter: true,
+    // A win by forfeit is not a feat.
+    entries: (s) =>
+      s.players
+        .filter((p) => p.score >= AIRHOCKEY_CONSTANTS.POINTS_TO_WIN)
+        .map((p) => ({ playerId: p.playerId, value: s.playSec })),
+    format: formatSeconds,
+  },
   hudKey: (s) =>
     sig(
       duelSig(s, s.players),

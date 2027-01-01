@@ -1,6 +1,7 @@
 import { BasketballSportModule } from '@airsports/game-core';
 import {
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   sig,
   topScorers,
@@ -90,6 +91,7 @@ export const basketball: SportAdapter<'basketball'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) =>
     sig(
       turnSig(s),

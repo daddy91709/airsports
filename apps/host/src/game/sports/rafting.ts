@@ -1,5 +1,13 @@
 import { RaftingSportModule } from '@airsports/game-core';
-import { freeForAllState, hapticToHuman, isHumanEntrant, matchWinner, sig } from './shared.js';
+import {
+  formatSeconds,
+  freeForAllState,
+  hapticToHuman,
+  isHumanEntrant,
+  matchWinner,
+  raceTime,
+  sig,
+} from './shared.js';
 import type { SportAdapter } from './types.js';
 
 export const rafting: SportAdapter<'rafting'> = {
@@ -48,6 +56,7 @@ export const rafting: SportAdapter<'rafting'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.boats),
+  record: { lowerIsBetter: true, entries: (s) => raceTime(s.boats), format: formatSeconds },
   hudKey: (s) =>
     sig(
       s.phase,

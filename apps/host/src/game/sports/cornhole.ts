@@ -2,6 +2,7 @@ import { CornholeSportModule } from '@airsports/game-core';
 import {
   awaitedWhileAiming,
   HOST_MOVE,
+  highScore,
   isActivePlayer,
   sig,
   topScorers,
@@ -50,6 +51,7 @@ export const cornhole: SportAdapter<'cornhole'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) =>
     sig(turnSig(s), s.round, s.winnerPlayerId, s.players.map((p) => p.bagsRemaining)),
 };

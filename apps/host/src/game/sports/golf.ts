@@ -82,6 +82,12 @@ export const golf: SportAdapter<'golf'> = {
       true,
     ),
   }),
+  record: {
+    lowerIsBetter: true,
+    // Against par, because every match has other holes.
+    entries: (s) => s.players.map((p) => ({ playerId: p.playerId, value: p.relativeToPar })),
+    format: (value) => (value === 0 ? 'Even par' : `${value > 0 ? '+' : ''}${value} par`),
+  },
   hudKey: (s) =>
     sig(
       turnSig(s),

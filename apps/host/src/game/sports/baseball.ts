@@ -1,5 +1,5 @@
 import { BaseballSportModule } from '@airsports/game-core';
-import { isActivePlayer, sig, topScorers, turnBasedState, turnPhase, turnSig } from './shared.js';
+import { highScore, isActivePlayer, sig, topScorers, turnBasedState, turnPhase, turnSig } from './shared.js';
 import type { SportAdapter } from './types.js';
 
 export const baseball: SportAdapter<'baseball'> = {
@@ -48,5 +48,6 @@ export const baseball: SportAdapter<'baseball'> = {
     }
   },
   winners: topScorers,
+  record: highScore,
   hudKey: (s) => sig(turnSig(s), s.pitchIndex, s.isGoldenPitch),
 };

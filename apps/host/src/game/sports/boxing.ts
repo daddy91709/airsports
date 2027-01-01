@@ -4,6 +4,7 @@ import {
   DUEL_JOIN_WINDOW_SEC,
   duelSig,
   duelState,
+  formatSeconds,
   hasBracketProgress,
   isDuelist,
   matchWinner,
@@ -66,6 +67,13 @@ export const boxing: SportAdapter<'boxing'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.boxers),
+  record: {
+    lowerIsBetter: true,
+    entries: (s) => [
+      { playerId: s.winnerPlayerId, value: BOXING_CONSTANTS.MATCH_TIME_S - s.timeLeft },
+    ],
+    format: formatSeconds,
+  },
   hudKey: (s) =>
     sig(
       duelSig(s, s.boxers),

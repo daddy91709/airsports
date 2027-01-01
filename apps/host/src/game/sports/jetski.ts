@@ -1,5 +1,13 @@
 import { JetSkiSportModule } from '@airsports/game-core';
-import { freeForAllState, hapticToHuman, isHumanEntrant, matchWinner, sig } from './shared.js';
+import {
+  formatSeconds,
+  freeForAllState,
+  hapticToHuman,
+  isHumanEntrant,
+  matchWinner,
+  raceTime,
+  sig,
+} from './shared.js';
 import type { SportAdapter } from './types.js';
 
 /** Throttle while the phone is not asking for a specific one. */
@@ -60,6 +68,7 @@ export const jetski: SportAdapter<'jetski'> = {
     }
   },
   winners: (s) => matchWinner(s.winnerPlayerId, s.riders),
+  record: { lowerIsBetter: true, entries: (s) => raceTime(s.riders), format: formatSeconds },
   hudKey: (s) =>
     sig(
       s.phase,
